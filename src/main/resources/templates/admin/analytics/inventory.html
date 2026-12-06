@@ -15,7 +15,8 @@
             --border: #e5e7eb;
         }
         body { background-color: var(--bg); font-family: 'Segoe UI', sans-serif; color: #1f2937; }
-        
+        .fs-8 { font-size: 0.78rem; }
+
         .navbar {
             position: fixed; left: 240px; right: 0; top: 0; z-index: 800;
             background: #fff; border-bottom: 1px solid var(--border);
@@ -25,12 +26,19 @@
             margin-left: 240px; padding: 80px 24px 40px; min-height: 100vh;
         }
         .card-box {
-            background: #fff; border-radius: 14px; padding: 22px;
+            background: #fff; border-radius: 14px; padding: 20px 22px;
             border: 1px solid #e5e7eb; box-shadow: 0 2px 8px rgba(0,0,0,0.03); margin-bottom: 24px;
         }
-        .badge-warning-custom { background: #fef3c7; color: #d97706; }
-        .badge-danger-custom { background: #fee2e2; color: #dc2626; }
-        .badge-success-custom { background: #d1fae5; color: #059669; }
+        .kpi-box {
+            background: #fff; border-radius: 14px; padding: 16px 18px;
+            border: 1px solid #e5e7eb; box-shadow: 0 2px 8px rgba(0,0,0,0.03);
+            height: 100%;
+        }
+        @media (max-width: 991.98px) {
+            .admin-sidebar-wrapper, .admin-brand-header { display: none !important; }
+            .navbar { left: 0 !important; }
+            .content { margin-left: 0 !important; padding: 76px 14px 30px !important; }
+        }
     </style>
 </head>
 <body>
@@ -48,7 +56,7 @@
             <a th:href="@{/}" class="btn btn-outline-primary btn-sm d-inline-flex align-items-center gap-1">
                 <i class="bi bi-globe"></i> <span>Xem Website</span>
             </a>
-            <span class="text-secondary fw-semibold">👋 Admin</span>
+            <span class="text-secondary fw-semibold d-none d-sm-inline">👋 Quản trị kho</span>
             <form th:action="@{/logout}" method="post">
                 <button class="btn btn-outline-danger btn-sm" type="submit">
                     <i class="bi bi-box-arrow-right"></i> Đăng xuất
@@ -61,34 +69,107 @@
 <!-- Content -->
 <div class="content">
     <!-- Header -->
-    <div class="d-flex justify-content-between align-items-center mb-4 pb-3 border-bottom">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4 pb-3 border-bottom">
         <div>
-            <h3 class="fw-bold mb-1"><i class="bi bi-box-seam text-warning me-2"></i>Phân Tích Tồn Kho & Chẩn Đoán Đọng Vốn</h3>
-            <p class="text-muted mb-0">Dự báo nguy cơ hết hàng, tính số ngày bán tồn kho (Days of Inventory) và chẩn đoán hàng tồn đọng (Dead Stock)</p>
+            <h4 class="fw-bold mb-1"><i class="bi bi-box-seam text-warning me-2"></i>Phân Tích Tồn Kho & Chẩn Đoán Đọng Vốn</h4>
+            <p class="text-muted mb-0 small">Nguồn chuẩn hóa từ <code>InventoryMetricsService</code> • Doanh số riêng từng sản phẩm, tồn khả dụng & giá trị tồn theo giá nhập</p>
         </div>
-        <div sec:authorize="hasRole('ADMIN')">
-            <a href="/admin/analytics/overview" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-left me-1"></i> Trở về Overview</a>
+        <div class="d-flex align-items-center gap-2">
+            <select id="windowDaysSelect" class="form-select form-select-sm" style="width: 145px;" onchange="loadSummaryOnly()">
+                <option value="7">Cửa sổ 7 ngày</option>
+                <option value="30" selected>Cửa sổ 30 ngày</option>
+                <option value="90">Cửa sổ 90 ngày</option>
+            </select>
+            <div sec:authorize="hasRole('ADMIN')">
+                <a href="/admin/analytics/overview" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-left me-1"></i> BI Overview</a>
+            </div>
         </div>
     </div>
 
-    <!-- Summary Row -->
+    <!-- Banner 90-day history & cost coverage info -->
+    <div id="historyNoticeBanner" class="alert alert-info d-none mb-3 py-2 px-3 small" role="alert"></div>
+
+    <!-- Top KPI Row (6 Cards from /admin/api/analytics/inventory/summary) -->
     <div class="row g-3 mb-4">
-        <div class="col-md-4">
-            <div class="card-box text-center">
-                <div class="text-muted small fw-medium">Nguy Cơ Hết Hàng (< 7 ngày tồn)</div>
-                <div class="fs-3 fw-bold text-danger mt-1" id="countStockoutRisk">0</div>
+        <div class="col-6 col-md-4 col-xl-2">
+            <div class="kpi-box">
+                <div class="text-muted fs-8 fw-semibold">Tồn Vật Lý</div>
+                <div class="fs-4 fw-bold text-dark mt-1" id="kpiPhysicalStock">0</div>
+                <div class="fs-8 text-muted" id="kpiProductCounts">0 đang bán • 0 ẩn</div>
             </div>
         </div>
-        <div class="col-md-4">
-            <div class="card-box text-center">
-                <div class="text-muted small fw-medium">Hàng Tồn Đọng (Dead Stock)</div>
-                <div class="fs-3 fw-bold text-warning mt-1" id="countDeadStock">0</div>
+        <div class="col-6 col-md-4 col-xl-2">
+            <div class="kpi-box">
+                <div class="text-muted fs-8 fw-semibold">Đang Giữ Tạm</div>
+                <div class="fs-4 fw-bold text-warning-emphasis mt-1" id="kpiReservedStock">0</div>
+                <div class="fs-8 text-muted">Đơn chờ thanh toán/xác nhận</div>
             </div>
         </div>
-        <div class="col-md-4">
-            <div class="card-box text-center">
-                <div class="text-muted small fw-medium">Tổng Vốn Kẹt Trong Tồn Đọng</div>
-                <div class="fs-3 fw-bold text-primary mt-1" id="totalTiedCapital">0 ₫</div>
+        <div class="col-6 col-md-4 col-xl-2">
+            <div class="kpi-box">
+                <div class="text-muted fs-8 fw-semibold">Tồn Khả Dụng</div>
+                <div class="fs-4 fw-bold text-success mt-1" id="kpiAvailableStock">0</div>
+                <div class="fs-8 text-muted">Vật lý − Đang giữ</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-4 col-xl-2">
+            <div class="kpi-box">
+                <div class="text-muted fs-8 fw-semibold">Giá Trị Tồn (Giá Nhập)</div>
+                <div class="fs-5 fw-bold text-primary mt-1" id="kpiStockValueAtCost">Chưa đủ dữ liệu</div>
+                <div class="fs-8 text-muted" id="kpiStockCostCoverage">Độ phủ giá nhập: Chưa đủ dữ liệu</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-4 col-xl-2">
+            <div class="kpi-box">
+                <div class="text-muted fs-8 fw-semibold">Cảnh Báo Kho (Đang Bán)</div>
+                <div class="fs-4 fw-bold text-danger mt-1" id="countStockoutRisk">0</div>
+                <div class="fs-8 text-muted" id="kpiAlertBreakdown">Hết: 0 • Sắp hết: 0 • <7N: 0</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-4 col-xl-2">
+            <div class="kpi-box">
+                <div class="text-muted fs-8 fw-semibold">Hàng Tồn Đọng (90N)</div>
+                <div class="fs-5 fw-bold text-warning-emphasis mt-1" id="countDeadStock">Chưa đủ dữ liệu</div>
+                <div class="fs-8 text-muted" id="totalTiedCapital">Vốn đọng: Chưa đủ dữ liệu</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Best Sellers vs Slow Movers Row -->
+    <div class="row g-4 mb-4">
+        <div class="col-lg-6">
+            <div class="card-box h-100 mb-0">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h6 class="fw-bold mb-0"><i class="bi bi-fire text-danger me-2"></i>Sản Phẩm Bán Chạy (<span id="bestSellerWindowLabel">30 ngày</span>)</h6>
+                    <span class="badge bg-light text-secondary border fs-8">Đơn tính doanh thu</span>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover align-middle small mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Sản Phẩm</th>
+                                <th class="text-end">Đã Bán</th>
+                                <th class="text-end">Khả Dụng</th>
+                                <th class="text-end">Sell-Through 30N</th>
+                            </tr>
+                        </thead>
+                        <tbody id="bestSellersBody">
+                            <tr><td colspan="4" class="text-center py-3 text-muted">Đang tải...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-6">
+            <div class="card-box h-100 mb-0">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h6 class="fw-bold mb-0"><i class="bi bi-snow2 text-warning me-2"></i>Sản Phẩm Bán Chậm (<span id="slowMoverWindowLabel">30 ngày</span>)</h6>
+                    <span class="badge bg-light text-secondary border fs-8">Yêu cầu ≥ 90 ngày lịch sử</span>
+                </div>
+                <div id="slowMoversContainer">
+                    <div class="text-center py-3 text-muted small">Đang tải...</div>
+                </div>
             </div>
         </div>
     </div>
@@ -96,17 +177,17 @@
     <!-- Main Navigation Tabs -->
     <ul class="nav nav-tabs mb-4" id="inventoryTabs" role="tablist">
         <li class="nav-item">
-            <button class="nav-link active fw-bold" id="risk-tab" data-bs-toggle="tab" data-bs-target="#risk-panel">
-                <i class="bi bi-exclamation-triangle-fill text-danger me-1"></i> Cảnh Báo Hết Hàng & Khuyến Nghị Nhập Hàng
+            <button class="nav-link active fw-bold" id="risk-tab" data-bs-toggle="tab" data-bs-target="#risk-panel" type="button">
+                <i class="bi bi-exclamation-triangle-fill text-danger me-1"></i> Cảnh Báo Hết Hàng & Khuyến Nghị Nhập
             </button>
         </li>
         <li class="nav-item">
-            <button class="nav-link fw-bold" id="dead-tab" data-bs-toggle="tab" data-bs-target="#dead-panel">
-                <i class="bi bi-snow2 text-warning me-1"></i> Chẩn Đoán Hàng Tồn Đọng (Dead Stock)
+            <button class="nav-link fw-bold" id="dead-tab" data-bs-toggle="tab" data-bs-target="#dead-panel" type="button">
+                <i class="bi bi-archive-fill text-warning me-1"></i> Chẩn Đoán Hàng Tồn Đọng (Dead Stock)
             </button>
         </li>
         <li class="nav-item">
-            <button class="nav-link fw-bold" id="all-tab" data-bs-toggle="tab" data-bs-target="#all-panel">
+            <button class="nav-link fw-bold" id="all-tab" data-bs-toggle="tab" data-bs-target="#all-panel" type="button">
                 <i class="bi bi-list-columns-reverse text-primary me-1"></i> Chi Tiết Toàn Bộ Kho Sản Phẩm
             </button>
         </li>
@@ -116,16 +197,16 @@
         <!-- Panel 1: Stockout Risk -->
         <div class="tab-pane fade show active" id="risk-panel">
             <div class="card-box">
-                <h5 class="fw-bold mb-3"><i class="bi bi-lightning-charge-fill text-danger me-2"></i>Sản Phẩm Cần Nhập Hàng Gấp</h5>
+                <h5 class="fw-bold mb-3"><i class="bi bi-lightning-charge-fill text-danger me-2"></i>Sản Phẩm Đang Bán Cần Chú Ý Nhập Hàng</h5>
                 <div class="table-responsive">
                     <table class="table table-hover align-middle small mb-0">
                         <thead class="table-light">
                             <tr>
                                 <th>Mã SP</th>
                                 <th>Tên Sản Phẩm</th>
-                                <th>Tồn Kho Hiện Tại</th>
-                                <th>Bán Trung Bình / Ngày</th>
-                                <th>Dự Kiến Hết Hàng Sau</th>
+                                <th>Tồn Khả Dụng</th>
+                                <th>Bán TB / Ngày (30N)</th>
+                                <th>Dự Kiến Còn Bán</th>
                                 <th>Khuyến Nghị Hệ Thống</th>
                             </tr>
                         </thead>
@@ -140,16 +221,20 @@
         <!-- Panel 2: Dead Stock -->
         <div class="tab-pane fade" id="dead-panel">
             <div class="card-box">
-                <h5 class="fw-bold mb-3"><i class="bi bi-archive-fill text-warning me-2"></i>Sản Phẩm Bán Chậm / Tồn Đọng 90 Ngày Gần Đây</h5>
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                    <h5 class="fw-bold mb-0"><i class="bi bi-archive-fill text-warning me-2"></i>Sản Phẩm Tồn Đọng 90 Ngày Gần Đây (Tồn ≥ 10, Bán ≤ 1)</h5>
+                    <span class="badge bg-light text-secondary border fs-8">Vốn đọng tính theo giá nhập</span>
+                </div>
+                <div id="deadStockHistoryNote" class="alert alert-info d-none small py-2 px-3"></div>
                 <div class="table-responsive">
                     <table class="table table-hover align-middle small mb-0">
                         <thead class="table-light">
                             <tr>
                                 <th>Mã SP</th>
                                 <th>Tên Sản Phẩm</th>
-                                <th>Tồn Kho</th>
+                                <th>Tồn Vật Lý</th>
                                 <th>Đã Bán 90 Ngày</th>
-                                <th>Vốn Đang Đọng</th>
+                                <th>Vốn Đọng (Theo Giá Nhập)</th>
                             </tr>
                         </thead>
                         <tbody id="deadTableBody">
@@ -163,24 +248,29 @@
         <!-- Panel 3: All Products Inventory -->
         <div class="tab-pane fade" id="all-panel">
             <div class="card-box">
-                <h5 class="fw-bold mb-3"><i class="bi bi-box me-2 text-primary"></i>Phân Tích Tồn Kho Chi Tiết</h5>
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                    <h5 class="fw-bold mb-0"><i class="bi bi-box me-2 text-primary"></i>Phân Tích Tồn Kho Chi Tiết Từng Sản Phẩm</h5>
+                    <span class="fs-8 text-muted">Doanh số 7N/30N/90N là doanh số riêng từng sản phẩm (đơn tính doanh thu)</span>
+                </div>
                 <div class="table-responsive">
                     <table class="table table-hover align-middle small mb-0">
                         <thead class="table-light">
                             <tr>
                                 <th>Sản Phẩm</th>
                                 <th>Thương Hiệu</th>
-                                <th>Tồn Kho</th>
-                                <th>Giữ Kho</th>
-                                <th>Bán 7 Ngày</th>
-                                <th>Bán 30 Ngày</th>
-                                <th>Bán 90 Ngày</th>
-                                <th>Số Ngày Tồn</th>
+                                <th class="text-end">Tồn Vật Lý</th>
+                                <th class="text-end">Đang Giữ</th>
+                                <th class="text-end">Khả Dụng</th>
+                                <th class="text-end">Bán 7N</th>
+                                <th class="text-end">Bán 30N</th>
+                                <th class="text-end">Bán 90N</th>
+                                <th class="text-end">Sell-Through</th>
+                                <th class="text-end">Số Ngày Còn Bán</th>
                                 <th>Trạng Thái Kho</th>
                             </tr>
                         </thead>
                         <tbody id="allInventoryTableBody">
-                            <tr><td colspan="9" class="text-center py-4 text-muted">Đang tải...</td></tr>
+                            <tr><td colspan="11" class="text-center py-4 text-muted">Đang tải...</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -191,31 +281,54 @@
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 <script>
+    let cachedSummary = null;
+
     document.addEventListener("DOMContentLoaded", function() {
         loadInventoryData();
     });
 
+    function loadSummaryOnly() {
+        const windowDays = document.getElementById('windowDaysSelect').value || '30';
+        fetch(`/admin/api/analytics/inventory/summary?threshold=5&windowDays=${encodeURIComponent(windowDays)}&limit=5`)
+            .then(res => { if (!res.ok) throw new Error(res.status); return res.json(); })
+            .then(payload => renderSummary(payload))
+            .catch(err => console.error('Lỗi tải tổng quan tồn kho:', err));
+    }
+
     function loadInventoryData() {
-        // 1. Stockout Risk
+        const windowDays = document.getElementById('windowDaysSelect').value || '30';
+
+        // 1. Summary (KPIs + bestSellers + slowMovers) -> sau đó tải Dead Stock để có cờ hasSalesHistory90d
+        fetch(`/admin/api/analytics/inventory/summary?threshold=5&windowDays=${encodeURIComponent(windowDays)}&limit=5`)
+            .then(res => { if (!res.ok) throw new Error(res.status); return res.json(); })
+            .then(payload => {
+                renderSummary(payload);
+                return loadDeadStock(payload.summary);
+            })
+            .catch(err => console.error('Lỗi tải tổng quan tồn kho:', err));
+
+        // 2. Stockout Risk (availableStock + estimatedDaysRemaining nullable)
         fetch('/admin/api/analytics/inventory/low-stock')
-            .then(res => res.json())
+            .then(res => { if (!res.ok) throw new Error(res.status); return res.json(); })
             .then(data => {
-                document.getElementById('countStockoutRisk').innerText = data.length;
+                document.getElementById('countStockoutRisk').textContent = data ? data.length : 0;
                 const tbody = document.getElementById('riskTableBody');
                 tbody.innerHTML = '';
                 if (!data || data.length === 0) {
-                    tbody.innerHTML = '<tr><td colspan="6" class="text-center py-3 text-success"><i class="bi bi-check-circle me-1"></i>Không có sản phẩm nào ở mức nguy cơ hết hàng!</td></tr>';
+                    tbody.innerHTML = '<tr><td colspan="6" class="text-center py-3 text-success"><i class="bi bi-check-circle me-1"></i>Không có sản phẩm đang bán nào ở mức hết hàng, sắp hết hoặc nguy cơ hết hàng (&lt; 7 ngày)!</td></tr>';
                     return;
                 }
                 data.forEach(item => {
+                    const daysHtml = formatDaysNullable(item.estimatedDaysRemaining);
+                    const stockBadge = (item.currentStock ?? 0) === 0 ? 'bg-danger' : 'bg-warning text-dark';
                     tbody.innerHTML += `
                         <tr>
-                            <td>#${item.productId}</td>
-                            <td class="fw-bold">${item.productName}</td>
-                            <td><span class="badge bg-danger fs-6">${item.currentStock}</span></td>
-                            <td>${item.avgDailySales} máy/ngày</td>
-                            <td class="text-danger fw-bold">${item.estimatedDaysRemaining} ngày</td>
-                            <td class="text-muted"><i class="bi bi-info-circle me-1 text-primary"></i>${item.recommendation}</td>
+                            <td>#${escapeHtml(item.productId)}</td>
+                            <td class="fw-bold">${escapeHtml(item.productName)}</td>
+                            <td><span class="badge ${stockBadge}">${item.currentStock ?? 0} máy</span></td>
+                            <td>${formatNumber(item.avgDailySales, 2)} máy/ngày</td>
+                            <td>${daysHtml}</td>
+                            <td class="text-muted"><i class="bi bi-info-circle me-1 text-primary"></i>${escapeHtml(item.recommendation || '')}</td>
                         </tr>
                     `;
                 });
@@ -226,61 +339,34 @@
                 if (tbody) tbody.innerHTML = '<tr><td colspan="6" class="text-center py-3 text-danger">Không thể tải dữ liệu.</td></tr>';
             });
 
-        // 2. Dead Stock
-        fetch('/admin/api/analytics/inventory/dead-stock')
-            .then(res => { if (!res.ok) throw new Error(res.status); return res.json(); })
-            .then(data => {
-                document.getElementById('countDeadStock').innerText = data.length;
-                let totalCapital = 0;
-                const tbody = document.getElementById('deadTableBody');
-                tbody.innerHTML = '';
-                if (!data || data.length === 0) {
-                    tbody.innerHTML = '<tr><td colspan="5" class="text-center py-3 text-success"><i class="bi bi-check-circle me-1"></i>Không phát hiện sản phẩm đọng vốn!</td></tr>';
-                    document.getElementById('totalTiedCapital').innerText = '0 ₫';
-                    return;
-                }
-                data.forEach(item => {
-                    totalCapital += item.tiedUpCapital || 0;
-                    tbody.innerHTML += `
-                        <tr>
-                            <td>#${item.productId}</td>
-                            <td class="fw-bold">${item.productName}</td>
-                            <td><span class="badge bg-warning text-dark fs-6">${item.currentStock}</span></td>
-                            <td>${item.soldLast90Days} máy</td>
-                            <td class="fw-bold text-danger">${formatVND(item.tiedUpCapital)}</td>
-                        </tr>
-                    `;
-                });
-                document.getElementById('totalTiedCapital').innerText = formatVND(totalCapital);
-            })
-            .catch(err => {
-                console.error('Lỗi tải danh sách hàng tồn đọng:', err);
-                const tbody = document.getElementById('deadTableBody');
-                if (tbody) tbody.innerHTML = '<tr><td colspan="5" class="text-center py-3 text-danger">Không thể tải dữ liệu.</td></tr>';
-            });
-
-        // 3. All Inventory
+        // 3. All Products Inventory
         fetch('/admin/api/analytics/inventory')
             .then(res => { if (!res.ok) throw new Error(res.status); return res.json(); })
             .then(data => {
                 const tbody = document.getElementById('allInventoryTableBody');
                 tbody.innerHTML = '';
+                if (!data || data.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="11" class="text-center py-3 text-muted">Chưa có sản phẩm nào trong kho.</td></tr>';
+                    return;
+                }
                 data.forEach(item => {
-                    let badgeClass = 'bg-success';
-                    if (item.statusLabel.includes('Nguy cơ')) badgeClass = 'bg-danger';
-                    else if (item.statusLabel.includes('tồn đọng')) badgeClass = 'bg-warning text-dark';
+                    const available = (item.availableStock !== null && item.availableStock !== undefined)
+                        ? item.availableStock
+                        : Math.max(0, (item.currentStock ?? 0) - (item.reservedStock ?? 0));
 
                     tbody.innerHTML += `
                         <tr>
-                            <td class="fw-medium">${item.productName}</td>
-                            <td>${item.brandName}</td>
-                            <td class="fw-bold">${item.currentStock}</td>
-                            <td class="text-muted">${item.reservedStock}</td>
-                            <td>${item.soldLast7Days}</td>
-                            <td>${item.soldLast30Days}</td>
-                            <td>${item.soldLast90Days}</td>
-                            <td class="fw-bold">${item.daysOfInventory > 300 ? '>300' : item.daysOfInventory} ngày</td>
-                            <td><span class="badge ${badgeClass}">${item.statusLabel}</span></td>
+                            <td class="fw-medium">${escapeHtml(item.productName)}</td>
+                            <td>${escapeHtml(item.brandName || 'N/A')}</td>
+                            <td class="text-end fw-bold">${item.currentStock ?? 0}</td>
+                            <td class="text-end text-muted">${item.reservedStock ?? 0}</td>
+                            <td class="text-end fw-bold ${available === 0 ? 'text-danger' : (available <= 5 ? 'text-warning-emphasis' : 'text-success')}">${available}</td>
+                            <td class="text-end">${item.soldLast7Days ?? 0}</td>
+                            <td class="text-end">${item.soldLast30Days ?? 0}</td>
+                            <td class="text-end">${item.soldLast90Days ?? 0}</td>
+                            <td class="text-end">${formatPercentNullable(item.sellThroughRate)}</td>
+                            <td class="text-end">${formatDaysNullable(item.daysOfInventory)}</td>
+                            <td>${renderStatusBadge(item.status, item.statusLabel)}</td>
                         </tr>
                     `;
                 });
@@ -288,15 +374,227 @@
             .catch(err => {
                 console.error('Lỗi tải toàn bộ tồn kho:', err);
                 const tbody = document.getElementById('allInventoryTableBody');
-                if (tbody) tbody.innerHTML = '<tr><td colspan="9" class="text-center py-3 text-danger">Không thể tải dữ liệu tồn kho.</td></tr>';
+                if (tbody) tbody.innerHTML = '<tr><td colspan="11" class="text-center py-3 text-danger">Không thể tải dữ liệu tồn kho.</td></tr>';
             });
     }
 
+    function renderSummary(payload) {
+        const s = payload.summary || {};
+        cachedSummary = s;
+        const win = payload.windowDays || 30;
+
+        document.getElementById('kpiPhysicalStock').textContent = s.physicalStock ?? 0;
+        document.getElementById('kpiProductCounts').textContent = `${s.activeProductCount ?? 0} đang bán • ${s.hiddenProductCount ?? 0} ẩn`;
+        document.getElementById('kpiReservedStock').textContent = s.reservedStock ?? 0;
+        document.getElementById('kpiAvailableStock').textContent = s.availableStock ?? 0;
+
+        document.getElementById('kpiStockValueAtCost').textContent = formatVNDNullable(s.stockValueAtCost);
+        document.getElementById('kpiStockCostCoverage').textContent =
+            'Độ phủ giá nhập: ' + formatPercentNullable(s.stockCostCoveragePercent);
+
+        document.getElementById('kpiAlertBreakdown').textContent =
+            `Hết: ${s.outOfStockCount ?? 0} • Sắp hết: ${s.lowStockCount ?? 0} • <7N: ${s.atRiskCount ?? 0}`;
+
+        // 90-day history banner
+        const banner = document.getElementById('historyNoticeBanner');
+        if (!s.hasSalesHistory90d) {
+            const sinceText = s.earliestSaleDate ? ` (ngày bán sớm nhất: ${escapeHtml(s.earliestSaleDate)})` : ' (chưa có đơn tính doanh thu)';
+            banner.className = 'alert alert-info mb-3 py-2 px-3 small';
+            banner.innerHTML = `<i class="bi bi-clock-history me-2"></i><strong>Chưa đủ 90 ngày lịch sử bán hàng</strong>${sinceText}. Hệ thống không gắn nhãn "Bán chậm / Tồn đọng (Dead Stock)" để tránh đánh giá sai cho sản phẩm mới.`;
+        } else {
+            banner.className = 'alert alert-info d-none mb-3 py-2 px-3 small';
+            banner.innerHTML = '';
+        }
+
+        // Best sellers table
+        document.getElementById('bestSellerWindowLabel').textContent = `${win} ngày`;
+        document.getElementById('slowMoverWindowLabel').textContent = `${win} ngày`;
+
+        const bestBody = document.getElementById('bestSellersBody');
+        const bestList = payload.bestSellers || [];
+        if (bestList.length === 0) {
+            bestBody.innerHTML = `<tr><td colspan="4" class="text-center py-3 text-muted">Chưa có sản phẩm bán được trong ${win} ngày qua</td></tr>`;
+        } else {
+            bestBody.innerHTML = bestList.map(r => {
+                const soldVal = win <= 7 ? r.sold7d : (win <= 30 ? r.sold30d : r.sold90d);
+                return `
+                    <tr>
+                        <td>
+                            <div class="fw-semibold">${escapeHtml(r.productName)}</div>
+                            <div class="fs-8 text-muted">${escapeHtml(r.brandName || 'N/A')}</div>
+                        </td>
+                        <td class="text-end"><span class="badge bg-danger rounded-pill">${soldVal ?? 0} máy</span></td>
+                        <td class="text-end fw-semibold">${r.available ?? 0}</td>
+                        <td class="text-end">${formatPercentNullable(r.sellThrough30dPercent)}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        // Slow movers panel
+        const slowContainer = document.getElementById('slowMoversContainer');
+        const slowList = payload.slowMovers || [];
+        if (!s.hasSalesHistory90d) {
+            slowContainer.innerHTML = `
+                <div class="alert alert-light border text-muted small mb-0">
+                    <i class="bi bi-info-circle text-primary me-1"></i>
+                    <strong>Chưa đủ 90 ngày lịch sử bán hàng</strong> — chưa đủ căn cứ để xếp loại sản phẩm bán chậm.
+                </div>`;
+        } else if (slowList.length === 0) {
+            slowContainer.innerHTML = `
+                <div class="text-center py-3 text-success small">
+                    <i class="bi bi-check-circle me-1"></i>Không có sản phẩm bán chậm trong cửa sổ ${win} ngày.
+                </div>`;
+        } else {
+            const rows = slowList.map(r => {
+                const soldVal = win <= 7 ? r.sold7d : (win <= 30 ? r.sold30d : r.sold90d);
+                return `
+                    <tr>
+                        <td class="fw-semibold">${escapeHtml(r.productName)}</td>
+                        <td class="text-end">${soldVal ?? 0} máy</td>
+                        <td class="text-end fw-bold">${r.physical ?? 0}</td>
+                        <td class="text-end">${formatVNDNullable(r.stockValueAtCost)}</td>
+                    </tr>
+                `;
+            }).join('');
+            slowContainer.innerHTML = `
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover align-middle small mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Sản Phẩm</th>
+                                <th class="text-end">Đã Bán</th>
+                                <th class="text-end">Tồn Vật Lý</th>
+                                <th class="text-end">Giá Trị (Giá Nhập)</th>
+                            </tr>
+                        </thead>
+                        <tbody>${rows}</tbody>
+                    </table>
+                </div>`;
+        }
+    }
+
+    function loadDeadStock(summary) {
+        return fetch('/admin/api/analytics/inventory/dead-stock')
+            .then(res => { if (!res.ok) throw new Error(res.status); return res.json(); })
+            .then(data => {
+                const tbody = document.getElementById('deadTableBody');
+                const noteEl = document.getElementById('deadStockHistoryNote');
+                const countEl = document.getElementById('countDeadStock');
+                const capEl = document.getElementById('totalTiedCapital');
+
+                const has90d = summary && summary.hasSalesHistory90d === true;
+                if (!has90d) {
+                    countEl.textContent = 'Chưa đủ 90N';
+                    capEl.textContent = 'Chưa đủ 90 ngày lịch sử';
+                    noteEl.className = 'alert alert-info small py-2 px-3';
+                    noteEl.innerHTML = '<i class="bi bi-info-circle me-1"></i>Chưa đủ 90 ngày lịch sử bán hàng nên chưa đánh giá hàng tồn đọng (Dead Stock).';
+                    tbody.innerHTML = '<tr><td colspan="5" class="text-center py-3 text-muted">Chưa đủ 90 ngày lịch sử bán hàng để chẩn đoán hàng tồn đọng.</td></tr>';
+                    return;
+                }
+
+                noteEl.className = 'alert alert-info d-none small py-2 px-3';
+                countEl.textContent = `${data.length} SP`;
+                tbody.innerHTML = '';
+
+                if (!data || data.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="5" class="text-center py-3 text-success"><i class="bi bi-check-circle me-1"></i>Không phát hiện sản phẩm đọng vốn trong 90 ngày qua!</td></tr>';
+                    capEl.textContent = 'Vốn đọng: 0 ₫';
+                    return;
+                }
+
+                let knownCapital = 0;
+                let knownCount = 0;
+                let missingCostCount = 0;
+
+                data.forEach(item => {
+                    const hasCost = item.tiedUpCapital !== null && item.tiedUpCapital !== undefined && !Number.isNaN(Number(item.tiedUpCapital));
+                    if (hasCost) {
+                        knownCapital += Number(item.tiedUpCapital);
+                        knownCount++;
+                    } else {
+                        missingCostCount++;
+                    }
+                    const capCell = hasCost
+                        ? `<span class="fw-bold text-danger">${formatVND(item.tiedUpCapital)}</span>`
+                        : '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning">Chưa đủ dữ liệu giá nhập</span>';
+
+                    tbody.innerHTML += `
+                        <tr>
+                            <td>#${escapeHtml(item.productId)}</td>
+                            <td class="fw-bold">${escapeHtml(item.productName)}</td>
+                            <td><span class="badge bg-warning text-dark">${item.currentStock ?? 0} máy</span></td>
+                            <td>${item.soldLast90Days ?? 0} máy</td>
+                            <td>${capCell}</td>
+                        </tr>
+                    `;
+                });
+
+                if (knownCount === 0) {
+                    capEl.textContent = 'Vốn đọng: Chưa đủ dữ liệu giá nhập';
+                } else if (missingCostCount > 0) {
+                    capEl.textContent = `Vốn đọng (có giá nhập): ${formatVND(knownCapital)} • Thiếu ${missingCostCount} SP`;
+                } else {
+                    capEl.textContent = `Vốn đọng: ${formatVND(knownCapital)}`;
+                }
+            })
+            .catch(err => {
+                console.error('Lỗi tải danh sách hàng tồn đọng:', err);
+                const tbody = document.getElementById('deadTableBody');
+                if (tbody) tbody.innerHTML = '<tr><td colspan="5" class="text-center py-3 text-danger">Không thể tải dữ liệu.</td></tr>';
+            });
+    }
+
+    function renderStatusBadge(status, label) {
+        const clsMap = {
+            OUT_OF_STOCK: 'bg-danger text-white',
+            LOW_STOCK: 'bg-warning text-dark',
+            AT_RISK: 'bg-danger-subtle text-danger border border-danger',
+            SLOW_MOVING: 'bg-dark text-white',
+            INSUFFICIENT_DATA: 'bg-secondary-subtle text-secondary border',
+            NORMAL: 'bg-success text-white'
+        };
+        const cls = clsMap[status] || 'bg-secondary text-white';
+        return `<span class="badge ${cls}">${escapeHtml(label || status || 'Chưa xác định')}</span>`;
+    }
+
+    function formatDaysNullable(val) {
+        if (val === null || val === undefined || Number.isNaN(Number(val))) {
+            return '<span class="badge bg-secondary-subtle text-secondary">Chưa đủ dữ liệu</span>';
+        }
+        const n = Number(val);
+        const cls = n < 7 ? 'text-danger fw-bold' : (n < 30 ? 'text-warning-emphasis fw-semibold' : 'text-dark fw-semibold');
+        return `<span class="${cls}">${n.toFixed(1)} ngày</span>`;
+    }
+
+    function formatPercentNullable(val) {
+        if (val === null || val === undefined || Number.isNaN(Number(val))) return 'Chưa đủ dữ liệu';
+        return Number(val).toFixed(2) + '%';
+    }
+
     function formatVND(val) {
-        if (!val) return '0 ₫';
-        return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(val);
+        if (val === null || val === undefined || Number.isNaN(Number(val))) return '0 ₫';
+        return new Intl.NumberFormat('vi-VN').format(Math.round(Number(val))) + ' ₫';
+    }
+
+    function formatVNDNullable(val) {
+        if (val === null || val === undefined || Number.isNaN(Number(val))) return 'Chưa đủ dữ liệu';
+        return new Intl.NumberFormat('vi-VN').format(Math.round(Number(val))) + ' ₫';
+    }
+
+    function formatNumber(val, decimals) {
+        if (val === null || val === undefined || Number.isNaN(Number(val))) return '0';
+        return Number(val).toFixed(decimals);
+    }
+
+    function escapeHtml(str) {
+        return String(str ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
     }
 </script>
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 </body>
 </html>
