@@ -1,95 +1,89 @@
 package com.laptopstore.laptopstore.Controller;
 
+import com.laptopstore.laptopstore.Repository.UserRepository;
+import com.laptopstore.laptopstore.Service.CartService;
+import com.laptopstore.laptopstore.Service.ProductService;
 import com.laptopstore.laptopstore.Service.VoucherService;
+import com.laptopstore.laptopstore.entity.Cart;
+import com.laptopstore.laptopstore.entity.CartItem;
+import com.laptopstore.laptopstore.entity.Product;
+import com.laptopstore.laptopstore.entity.User;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-import java.math.BigDecimal;
-import java.time.LocalDateTime;
+import java.security.Principal;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 @RestController
 @RequestMapping("/api/voucher")
 public class VoucherController {
 
-    @Autowired
-    private VoucherService voucherService;
+    @Autowired private VoucherService voucherService;
+    @Autowired private UserRepository userRepository;
+    @Autowired private CartService cartService;
+    @Autowired private ProductService productService;
 
+    /**
+     * Xem trước kết quả áp dụng Voucher — dùng chung 100% logic với OrderService.
+     * Backend tự tính subtotal từ giỏ hàng hoặc sản phẩm Mua ngay, KHÔNG tin số tiền do client gửi.
+     */
     @GetMapping("/check")
-    public Map<String, Object> checkVoucher(
+    public ResponseEntity<Map<String, Object>> checkVoucher(
             @RequestParam String code,
-            @RequestParam BigDecimal subtotal) {
-
+            @RequestParam(required = false) Long productId,
+            @RequestParam(required = false, defaultValue = "1") int quantity,
+            Principal principal
+    ) {
         Map<String, Object> result = new HashMap<>();
 
-        var v = voucherService.findByCode(code);
-
-        if (v == null) {
+        if (principal == null) {
             result.put("valid", false);
-            result.put("message", "❌ Mã không tồn tại");
-            return result;
+            result.put("message", "Vui lòng đăng nhập để kiểm tra mã giảm giá.");
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(result);
         }
 
-        if (!v.getActive()) {
+        User user = userRepository.findByUsername(principal.getName()).orElse(null);
+        if (user == null) {
             result.put("valid", false);
-            result.put("message", "❌ Mã đã bị khóa");
-            return result;
+            result.put("message", "Không tìm thấy tài khoản người dùng.");
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(result);
         }
 
-        LocalDateTime now = LocalDateTime.now();
-
-        if (v.getStartDate() != null && v.getStartDate().isAfter(now)) {
-            result.put("valid", false);
-            result.put("message", "❌ Voucher chưa đến ngày áp dụng");
-            return result;
-        }
-
-        if (v.getEndDate() != null && v.getEndDate().isBefore(now)) {
-            result.put("valid", false);
-            result.put("message", "❌ Mã đã hết hạn");
-            return result;
-        }
-
-        if (v.getQuantity() <= 0) {
-            result.put("valid", false);
-            result.put("message", "❌ Mã đã hết lượt sử dụng");
-            return result;
-        }
-
-        if (v.getMinOrderValue() != null &&
-                subtotal.compareTo(v.getMinOrderValue()) < 0) {
-
-            result.put("valid", false);
-            result.put("message", "❌ Đơn tối thiểu: " + v.getMinOrderValue() + " ₫");
-            return result;
-        }
-
-        // 🔥 Tính giảm
-        BigDecimal discount;
-
-        if (v.getDiscountType().equals("PERCENT")) {
-            discount = subtotal.multiply(v.getDiscountValue())
-                    .divide(BigDecimal.valueOf(100));
-
-            // không vượt tổng đơn
-            if (discount.compareTo(subtotal) > 0) {
-                discount = subtotal;
+        List<VoucherService.ProductLine> lines = new ArrayList<>();
+        if (productId != null) {
+            Product product = productService.getProductById(productId).orElse(null);
+            if (product == null || !product.isActive() || product.isDeleted()) {
+                result.put("valid", false);
+                result.put("message", "Sản phẩm không tồn tại hoặc đã ngừng kinh doanh.");
+                return ResponseEntity.ok(result);
             }
-
-        } else { // AMOUNT
-            discount = v.getDiscountValue();
-
-            // không vượt tổng
-            if (discount.compareTo(subtotal) > 0) {
-                discount = subtotal;
+            lines.add(new VoucherService.ProductLine(product, Math.max(1, quantity)));
+        } else {
+            Cart cart = cartService.getOrCreateCart(user);
+            cartService.syncCartPrices(cart);
+            if (cart.getItems() == null || cart.getItems().isEmpty()) {
+                result.put("valid", false);
+                result.put("message", "Giỏ hàng trống, không thể áp dụng mã giảm giá.");
+                return ResponseEntity.ok(result);
+            }
+            for (CartItem ci : cart.getItems()) {
+                if (ci.getProduct() != null) {
+                    lines.add(new VoucherService.ProductLine(ci.getProduct(), ci.getQuantity()));
+                }
             }
         }
 
-        result.put("valid", true);
-        result.put("discount", discount);
-        result.put("message", "✔ Áp dụng thành công!");
-
-        return result;
+        VoucherService.VoucherValidationResult vr = voucherService.validateAndCalculate(code, user, lines);
+        result.put("valid", vr.valid());
+        result.put("subtotal", vr.subtotal());
+        result.put("discount", vr.discount());
+        result.put("finalTotal", vr.finalTotal());
+        result.put("message", vr.message());
+        return ResponseEntity.ok(result);
     }
 }

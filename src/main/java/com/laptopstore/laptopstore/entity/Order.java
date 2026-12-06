@@ -62,6 +62,10 @@ public class Order {
     @Column(name = "inventory_reserved", nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
     private Boolean inventoryReserved = false;
 
+    // 🔹 Cờ đánh dấu voucher của đơn hàng đã được hoàn lượt khi hủy hay chưa (idempotent)
+    @Column(name = "voucher_refunded", nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
+    private Boolean voucherRefunded = false;
+
     @CreationTimestamp
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
@@ -239,6 +243,14 @@ public class Order {
 
     public void setInventoryReserved(Boolean inventoryReserved) {
         this.inventoryReserved = Boolean.TRUE.equals(inventoryReserved);
+    }
+
+    public boolean isVoucherRefunded() {
+        return Boolean.TRUE.equals(voucherRefunded);
+    }
+
+    public void setVoucherRefunded(Boolean voucherRefunded) {
+        this.voucherRefunded = Boolean.TRUE.equals(voucherRefunded);
     }
 
     public boolean isLockedForEdit() {

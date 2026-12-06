@@ -41,6 +41,7 @@ public class OrderService {
     @Autowired private ProductVariantRepository productVariantRepository;
     @Autowired private StockLogService stockLogService;
     @Autowired private OrderStatusHistoryRepository orderStatusHistoryRepository;
+    @Autowired private VoucherService voucherService;
 
 
     @Value("${order.return-window-days:7}")
@@ -419,6 +420,7 @@ public class OrderService {
                             "Hủy đơn " + order.getOrderCode()
                     );
                 }
+                refundVoucherIfApplied(order);
                 break;
 
             case YEU_CAU_HOAN_TRA:
@@ -844,44 +846,75 @@ public class OrderService {
     private BigDecimal applyVoucherIfValid(Order order, BigDecimal total, String voucherCode) {
         if (voucherCode == null || voucherCode.isBlank()) return total;
 
-        Optional<Voucher> opt = voucherRepository.findByCode(voucherCode);
-        if (opt.isEmpty()) return total;
+        Voucher v;
+        BigDecimal discount;
 
-        Voucher v = opt.get();
-
-        boolean valid =
-                v.getActive() &&
-                        v.getQuantity() > 0 &&
-                        (v.getStartDate() == null || v.getStartDate().isBefore(LocalDateTime.now())) &&
-                        (v.getEndDate() == null || v.getEndDate().isAfter(LocalDateTime.now())) &&
-                        (v.getMinOrderValue() == null || total.compareTo(v.getMinOrderValue()) >= 0);
-
-        if (!valid) return total;
-
-        if (v.getUsageLimitPerUser() != null && v.getUsageLimitPerUser() > 0) {
-            long used = orderRepository.countVoucherUsageByUser(v.getId(), order.getUser().getId());
-            if (used >= v.getUsageLimitPerUser()) {
-                return total; // User đã dùng đủ số lần
+        if (voucherService != null) {
+            List<VoucherService.ProductLine> lines = new ArrayList<>();
+            if (order.getOrderItems() != null) {
+                for (OrderItem oi : order.getOrderItems()) {
+                    lines.add(new VoucherService.ProductLine(oi.getProduct(), oi.getQuantity()));
+                }
             }
+            VoucherService.VoucherValidationResult vr = voucherService.validateAndCalculate(voucherCode, order.getUser(), lines);
+            if (!vr.valid()) {
+                throw new IllegalStateException(vr.message());
+            }
+            v = vr.voucher();
+            discount = vr.discount();
+        } else {
+            // Fallback cho pure Mockito unit test không inject VoucherService
+            Optional<Voucher> opt = voucherRepository.findByCode(voucherCode.trim());
+            if (opt.isEmpty()) {
+                throw new IllegalStateException("Mã giảm giá '" + voucherCode.trim() + "' không tồn tại.");
+            }
+            v = opt.get();
+            boolean valid =
+                    Boolean.TRUE.equals(v.getActive()) &&
+                            v.getQuantity() > 0 &&
+                            (v.getStartDate() == null || !LocalDateTime.now().isBefore(v.getStartDate())) &&
+                            (v.getEndDate() == null || !LocalDateTime.now().isAfter(v.getEndDate())) &&
+                            (v.getMinOrderValue() == null || total.compareTo(v.getMinOrderValue()) >= 0);
+            if (!valid) {
+                throw new IllegalStateException("Mã giảm giá '" + v.getCode() + "' không hợp lệ hoặc đã hết hạn.");
+            }
+            discount = calculateDiscount(total, v);
+            if (discount.compareTo(total) > 0) discount = total;
         }
 
-        BigDecimal discount = calculateDiscount(total, v);
-
-        if (discount.compareTo(total) > 0) discount = total;
-
+        // Trừ lượt nguyên tử (chống 2 đơn đồng thời vượt quá số lượt còn lại)
         int updated = voucherRepository.decrementQuantityIfAvailable(v.getId());
         if (updated == 0) {
-            // Voucher đã hết trong khi xử lý (race condition)
-            return total; // Bỏ qua voucher, không giảm giá
+            throw new IllegalStateException("Mã giảm giá '" + v.getCode() + "' vừa hết lượt sử dụng!");
         }
-        // Cập nhật số lượng trong Java memory & reload từ DB để có state mới nhất
-        v.setQuantity(v.getQuantity() - 1);
+        v.setQuantity(Math.max(0, v.getQuantity() - 1));
         v = voucherRepository.findById(v.getId()).orElse(v);
 
         order.setVoucher(v);
         order.setDiscount(discount);
 
-        return total.subtract(discount);
+        return total.subtract(discount).max(BigDecimal.ZERO);
+    }
+
+    /**
+     * Hoàn lượt sử dụng Voucher khi đơn hàng bị hủy (idempotent qua cờ voucherRefunded).
+     */
+    private void refundVoucherIfApplied(Order order) {
+        if (order == null || order.getVoucher() == null || order.isVoucherRefunded()) {
+            return;
+        }
+        try {
+            voucherRepository.incrementQuantity(order.getVoucher().getId());
+            if (order.getId() != null) {
+                voucherUsageRepository.findByOrder_Id(order.getId()).ifPresent(voucherUsageRepository::delete);
+            }
+            order.setVoucherRefunded(true);
+            log.info("[Voucher][REFUND] Đã hoàn lại 1 lượt sử dụng mã '{}' cho đơn hủy {}",
+                    order.getVoucher().getCode(), order.getOrderCode());
+        } catch (Exception e) {
+            log.warn("[Voucher][REFUND-WARN] Không thể hoàn lượt voucher cho đơn {}: {}",
+                    order.getOrderCode(), e.getMessage());
+        }
     }
 
     private BigDecimal calculateDiscount(BigDecimal total, Voucher v) {

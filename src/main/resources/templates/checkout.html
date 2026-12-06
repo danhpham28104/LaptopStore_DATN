@@ -292,14 +292,14 @@
       return;
     }
 
-    fetch(`/api/voucher/check?code=${code}&subtotal=${subtotal}`)
+    fetch(`/api/voucher/check?code=${encodeURIComponent(code)}`)
       .then(res => res.json())
       .then(data => {
-
+        const serverSubtotal = (typeof data.subtotal === 'number') ? data.subtotal : subtotal;
         if (!data.valid) {
           msg.innerHTML = `<span class='text-danger'>${data.message}</span>`;
           discountDisplay.innerText = "0 ₫";
-          totalDisplay.innerText = subtotal.toLocaleString("vi-VN") + " ₫";
+          totalDisplay.innerText = serverSubtotal.toLocaleString("vi-VN") + " ₫";
 
           // Ẩn nút xóa
           clearBtn.style.display = "none";
@@ -307,8 +307,8 @@
 
           msg.innerHTML = `<span class='text-success fw-bold'>${data.message}</span>`;
 
-          const discount = data.discount;
-          const total = subtotal - discount;
+          const discount = data.discount || 0;
+          const total = (typeof data.finalTotal === 'number') ? data.finalTotal : (serverSubtotal - discount);
 
           discountDisplay.innerText = discount.toLocaleString("vi-VN") + " ₫";
           totalDisplay.innerText = total.toLocaleString("vi-VN") + " ₫";
@@ -316,6 +316,9 @@
           // 🔥 Hiện nút xóa voucher
           clearBtn.style.display = "block";
         }
+      })
+      .catch(() => {
+        msg.innerHTML = "<span class='text-danger'>Không thể kiểm tra mã giảm giá lúc này.</span>";
       });
   });
 
