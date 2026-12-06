@@ -85,4 +85,21 @@ public interface OrderItemRepository extends JpaRepository<OrderItem, Long> {
             @Param("end") java.time.LocalDateTime end,
             @Param("statuses") List<com.laptopstore.laptopstore.enums.OrderStatus> statuses);
 
+    /**
+     * [DEMO-4B] Toàn bộ dòng hàng của các đơn TẠO trong kỳ (mọi trạng thái) kèm đơn, thanh toán, sản phẩm, biến thể.
+     * Mọi chỉ số doanh thu/lợi nhuận/bán hàng được tính từ tập này trong SalesMetricsService để thống nhất định nghĩa.
+     */
+    @Query("""
+        SELECT oi FROM OrderItem oi
+        JOIN FETCH oi.order o
+        LEFT JOIN FETCH o.payment
+        LEFT JOIN FETCH oi.product p
+        LEFT JOIN FETCH p.brand
+        LEFT JOIN FETCH p.category
+        LEFT JOIN FETCH oi.variant
+        WHERE o.createdAt >= :start AND o.createdAt <= :end
+        ORDER BY o.createdAt ASC, o.id ASC, oi.id ASC
+    """)
+    List<OrderItem> findItemsForAnalytics(@Param("start") java.time.LocalDateTime start,
+                                          @Param("end") java.time.LocalDateTime end);
 }

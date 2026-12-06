@@ -118,6 +118,17 @@ public class OrderService {
      * - Idempotent: nếu inventoryDeducted = true thì không trừ kho thêm lần nữa.
      * - Ghi lịch sử xuất kho (StockLogType.EXPORT_ORDER).
      */
+    /** [DEMO-4B] Giá nhập hiện hành: ưu tiên biến thể, sau đó sản phẩm; null nếu chưa khai báo (> 0). */
+    static BigDecimal resolveCurrentImportPrice(Product product, ProductVariant variant) {
+        if (variant != null && variant.getImportPrice() != null && variant.getImportPrice().signum() > 0) {
+            return variant.getImportPrice();
+        }
+        if (product != null && product.getImportPrice() != null && product.getImportPrice().signum() > 0) {
+            return product.getImportPrice();
+        }
+        return null;
+    }
+
     private void deductInventoryForOrder(Order order, String performedBy) {
         if (order.isInventoryDeducted()) {
             log.warn("[Inventory][DEDUCT-SKIP] Đơn {} đã được trừ kho trước đó (inventoryDeducted=true). Bỏ qua trừ kho lặp lại.",
@@ -176,6 +187,11 @@ public class OrderService {
             Product product = lockProduct(item.getProduct());
             ProductVariant variant = item.getVariant() != null ? lockVariant(item.getVariant()) : null;
             int qty = item.getQuantity();
+
+            // [DEMO-4B] Chốt giá vốn tại thời điểm xuất kho để lợi nhuận không bị đổi khi Admin sửa giá nhập sau này
+            if (item.getUnitCost() == null) {
+                item.setUnitCost(resolveCurrentImportPrice(product, variant));
+            }
 
             if (variant != null) {
                 int oldVariantStock = variant.getStock() != null ? variant.getStock() : 0;
@@ -1184,8 +1200,10 @@ public class OrderService {
         return "DH" + date + "-" + random;
     }
 
+    /** [DEMO-4B] Doanh thu thuần của 1 ngày (theo ngày đặt đơn) – chỉ đơn thuộc RevenuePolicy.REVENUE_STATUSES. */
     public BigDecimal getRevenueByDate(LocalDate date) {
-        return orderRepository.sumRevenueByDate(date).orElse(BigDecimal.ZERO);
+        return orderRepository.sumRevenueByDateRange(date.atStartOfDay(), date.atTime(java.time.LocalTime.MAX),
+                RevenuePolicy.REVENUE_STATUSES).orElse(BigDecimal.ZERO);
     }
 
     public int countOrdersByDate(LocalDate date) {
@@ -1213,8 +1231,9 @@ public class OrderService {
         if (startDate == null) startDate = LocalDate.now().minusDays(6);
         if (endDate == null) endDate = LocalDate.now();
         LocalDateTime start = startDate.atStartOfDay();
-        LocalDateTime end = endDate.atTime(23, 59, 59);
-        return orderRepository.sumRevenueByDateRange(start, end, OrderStatus.SUCCESS_STATUSES).orElse(BigDecimal.ZERO);
+        LocalDateTime end = endDate.atTime(java.time.LocalTime.MAX);
+        // [DEMO-4B] Cùng định nghĩa với SalesMetricsService.netRevenue
+        return orderRepository.sumRevenueByDateRange(start, end, RevenuePolicy.REVENUE_STATUSES).orElse(BigDecimal.ZERO);
     }
 
     public long countOrdersByDateRange(LocalDate startDate, LocalDate endDate) {
@@ -1288,6 +1307,11 @@ public class OrderService {
         return map;
     }
 
+    /**
+     * @deprecated [DEMO-4B] Bỏ qua dòng thiếu giá vốn (làm lợi nhuận bị thổi phồng). Dùng
+     * SalesMetricsService.summarize(...).getCogs() kèm costStatus/costCoveragePercent.
+     */
+    @Deprecated
     public BigDecimal getCogsInRange(LocalDate startDate, LocalDate endDate) {
         if (startDate == null) startDate = LocalDate.now().minusDays(6);
         if (endDate == null) endDate = LocalDate.now();
@@ -1295,14 +1319,16 @@ public class OrderService {
         LocalDateTime end = endDate.atTime(23, 59, 59);
 
         List<Order> orders = orderRepository.findOrdersByDateRange(start, end).stream()
-            .filter(o -> o.getOrderStatus() != null && OrderStatus.SUCCESS_STATUSES.contains(o.getOrderStatus()))
+            .filter(o -> RevenuePolicy.countsAsRevenue(o.getOrderStatus()))
             .toList();
 
         BigDecimal totalCogs = BigDecimal.ZERO;
         for (Order order : orders) {
             for (OrderItem item : order.getOrderItems()) {
-                BigDecimal importPrice = null;
-                if (item.getVariant() != null && item.getVariant().getImportPrice() != null) {
+                BigDecimal importPrice = item.getUnitCost();
+                if (importPrice != null) {
+                    // giá vốn đã chốt khi xuất kho
+                } else if (item.getVariant() != null && item.getVariant().getImportPrice() != null) {
                     importPrice = item.getVariant().getImportPrice();
                 } else if (item.getProduct() != null && item.getProduct().getImportPrice() != null) {
                     importPrice = item.getProduct().getImportPrice();
@@ -1320,7 +1346,7 @@ public class OrderService {
         if (endDate == null) endDate = LocalDate.now();
         LocalDateTime start = startDate.atStartOfDay();
         LocalDateTime end = endDate.atTime(23, 59, 59);
-        BigDecimal result = orderRepository.sumDiscountByDateRange(start, end, OrderStatus.SUCCESS_STATUSES);
+        BigDecimal result = orderRepository.sumDiscountByDateRange(start, end, RevenuePolicy.REVENUE_STATUSES);
         return result != null ? result : BigDecimal.ZERO;
     }
 

@@ -36,6 +36,7 @@ public class AdminDashboardController {
     private final com.laptopstore.laptopstore.Service.AnalyticsService analyticsService;
     private final com.laptopstore.laptopstore.Repository.OrderRepository orderRepository;
     private final com.laptopstore.laptopstore.Repository.ProductRepository productRepository;
+    private final com.laptopstore.laptopstore.Service.SalesMetricsService salesMetricsService;
 
     // ===================== DASHBOARD =====================
     @GetMapping
@@ -78,48 +79,51 @@ public class AdminDashboardController {
             endDate = temp;
         }
 
-        // 🔵 1. Thống kê theo khoảng ngày
-        BigDecimal rangeRevenue = orderService.getRevenueByDateRange(startDate, endDate);
-        long totalOrders = orderService.countOrdersByDateRange(startDate, endDate);
-        long successOrders = orderService.countOrdersByStatusesInRange(startDate, endDate, OrderStatus.SUCCESS_STATUSES);
-        long pendingOrders = orderService.countOrdersByStatusesInRange(startDate, endDate, OrderStatus.PENDING_STATUSES);
-        long cancelledOrders = orderService.countOrdersByStatusesInRange(startDate, endDate, OrderStatus.CANCELLED_STATUSES);
-
-        // AOV (Average Order Value)
-        BigDecimal aov = (successOrders > 0)
-                ? rangeRevenue.divide(BigDecimal.valueOf(successOrders), 0, RoundingMode.HALF_UP)
-                : BigDecimal.ZERO;
+        // 🔵 1. [DEMO-4B] Toàn bộ chỉ số doanh thu/lợi nhuận lấy từ SalesMetricsService (chung với Analytics)
+        com.laptopstore.laptopstore.dto.SalesSummaryDto summary = salesMetricsService.summarize(startDate, endDate);
+        BigDecimal rangeRevenue = summary.getNetRevenue();
+        long totalOrders = summary.getTotalOrders();
+        long successOrders = summary.getRevenueOrders();
+        long pendingOrders = summary.getPendingOrders();
+        long cancelledOrders = summary.getCancelledOrders();
+        long returnedOrders = summary.getReturnedOrders();
+        BigDecimal aov = summary.getAverageOrderValue() != null ? summary.getAverageOrderValue() : BigDecimal.ZERO;
 
         // 🔵 2. Tổng số người dùng & tồn kho
         long userCount = userService.countUsers();
         long stockCount = productService.sumTotalStock();
         long lowStockCount = productRepository.countLowStockProducts(5);
 
-        // 🔵 3. Doanh thu hôm nay & Số đơn mới hôm nay (giữ lại compatibility)
-        BigDecimal todayRevenue = orderService.getRevenueByDate(now);
+        // 🔵 3. Doanh thu hôm nay (cùng định nghĩa doanh thu thuần) & số đơn mới hôm nay
+        BigDecimal todayRevenue = salesMetricsService.summarize(now, now).getNetRevenue();
         int newOrders = orderService.countOrdersByDate(now);
 
-        // 🔵 4. Chuỗi dữ liệu biểu đồ doanh thu theo khoảng ngày
-        Map<String, Object> chartData = orderService.getDailyRevenueDataInRange(startDate, endDate);
+        // 🔵 4. Biểu đồ doanh thu thuần theo ngày
+        DateTimeFormatter labelFmt = DateTimeFormatter.ofPattern("dd/MM");
+        List<String> dailyLabels = new ArrayList<>();
+        List<BigDecimal> dailyRevenue = new ArrayList<>();
+        for (com.laptopstore.laptopstore.dto.SalesSummaryDto.TrendPoint p : summary.getDaily()) {
+            dailyLabels.add(LocalDate.parse(p.getPeriod()).format(labelFmt));
+            dailyRevenue.add(p.getNetRevenue());
+        }
 
-        // 🔵 5. Top 5 sản phẩm bán chạy & 5 đơn gần đây & 5 sản phẩm tồn kho thấp
-        List<BestSellerDTO> bestSellers = productService.getTopBestSellers(5);
+        // 🔵 5. Top 5 bán chạy TRONG KỲ (chỉ đơn tính doanh thu) & 5 đơn gần đây & 5 sản phẩm tồn kho thấp
+        List<BestSellerDTO> bestSellers = summary.getProducts().stream()
+                .limit(5)
+                .map(ps -> new BestSellerDTO(ps.getProductName(), ps.getUnitsSold()))
+                .toList();
         List<Order> recentOrders = orderService.getRecentOrders(5);
         List<com.laptopstore.laptopstore.entity.Product> lowStockProducts = productService.getLowStockProducts(3);
         if (lowStockProducts.size() > 5) {
             lowStockProducts = lowStockProducts.subList(0, 5);
         }
 
-        // 🟢 6. Lợi nhuận gộp (Gross Profit)
-        BigDecimal totalCogs = orderService.getCogsInRange(startDate, endDate);
-        BigDecimal totalDiscount = orderService.getTotalDiscountInRange(startDate, endDate);
-        BigDecimal grossProfit = rangeRevenue.subtract(totalCogs).subtract(totalDiscount);
-        BigDecimal grossProfitMargin = BigDecimal.ZERO;
-        if (rangeRevenue.compareTo(BigDecimal.ZERO) > 0) {
-            grossProfitMargin = grossProfit
-                .divide(rangeRevenue, 4, RoundingMode.HALF_UP)
-                .multiply(BigDecimal.valueOf(100));
-        }
+        // 🟢 6. Lợi nhuận gộp: chỉ trên phần có giá vốn, KHÔNG trừ voucher lần 2 (doanh thu thuần đã trừ voucher).
+        //      null = chưa đủ dữ liệu giá vốn -> giao diện hiển thị "Chưa đủ dữ liệu", không hiển thị 0.
+        BigDecimal totalCogs = summary.getCogs();
+        BigDecimal totalDiscount = summary.getTotalDiscount();
+        BigDecimal grossProfit = summary.getGrossProfit();
+        BigDecimal grossProfitMargin = summary.getGrossMarginPercent();
 
         // Truyền model attributes
         model.addAttribute("startDate", startDate.toString());
@@ -138,8 +142,9 @@ public class AdminDashboardController {
         model.addAttribute("stockCount", stockCount);
         model.addAttribute("lowStockCount", lowStockCount);
 
-        model.addAttribute("dailyLabels", chartData.get("labels"));
-        model.addAttribute("dailyRevenue", chartData.get("revenues"));
+        model.addAttribute("dailyLabels", dailyLabels);
+        model.addAttribute("dailyRevenue", dailyRevenue);
+        model.addAttribute("returnedOrders", returnedOrders);
 
         model.addAttribute("bestSellers", bestSellers);
         model.addAttribute("recentOrders", recentOrders);
@@ -150,6 +155,11 @@ public class AdminDashboardController {
         model.addAttribute("totalCogs", totalCogs);
         model.addAttribute("totalDiscount", totalDiscount);
         model.addAttribute("grossProfitMargin", grossProfitMargin);
+        model.addAttribute("costStatus", summary.getCostStatus().name());
+        model.addAttribute("costCoveragePercent", summary.getCostCoveragePercent());
+        model.addAttribute("profitExact", summary.isProfitExact());
+        // Toàn bộ bộ chỉ số (doanh thu đã giao/đang xử lý/có rủi ro, đã thu, COD chưa thu, mô phỏng demo, theo tháng…)
+        model.addAttribute("salesSummary", summary);
 
         // 🔴 CẢNH BÁO DASHBOARD (ALERTS)
         // Cảnh báo SP sắp hết (threshold = 5)

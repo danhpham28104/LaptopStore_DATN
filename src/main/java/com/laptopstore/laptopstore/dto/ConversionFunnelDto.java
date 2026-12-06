@@ -23,11 +23,11 @@ public class ConversionFunnelDto {
         this.orderCreated = orderCreated != null ? orderCreated : 0L;
         this.paymentSuccess = paymentSuccess != null ? paymentSuccess : 0L;
 
-        this.viewToCartRate = this.productViews > 0 ? (double) this.addToCart / this.productViews * 100 : 0.0;
-        this.cartToCheckoutRate = this.addToCart > 0 ? (double) this.beginCheckout / this.addToCart * 100 : 0.0;
-        this.checkoutToOrderRate = this.beginCheckout > 0 ? (double) this.orderCreated / this.beginCheckout * 100 : 0.0;
-        this.orderToPaymentRate = this.orderCreated > 0 ? (double) this.paymentSuccess / this.orderCreated * 100 : 0.0;
-        this.overallConversionRate = this.productViews > 0 ? (double) this.paymentSuccess / this.productViews * 100 : 0.0;
+        this.viewToCartRate = this.productViews > 0 ? (double) this.addToCart / this.productViews * 100 : null; // [DEMO-4B] mẫu số 0 -> chưa đủ dữ liệu
+        this.cartToCheckoutRate = this.addToCart > 0 ? (double) this.beginCheckout / this.addToCart * 100 : null; // [DEMO-4B] mẫu số 0 -> chưa đủ dữ liệu
+        this.checkoutToOrderRate = this.beginCheckout > 0 ? (double) this.orderCreated / this.beginCheckout * 100 : null; // [DEMO-4B] mẫu số 0 -> chưa đủ dữ liệu
+        this.orderToPaymentRate = this.orderCreated > 0 ? (double) this.paymentSuccess / this.orderCreated * 100 : null; // [DEMO-4B] mẫu số 0 -> chưa đủ dữ liệu
+        this.overallConversionRate = this.productViews > 0 ? (double) this.paymentSuccess / this.productViews * 100 : null; // [DEMO-4B] mẫu số 0 -> chưa đủ dữ liệu
     }
 
     public Long getProductViews() { return productViews; }

@@ -119,6 +119,8 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
     @Query("SELECT SUM(p.stock) FROM Product p")
     Long sumTotalStock();
 
+    /** @deprecated [DEMO-4B] Đếm cả đơn hủy/chờ/hoàn trả, mọi thời điểm. Dùng SalesMetricsService.summarize(...).getProducts(). */
+    @Deprecated
     @Query("""
         SELECT new com.laptopstore.laptopstore.dto.BestSellerDTO(
             oi.product.name,

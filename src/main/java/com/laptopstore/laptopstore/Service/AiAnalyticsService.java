@@ -20,7 +20,7 @@ import java.util.List;
 @Transactional(readOnly = true)
 public class AiAnalyticsService {
 
-    private static final List<OrderStatus> SUCCESS_STATUSES = OrderStatus.SUCCESS_STATUSES;
+    private static final List<OrderStatus> SUCCESS_STATUSES = RevenuePolicy.REVENUE_STATUSES; // [DEMO-4B] định nghĩa doanh thu thống nhất
 
     private final AnalyticsEventRepository analyticsEventRepository;
     private final AiChatHistoryRepository aiChatHistoryRepository;

@@ -19,7 +19,7 @@ import java.util.*;
 @Transactional(readOnly = true)
 public class RfmSegmentationService {
 
-    private static final List<OrderStatus> SUCCESS_STATUSES = OrderStatus.SUCCESS_STATUSES;
+    private static final List<OrderStatus> SUCCESS_STATUSES = RevenuePolicy.REVENUE_STATUSES; // [DEMO-4B] định nghĩa doanh thu thống nhất
 
     private final UserRepository userRepository;
     private final OrderRepository orderRepository;

@@ -24,6 +24,8 @@ public class AdminAnalyticsApiController {
     private final com.laptopstore.laptopstore.Service.VoucherAnalyticsService voucherAnalyticsService;
     private final com.laptopstore.laptopstore.Service.CustomerAnalyticsService customerAnalyticsService;
     private final com.laptopstore.laptopstore.Service.AiAnalyticsService aiAnalyticsService;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.laptopstore.laptopstore.Service.SalesMetricsService salesMetricsService;
 
     public AdminAnalyticsApiController(AnalyticsService analyticsService,
                                       com.laptopstore.laptopstore.Service.InventoryAnalyticsService inventoryAnalyticsService,
@@ -48,6 +50,19 @@ public class AdminAnalyticsApiController {
         if (from == null) from = to.minusDays(29); // Mặc định 30 ngày gần nhất
 
         return ResponseEntity.ok(analyticsService.getDashboardOverview(from, to));
+    }
+
+    /**
+     * [DEMO-4B] GET /admin/api/analytics/sales-summary?from=...&to=...
+     * Bộ chỉ số doanh thu/lợi nhuận/bán hàng đầy đủ (cùng nguồn với Dashboard). Mặc định 30 ngày gần nhất.
+     */
+    @GetMapping("/sales-summary")
+    public ResponseEntity<SalesSummaryDto> getSalesSummary(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        if (to == null) to = LocalDate.now();
+        if (from == null) from = to.minusDays(29);
+        return ResponseEntity.ok(salesMetricsService.summarize(from, to));
     }
 
     /** GET /admin/api/analytics/revenue?from=...&to=...&groupBy=day */

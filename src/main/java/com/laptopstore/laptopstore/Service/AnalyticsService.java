@@ -34,6 +34,7 @@ public class AnalyticsService {
     private final AnalyticsEventRepository analyticsEventRepository;
     private final OrderService orderService;
     private final ReviewService reviewService;
+    private final SalesMetricsService salesMetricsService;
 
     public AnalyticsService(OrderRepository orderRepository,
                             OrderItemRepository orderItemRepository,
@@ -41,7 +42,8 @@ public class AnalyticsService {
                             UserRepository userRepository,
                             AnalyticsEventRepository analyticsEventRepository,
                             OrderService orderService,
-                            ReviewService reviewService) {
+                            ReviewService reviewService,
+                            SalesMetricsService salesMetricsService) {
         this.orderRepository = orderRepository;
         this.orderItemRepository = orderItemRepository;
         this.productRepository = productRepository;
@@ -49,6 +51,7 @@ public class AnalyticsService {
         this.analyticsEventRepository = analyticsEventRepository;
         this.orderService = orderService;
         this.reviewService = reviewService;
+        this.salesMetricsService = salesMetricsService;
     }
 
     // ── 1. Dashboard Overview KPIs ───────────────────────────────────────────
@@ -57,116 +60,76 @@ public class AnalyticsService {
         LocalDateTime start = from.atStartOfDay();
         LocalDateTime end = to.atTime(LocalTime.MAX);
 
-        // Revenue & Orders
-        BigDecimal totalRevenue = orderRepository.sumRevenueByDateRange(start, end, SUCCESS_STATUSES)
-                .orElse(BigDecimal.ZERO);
-        long paidOrdersCount = orderRepository.countOrdersByDateRangeAndStatuses(start, end, SUCCESS_STATUSES);
-        long totalOrdersCount = orderRepository.countOrdersByDateRange(start, end);
-        long cancelledCount = orderRepository.countOrdersByDateRangeAndStatuses(start, end, CANCELLED_STATUSES);
-
-        // Items sold
-        Long itemsSold = orderItemRepository.sumTotalItemsSold(start, end, SUCCESS_STATUSES);
-        if (itemsSold == null) itemsSold = 0L;
-
-        // AOV
-        BigDecimal aov = paidOrdersCount > 0
-                ? totalRevenue.divide(BigDecimal.valueOf(paidOrdersCount), 0, RoundingMode.HALF_UP)
-                : BigDecimal.ZERO;
+        // [DEMO-4B] Doanh thu/đơn/lợi nhuận từ SalesMetricsService (cùng định nghĩa với Dashboard)
+        SalesSummaryDto sales = salesMetricsService.summarize(from, to);
 
         // New Customers (tạo tài khoản trong kỳ)
         long newCustomers = userRepository.findAll().stream()
                 .filter(u -> u.getCreatedAt() != null && !u.getCreatedAt().isBefore(start) && !u.getCreatedAt().isAfter(end))
                 .count();
 
-        // Conversion Rate (Unique views vs Payment Success sessions hoặc paid orders)
+        // Conversion Rate: CHỈ tính khi có dữ liệu sự kiện xem sản phẩm; không có -> null ("Chưa đủ dữ liệu"),
+        // không thay bằng tỷ lệ đơn thành công/tổng đơn (khác bản chất).
         long uniqueViews = analyticsEventRepository.countDistinctSessionsByEventType(EventType.PRODUCT_VIEW, start, end);
         long paymentSuccessSessions = analyticsEventRepository.countDistinctSessionsByEventType(EventType.PAYMENT_SUCCESS, start, end);
-        double conversionRate = uniqueViews > 0
-                ? (double) paymentSuccessSessions / uniqueViews * 100.0
-                : (totalOrdersCount > 0 ? (double) paidOrdersCount / totalOrdersCount * 100.0 : 0.0);
+        Double conversionRate = uniqueViews > 0
+                ? Math.round((double) paymentSuccessSessions / uniqueViews * 100.0 * 100.0) / 100.0
+                : null;
 
-        // Cancellation Rate
-        double cancellationRate = totalOrdersCount > 0
-                ? (double) cancelledCount / totalOrdersCount * 100.0
-                : 0.0;
+        Double cancellationRate = sales.getCancellationRatePercent() != null
+                ? sales.getCancellationRatePercent().doubleValue() : 0.0;
 
         // Low stock count (threshold = 5)
         long lowStockCount = productRepository.countLowStockProducts(5);
 
-        // Gross Profit & Margin
-        BigDecimal totalCogs = orderService.getCogsInRange(from, to);
-        BigDecimal totalDiscount = orderService.getTotalDiscountInRange(from, to);
-        BigDecimal grossProfit = totalRevenue.subtract(totalCogs).subtract(totalDiscount);
-        BigDecimal grossProfitMargin = totalRevenue.compareTo(BigDecimal.ZERO) > 0
-                ? grossProfit.divide(totalRevenue, 4, RoundingMode.HALF_UP).multiply(BigDecimal.valueOf(100))
-                : BigDecimal.ZERO;
-
-        return new DashboardOverviewDto(
-                totalRevenue, paidOrdersCount, itemsSold, aov,
-                newCustomers, Math.round(conversionRate * 100.0) / 100.0,
-                Math.round(cancellationRate * 100.0) / 100.0, lowStockCount,
-                grossProfit, grossProfitMargin
+        DashboardOverviewDto dto = new DashboardOverviewDto(
+                sales.getNetRevenue(), sales.getRevenueOrders(), sales.getItemsSold(),
+                sales.getAverageOrderValue() != null ? sales.getAverageOrderValue() : BigDecimal.ZERO,
+                newCustomers, conversionRate, cancellationRate, lowStockCount,
+                sales.getGrossProfit(), sales.getGrossMarginPercent()
         );
+        dto.setSales(sales);
+        return dto;
     }
 
     // ── 2. Revenue Trend ─────────────────────────────────────────────────────
 
     public List<RevenueTrendDto> getRevenueTrend(LocalDate from, LocalDate to, String groupBy) {
+        // [DEMO-4B] groupBy=month -> theo tháng; mặc định theo ngày. Doanh thu thuần, chỉ đơn tính doanh thu.
+        SalesSummaryDto sales = salesMetricsService.summarize(from, to);
+        boolean monthly = groupBy != null && groupBy.equalsIgnoreCase("month");
         List<RevenueTrendDto> list = new ArrayList<>();
-        LocalDate curr = from;
-
-        while (!curr.isAfter(to)) {
-            LocalDateTime dayStart = curr.atStartOfDay();
-            LocalDateTime dayEnd = curr.atTime(LocalTime.MAX);
-
-            BigDecimal rev = orderRepository.sumRevenueByDateRange(dayStart, dayEnd, SUCCESS_STATUSES).orElse(BigDecimal.ZERO);
-            long count = orderRepository.countOrdersByDateRangeAndStatuses(dayStart, dayEnd, SUCCESS_STATUSES);
-            BigDecimal aov = count > 0 ? rev.divide(BigDecimal.valueOf(count), 0, RoundingMode.HALF_UP) : BigDecimal.ZERO;
-
-            list.add(new RevenueTrendDto(curr.toString(), rev, count, aov));
-            curr = curr.plusDays(1);
+        for (SalesSummaryDto.TrendPoint p : monthly ? sales.getMonthly() : sales.getDaily()) {
+            BigDecimal aov = p.getRevenueOrders() > 0
+                    ? p.getNetRevenue().divide(BigDecimal.valueOf(p.getRevenueOrders()), 0, RoundingMode.HALF_UP)
+                    : BigDecimal.ZERO;
+            list.add(new RevenueTrendDto(p.getPeriod(), p.getNetRevenue(), p.getRevenueOrders(), aov));
         }
-
         return list;
     }
 
     // ── 3. Sales By Category ─────────────────────────────────────────────────
 
     public List<CategorySalesDto> getSalesByCategory(LocalDate from, LocalDate to) {
-        LocalDateTime start = from.atStartOfDay();
-        LocalDateTime end = to.atTime(LocalTime.MAX);
-
-        List<Object[]> raw = orderItemRepository.findCategorySalesStats(start, end, SUCCESS_STATUSES);
+        // [DEMO-4B] Doanh thu thuần (đã phân bổ voucher), không dùng lineTotal gộp
         List<CategorySalesDto> dtos = new ArrayList<>();
-
-        for (Object[] row : raw) {
-            String name = (String) row[0];
-            BigDecimal rev = (BigDecimal) row[1];
-            Long units = ((Number) row[2]).longValue();
-            Long orderCount = ((Number) row[3]).longValue();
-            dtos.add(new CategorySalesDto(name, rev, units, orderCount));
+        for (Map<String, Object> r : salesMetricsService.groupSales(from, to,
+                p -> p.getCategory() != null ? p.getCategory().getName() : "Chưa phân loại")) {
+            dtos.add(new CategorySalesDto((String) r.get("name"), (BigDecimal) r.get("netRevenue"),
+                    (Long) r.get("unitsSold"), (Long) r.get("orderCount")));
         }
-
         return dtos;
     }
 
     // ── 4. Sales By Brand ────────────────────────────────────────────────────
 
     public List<BrandSalesDto> getSalesByBrand(LocalDate from, LocalDate to) {
-        LocalDateTime start = from.atStartOfDay();
-        LocalDateTime end = to.atTime(LocalTime.MAX);
-
-        List<Object[]> raw = orderItemRepository.findBrandSalesStats(start, end, SUCCESS_STATUSES);
         List<BrandSalesDto> dtos = new ArrayList<>();
-
-        for (Object[] row : raw) {
-            String name = (String) row[0];
-            BigDecimal rev = (BigDecimal) row[1];
-            Long units = ((Number) row[2]).longValue();
-            Long orderCount = ((Number) row[3]).longValue();
-            dtos.add(new BrandSalesDto(name, rev, units, orderCount));
+        for (Map<String, Object> r : salesMetricsService.groupSales(from, to,
+                p -> p.getBrand() != null ? p.getBrand().getName() : "Khác")) {
+            dtos.add(new BrandSalesDto((String) r.get("name"), (BigDecimal) r.get("netRevenue"),
+                    (Long) r.get("unitsSold"), (Long) r.get("orderCount")));
         }
-
         return dtos;
     }
 
@@ -182,13 +145,8 @@ public class AnalyticsService {
         long orders = analyticsEventRepository.countDistinctSessionsByEventType(EventType.ORDER_CREATED, start, end);
         long payments = analyticsEventRepository.countDistinctSessionsByEventType(EventType.PAYMENT_SUCCESS, start, end);
 
-        // Fallback sang Order table nếu chưa có nhiều event
-        if (orders == 0) {
-            orders = orderRepository.countOrdersByDateRange(start, end);
-        }
-        if (payments == 0) {
-            payments = orderRepository.countOrdersByDateRangeAndStatuses(start, end, SUCCESS_STATUSES);
-        }
+        // [DEMO-4B] Không trộn nguồn: phễu chỉ dùng dữ liệu sự kiện. Thiếu sự kiện -> giá trị 0 và tỷ lệ null
+        // (giao diện hiển thị "Chưa đủ dữ liệu"), không lấy số đơn từ bảng orders đắp vào.
 
         return new ConversionFunnelDto(views, carts, checkouts, orders, payments);
     }
@@ -217,16 +175,23 @@ public class AnalyticsService {
         LocalDateTime start = from.atStartOfDay();
         LocalDateTime end = to.atTime(LocalTime.MAX);
 
+        // [DEMO-4B] Số lượng & doanh thu THỰC trong kỳ của từng sản phẩm (trước đây: tổng mọi thời điểm × giá hiện tại)
+        Map<Long, SalesSummaryDto.ProductSales> salesByProduct = new HashMap<>();
+        for (SalesSummaryDto.ProductSales ps : salesMetricsService.summarize(from, to).getProducts()) {
+            if (ps.getProductId() != null) salesByProduct.put(ps.getProductId(), ps);
+        }
         var products = productRepository.findAll();
         List<ProductPerformanceDto> list = new ArrayList<>();
 
         for (var p : products) {
             long uniqueViews = analyticsEventRepository.countUniqueViewsByProduct(p.getId(), start, end);
             long cartAdds = analyticsEventRepository.countCartAddsByProduct(p.getId(), start, end);
-            Long unitsSold = orderItemRepository.sumSoldQuantityByProductId(p.getId()).orElse(0L);
-
-            BigDecimal revenue = BigDecimal.valueOf(unitsSold).multiply(p.getFinalPrice());
-            double convRate = uniqueViews > 0 ? (double) unitsSold / uniqueViews * 100.0 : 0.0;
+            SalesSummaryDto.ProductSales ps = salesByProduct.get(p.getId());
+            long unitsSold = ps != null ? ps.getUnitsSold() : 0L;
+            long orderCount = ps != null ? ps.getOrderCount() : 0L;
+            BigDecimal revenue = ps != null ? ps.getNetRevenue() : BigDecimal.ZERO;
+            // Tỷ lệ chuyển đổi chỉ có nghĩa khi có lượt xem; không có -> null
+            Double convRate = uniqueViews > 0 ? Math.round((double) orderCount / uniqueViews * 100.0 * 100.0) / 100.0 : null;
             Double avgRating = reviewService.getAverageRating(p.getId());
 
             list.add(new ProductPerformanceDto(
@@ -237,10 +202,10 @@ public class AnalyticsService {
                     uniqueViews,
                     uniqueViews,
                     cartAdds,
-                    unitsSold,
+                    orderCount,
                     unitsSold,
                     revenue,
-                    Math.round(convRate * 100.0) / 100.0,
+                    convRate,
                     p.getStock() != null ? p.getStock() : 0,
                     avgRating
             ));
@@ -257,7 +222,8 @@ public class AnalyticsService {
                 comp = Comparator.comparing(ProductPerformanceDto::getViews).reversed();
                 break;
             case "conversion":
-                comp = Comparator.comparing(ProductPerformanceDto::getConversionRate).reversed();
+                comp = Comparator.comparing(ProductPerformanceDto::getConversionRate,
+                        Comparator.nullsFirst(Comparator.<Double>naturalOrder())).reversed();
                 break;
             case "revenue":
             default:

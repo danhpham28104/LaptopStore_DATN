@@ -39,6 +39,8 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     """)
     Optional<Order> findDetail(@Param("id") Long id);
 
+    /** @deprecated [DEMO-4B] Không lọc trạng thái (cộng cả đơn hủy/chờ) – dùng sumRevenueByDateRange với RevenuePolicy. */
+    @Deprecated
     @Query("SELECT SUM(o.totalAmount) FROM Order o WHERE DATE(o.createdAt) = :date")
     Optional<BigDecimal> sumRevenueByDate(@Param("date") LocalDate date);
 

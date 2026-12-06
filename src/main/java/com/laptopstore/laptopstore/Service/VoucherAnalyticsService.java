@@ -21,7 +21,7 @@ import java.util.List;
 @Transactional(readOnly = true)
 public class VoucherAnalyticsService {
 
-    private static final List<OrderStatus> SUCCESS_STATUSES = OrderStatus.SUCCESS_STATUSES;
+    private static final List<OrderStatus> SUCCESS_STATUSES = RevenuePolicy.REVENUE_STATUSES; // [DEMO-4B] định nghĩa doanh thu thống nhất
 
     private final VoucherRepository voucherRepository;
     private final VoucherUsageRepository voucherUsageRepository;

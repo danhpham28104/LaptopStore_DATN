@@ -14,6 +14,11 @@ public class DashboardOverviewDto {
     private Long lowStockCount;
     private BigDecimal grossProfit;
     private BigDecimal grossProfitMargin;
+    /** [DEMO-4B] Bộ chỉ số đầy đủ (đã giao/đang xử lý/rủi ro hoàn trả, đã thu, COD chưa thu, mô phỏng demo, trạng thái giá vốn…). */
+    private SalesSummaryDto sales;
+
+    public SalesSummaryDto getSales() { return sales; }
+    public void setSales(SalesSummaryDto sales) { this.sales = sales; }
 
     public DashboardOverviewDto() {}
 

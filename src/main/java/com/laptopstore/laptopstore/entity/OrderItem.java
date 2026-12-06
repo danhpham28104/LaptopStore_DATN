@@ -38,6 +38,13 @@ public class OrderItem {
     @JsonIgnore
     private ProductVariant variant;
 
+    /**
+     * [DEMO-4B] Giá vốn/đơn vị CHỐT tại thời điểm xuất kho (xác nhận đơn). NULL = chưa có dữ liệu
+     * (đơn cũ trước DEMO-4B hoặc sản phẩm chưa khai báo giá nhập) – KHÔNG được coi là 0.
+     */
+    @Column(name = "unit_cost", precision = 19, scale = 2)
+    private BigDecimal unitCost;
+
 
     public OrderItem() {}
 
@@ -92,6 +99,9 @@ public class OrderItem {
 
     public Product getProduct() { return product; }
     public void setProduct(Product product) { this.product = product; }
+
+    public BigDecimal getUnitCost() { return unitCost; }
+    public void setUnitCost(BigDecimal unitCost) { this.unitCost = unitCost; }
 
     public ProductVariant getVariant() {
         return variant;
