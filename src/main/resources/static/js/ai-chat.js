@@ -167,11 +167,15 @@
     setLoading(true);
     hideError();
 
+    // [DEMO-3D] Không để chatbot treo vô hạn nếu máy chủ/AI không phản hồi
+    const controller = new AbortController();
+    const abortTimer = setTimeout(() => controller.abort(), 60000);
     try {
       const res = await fetch('/api/ai/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-        body: JSON.stringify({ message: text, topK: 5 })
+        body: JSON.stringify({ message: text, topK: 5 }),
+        signal: controller.signal
       });
 
       if (!res.ok) {
@@ -185,9 +189,11 @@
 
     } catch (err) {
       // Lỗi mạng (TypeError) không hiển thị chi tiết kỹ thuật cho khách
-      showError(err instanceof TypeError ? 'Mất kết nối tới máy chủ. Vui lòng kiểm tra mạng và thử lại.'
-                                         : (err.message || 'Có lỗi xảy ra, vui lòng thử lại!'));
+      showError(err && err.name === 'AbortError' ? 'Trợ lý AI phản hồi quá lâu. Vui lòng thử lại sau.'
+              : err instanceof TypeError ? 'Mất kết nối tới máy chủ. Vui lòng kiểm tra mạng và thử lại.'
+              : (err.message || 'Có lỗi xảy ra, vui lòng thử lại!'));
     } finally {
+      clearTimeout(abortTimer);
       setLoading(false);
     }
   }
