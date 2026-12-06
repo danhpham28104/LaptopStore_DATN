@@ -2,6 +2,7 @@ package com.laptopstore.laptopstore.Controller;
 
 import com.laptopstore.laptopstore.Repository.ProductRepository;
 import com.laptopstore.laptopstore.Service.CompareService;
+import com.laptopstore.laptopstore.Service.ReviewService;
 import com.laptopstore.laptopstore.entity.Product;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,6 +26,9 @@ public class CompareController {
     @Autowired
     private ProductRepository productRepository;
 
+    @Autowired
+    private ReviewService reviewService;
+
     @GetMapping({"/compare", "/product_compare"})
     public String comparePage(
             @RequestParam(value = "ids", required = false) String ids,
@@ -32,18 +36,36 @@ public class CompareController {
             Model model
     ) {
         List<Product> products = new ArrayList<>();
+        List<Long> productIds = new ArrayList<>();
         if (ids != null && !ids.isBlank()) {
             String[] idArr = ids.split(",");
             for (String sId : idArr) {
                 try {
                     Long pId = Long.parseLong(sId.trim());
-                    productRepository.findById(pId).ifPresent(products::add);
+                    productRepository.findById(pId).ifPresent(p -> {
+                        products.add(p);
+                        productIds.add(p.getId());
+                    });
                 } catch (NumberFormatException ignored) {}
             }
         } else {
-            products = compareService.getCompareProducts(session);
+            products.addAll(compareService.getCompareProducts(session));
+            for (Product p : products) {
+                productIds.add(p.getId());
+            }
         }
 
+        Map<Long, Double> ratings = new HashMap<>();
+        Map<Long, Long> reviewCounts = new HashMap<>();
+        for (Product product : products) {
+            ratings.put(product.getId(), reviewService.getAverageRating(product.getId()));
+            reviewCounts.put(product.getId(), reviewService.getReviewCount(product.getId()));
+        }
+
+        model.addAttribute("products", products);
+        model.addAttribute("productIds", productIds);
+        model.addAttribute("ratings", ratings);
+        model.addAttribute("reviewCounts", reviewCounts);
         model.addAttribute("compareProducts", products);
         model.addAttribute("pageTitle", "So sánh sản phẩm Laptop – LaptopStore");
         return "product_compare";

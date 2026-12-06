@@ -37,3 +37,6 @@ build/
 .env.*
 *.env
 
+### Runtime uploaded images (demo/local) ###
+uploads/
+

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<html lang="vi" xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -63,7 +63,7 @@
             <h3 class="fw-bold mb-1"><i class="bi bi-ticket-perforated-fill text-primary me-2"></i>Phân Tích Hiệu Quả Khuyến Mãi & Voucher</h3>
             <p class="text-muted mb-0">Đo lường số lượt dùng, tổng chi phí giảm giá và doanh thu mang lại của từng mã voucher</p>
         </div>
-        <div>
+        <div sec:authorize="hasRole('ADMIN')">
             <a href="/admin/analytics/overview" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-left me-1"></i> Trở về Overview</a>
         </div>
     </div>
@@ -154,6 +154,11 @@
                 document.getElementById('totalVoucherUsages').innerText = totalUsages;
                 document.getElementById('totalDiscountCost').innerText = formatVND(totalDiscount);
                 document.getElementById('totalVoucherRevenue').innerText = formatVND(totalRevenue);
+            })
+            .catch(err => {
+                console.error('Lỗi tải dữ liệu voucher:', err);
+                const tbody = document.getElementById('voucherTableBody');
+                if (tbody) tbody.innerHTML = '<tr><td colspan="6" class="text-center py-3 text-danger">Không thể tải dữ liệu thống kê voucher.</td></tr>';
             });
     }
 
@@ -162,7 +167,6 @@
         return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(val);
     }
 </script>
-
-</div> <!-- End .content -->
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 </body>
 </html>

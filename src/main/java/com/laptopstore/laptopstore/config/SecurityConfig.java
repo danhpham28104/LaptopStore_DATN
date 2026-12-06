@@ -88,6 +88,12 @@ public class SecurityConfig {
                 // ─── BẤT KỲ ROLE ADMIN nào → có thể vào /admin/** còn lại ───
                 .requestMatchers("/admin/**").hasAnyRole("ADMIN", "SALE", "WAREHOUSE")
 
+                // ─── INTERNAL / MUTATING APIs (Bảo vệ khỏi truy cập trái phép) ───
+                .requestMatchers("/api/cart-items/**").hasRole("ADMIN")
+                .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/brand", "/api/brand/**").permitAll()
+                .requestMatchers("/api/brand", "/api/brand/**").hasAnyRole("ADMIN", "WAREHOUSE")
+                .requestMatchers("/payment/check").authenticated()
+
                 // ─── CUSTOMER ROUTES (Bắt buộc đăng nhập) ───
                 .requestMatchers("/cart/**", "/checkout/**", "/orders/**", "/user/**", "/account/**", "/wishlist/**").authenticated()
 

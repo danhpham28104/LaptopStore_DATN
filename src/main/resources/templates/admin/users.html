@@ -115,7 +115,8 @@
                   <button type="submit"
                           th:class="${u.enabled} ? 'btn btn-outline-warning' : 'btn btn-outline-success'"
                           th:title="${u.enabled} ? 'Khoá tài khoản này' : 'Mở khoá tài khoản này'"
-                          th:onclick="return confirm([[${u.enabled} ? 'Khoá tài khoản ' + ${u.username} + '?' : 'Mở khoá tài khoản ' + ${u.username} + '?']])">
+                          th:attr="data-confirm=${u.enabled} ? ('Khoá tài khoản ' + ${u.username} + '?') : ('Mở khoá tài khoản ' + ${u.username} + '?')"
+                          onclick="return confirm(this.dataset.confirm)">
                     <i th:class="${u.enabled} ? 'bi bi-lock-fill' : 'bi bi-unlock-fill'"></i>
                   </button>
                 </form>
@@ -153,7 +154,7 @@
       <form th:action="@{/admin/users/add}" method="post">
         <div class="modal-header">
           <h5 class="modal-title fw-bold"><i class="bi bi-person-plus-fill me-2" style="color:var(--primary)"></i>Tạo Tài Khoản Mới</h5>
-          <button class="btn-close" data-bs-dismiss="modal"></button>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
         </div>
         <div class="modal-body row g-3">
           <div class="col-md-6">
@@ -202,7 +203,7 @@
       <form th:action="@{'/admin/users/edit/' + ${u.id}}" method="post">
         <div class="modal-header">
           <h5 class="modal-title fw-bold"><i class="bi bi-pencil-square me-2" style="color:var(--primary)"></i>Sửa Tài Khoản: <span th:text="${u.username}"></span></h5>
-          <button class="btn-close" data-bs-dismiss="modal"></button>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
         </div>
         <div class="modal-body row g-3">
           <div class="col-md-12">

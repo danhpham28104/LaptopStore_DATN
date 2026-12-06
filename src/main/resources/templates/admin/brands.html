@@ -101,10 +101,10 @@
 <div class="modal fade" id="addModal" tabindex="-1">
   <div class="modal-dialog">
     <div class="modal-content">
-      <form th:action="@{/admin/brands/add}" method="post">
+      <form th:action="@{/admin/brands/add}" method="post" enctype="multipart/form-data">
         <div class="modal-header">
           <h5 class="modal-title">Thêm Thương hiệu</h5>
-          <button class="btn-close" data-bs-dismiss="modal"></button>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
         </div>
         <div class="modal-body row g-3">
           <div class="col-md-12">
@@ -121,8 +121,8 @@
           </div>
         </div>
         <div class="modal-footer">
-          <button class="btn btn-primary">Lưu</button>
-          <button class="btn btn-secondary" data-bs-dismiss="modal">Hủy</button>
+          <button type="submit" class="btn btn-primary">Lưu</button>
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Hủy</button>
         </div>
       </form>
     </div>
@@ -134,10 +134,10 @@
   <div class="modal fade" th:id="'editModal_' + ${b.id}" tabindex="-1">
     <div class="modal-dialog">
       <div class="modal-content">
-        <form th:action="@{'/admin/brands/edit/' + ${b.id}}" method="post">
+        <form th:action="@{'/admin/brands/edit/' + ${b.id}}" method="post" enctype="multipart/form-data">
           <div class="modal-header">
             <h5 class="modal-title">Sửa Thương hiệu</h5>
-            <button class="btn-close" data-bs-dismiss="modal"></button>
+            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
           </div>
 
           <div class="modal-body row g-3">
@@ -146,7 +146,7 @@
               <input type="text" name="name" class="form-control" th:value="${b.name}" required>
             </div>
 
-            <div class="col-md-12" th:if="${b.logo != null}">
+            <div class="col-md-12" th:if="${b.logo != null and !#strings.isEmpty(b.logo)}">
               <label class="form-label">Logo hiện tại</label><br>
               <img th:src="@{'/images/brands/' + ${b.logo}}" style="height:70px;border-radius:6px;">
             </div>
@@ -172,8 +172,8 @@
           </div>
 
           <div class="modal-footer">
-            <button class="btn btn-primary">Cập nhật</button>
-            <button class="btn btn-secondary" data-bs-dismiss="modal">Hủy</button>
+            <button type="submit" class="btn btn-primary">Cập nhật</button>
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Hủy</button>
           </div>
         </form>
       </div>
@@ -200,6 +200,10 @@
     if (params.get("success") === "updated") message = "Đã cập nhật thương hiệu!";
     if (params.get("success") === "deleted") { message = "Đã xoá thương hiệu!"; type = "danger"; }
     if (params.get("error") === "exists") { message = "Tên thương hiệu đã tồn tại!"; type = "danger"; }
+    if (params.get("error") === "in_use") { message = "Không thể xóa thương hiệu đang có sản phẩm liên kết!"; type = "danger"; }
+    if (params.get("error") === "invalid_file") { message = "Logo tải lên phải là ảnh hợp lệ (.jpg, .png, .webp, .gif)!"; type = "danger"; }
+    if (params.get("error") === "empty") { message = "Tên thương hiệu không được để trống!"; type = "danger"; }
+    if (params.get("error") === "notfound") { message = "Không tìm thấy thương hiệu!"; type = "danger"; }
 
     if (message) {
       const toastEl = document.getElementById("toastMessage");

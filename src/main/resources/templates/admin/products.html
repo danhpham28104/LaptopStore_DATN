@@ -388,10 +388,20 @@
                     th:if="${p.salePercent != null and p.salePercent > 0}">
                   -<span th:text="${p.salePercent}"></span>%
               </span>
+
+              <!-- ACTIVE STATUS -->
+              <span class="badge bg-secondary ms-1" th:if="${!p.active}">Đang ẩn</span>
             </td>
             <td><span class="badge bg-light text-dark border" th:text="${p.model}"></span></td>
             <td th:text="${p.brand != null ? p.brand.name : 'Không rõ'}"></td>
-            <td th:text="${#numbers.formatDecimal(p.price, 0, 'COMMA', 0, 'POINT')} + ' ₫'"></td>
+            <td>
+              <div th:if="${p.salePercent != null and p.salePercent > 0}">
+                <div class="fw-bold text-danger" th:text="${#numbers.formatDecimal(p.finalPrice, 0, 'COMMA', 0, 'POINT')} + ' ₫'"></div>
+                <small class="text-muted text-decoration-line-through" th:text="${#numbers.formatDecimal(p.price, 0, 'COMMA', 0, 'POINT')} + ' ₫'"></small>
+              </div>
+              <div th:unless="${p.salePercent != null and p.salePercent > 0}"
+                   th:text="${#numbers.formatDecimal(p.price, 0, 'COMMA', 0, 'POINT')} + ' ₫'"></div>
+            </td>
             <td>
               <span class="fw-bold" th:text="${p.stock}"></span>
               <span th:if="${p.stock <= 3}" class="badge bg-danger ms-1" title="Tồn kho ít hơn hoặc bằng 3 máy">
@@ -722,8 +732,10 @@
 
                 <div class="col-md-6">
                   <label class="form-label">Cập nhật ảnh đại diện</label>
-                  <input type="file" name="imageFiles" class="form-control" multiple onchange="previewMainImagesEdit(event, '[[${p.id}]]')">
-                  <div id="mainImagePreviewEdit_[[${p.id}]]" class="mt-2 d-flex gap-2"></div>
+                  <input type="file" name="imageFiles" class="form-control" accept="image/*" multiple
+                         th:attr="data-product-id=${p.id}"
+                         onchange="previewMainImagesEdit(event, this.dataset.productId)">
+                  <div th:id="'mainImagePreviewEdit_' + ${p.id}" class="mt-2 d-flex gap-2"></div>
 
 
                   <!-- Xem ảnh hiện tại -->
@@ -746,7 +758,7 @@
 
                 <div class="col-md-6">
                   <label class="form-label">Giảm giá (%)</label>
-                  <input type="number" name="salePercent" class="form-control" th:value="${p.salePercent}">
+                  <input type="number" name="salePercent" class="form-control" min="0" max="90" th:value="${p.salePercent}">
                 </div>
 
 
@@ -821,10 +833,9 @@
                 <tbody>
                 <tr th:each="v, i : ${p.variants}">
 
-                  <!-- ID biến thể (ẩn) -->
-                  <input type="hidden" name="variantIds" th:value="${v.id}">
-
                   <td>
+                    <!-- ID biến thể (ẩn, đặt hợp lệ trong <td>) -->
+                    <input type="hidden" name="variantIds" th:value="${v.id}">
                     <input type="text" class="form-control"
                            name="variantOldColors"
                            th:value="${v.color}">
@@ -896,7 +907,9 @@
                 </tbody>
               </table>
 
-              <button type="button" class="btn btn-outline-primary btn-sm" onclick="addVariantRowEdit('[[${p.id}]]')">
+              <button type="button" class="btn btn-outline-primary btn-sm"
+                      th:attr="data-product-id=${p.id}"
+                      onclick="addVariantRowEdit(this.dataset.productId)">
                 <i class="bi bi-plus-circle"></i> Thêm biến thể
               </button>
 
@@ -1059,8 +1072,12 @@
         const rows = document.querySelectorAll(".product-row");
 
         rows.forEach(row => {
-            row.addEventListener("click", function () {
+            row.addEventListener("click", function (e) {
+                if (e.target.closest("button, a, input, form, label, select, .btn")) {
+                    return;
+                }
                 const detailRow = row.nextElementSibling;
+                if (!detailRow) return;
 
                 if (detailRow.style.display === "none" || detailRow.style.display === "") {
                     detailRow.style.display = "table-row";

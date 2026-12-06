@@ -22,6 +22,8 @@ public class AdminReviewController {
     public String listReviews(Model model) {
         List<Review> reviews = reviewService.getAllReviews();
         model.addAttribute("reviews", reviews);
+        model.addAttribute("active", "reviews");
+        model.addAttribute("pageTitle", "Quản lý Đánh giá – LaptopStore Admin");
         return "admin/reviews";
     }
 

@@ -15,6 +15,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.stereotype.Controller;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
@@ -25,7 +26,10 @@ import java.security.Principal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * Controller quản lý lịch sử xuất/nhập kho (Stock Log) & Nhập hàng thủ công.
@@ -102,9 +106,28 @@ public class AdminStockLogController {
     }
 
     /**
+     * API nội bộ (ROLE_ADMIN / ROLE_WAREHOUSE) trả danh sách biến thể của 1 sản phẩm cho Modal nhập kho
+     */
+    @GetMapping("/variants/{productId}")
+    @ResponseBody
+    public List<Map<String, Object>> getProductVariants(@PathVariable Long productId) {
+        return productService.getProductById(productId)
+                .map(p -> p.getVariants().stream().map(v -> {
+                    Map<String, Object> m = new HashMap<>();
+                    m.put("id", v.getId());
+                    m.put("color", v.getColor() != null ? v.getColor() : "");
+                    m.put("storage", v.getStorage() != null ? v.getStorage() : "");
+                    m.put("stock", v.getStock() != null ? v.getStock() : 0);
+                    return m;
+                }).collect(Collectors.toList()))
+                .orElse(List.of());
+    }
+
+    /**
      * 📥 Thực hiện Nhập hàng thủ công hoặc Điều chỉnh kho kiểm kê
      */
     @PostMapping("/import")
+    @Transactional
     public String manualImport(
             @RequestParam Long productId,
             @RequestParam(required = false) Long variantId,
@@ -128,23 +151,52 @@ public class AdminStockLogController {
             return "redirect:/admin/stock";
         }
 
-        String noteText = (note != null && !note.isBlank()) ? note : (type == StockLogType.IMPORT ? "Nhập kho thủ công" : "Điều chỉnh kiểm kê");
+        if (type == StockLogType.IMPORT && quantity < 0) {
+            redirectAttributes.addFlashAttribute("errorMessage", "Nhập kho mới (IMPORT) phải có số lượng dương (> 0)!");
+            return "redirect:/admin/stock";
+        }
+
+        if (importPrice != null && importPrice.compareTo(BigDecimal.ZERO) < 0) {
+            redirectAttributes.addFlashAttribute("errorMessage", "Giá vốn nhập kho không được âm!");
+            return "redirect:/admin/stock";
+        }
+
+        String noteText = (note != null && !note.isBlank()) ? note.trim() : (type == StockLogType.IMPORT ? "Nhập kho thủ công" : "Điều chỉnh kiểm kê");
 
         if (variantId != null && variantId > 0) {
             ProductVariant variant = productVariantRepository.findById(variantId).orElse(null);
-            if (variant != null) {
-                variant.setStock(variant.getStock() + quantity);
-                if (importPrice != null && importPrice.compareTo(BigDecimal.ZERO) > 0) {
-                    variant.setImportPrice(importPrice);
-                }
-                productVariantRepository.save(variant);
-                product.updateTotalStock();
-                productRepository.save(product);
-
-                stockLogService.logVariant(product, variant, null, type, quantity, variant.getStock(), performedBy, noteText);
+            if (variant == null || variant.getProduct() == null || !variant.getProduct().getId().equals(productId)) {
+                redirectAttributes.addFlashAttribute("errorMessage", "Biến thể không tồn tại hoặc không thuộc sản phẩm đã chọn!");
+                return "redirect:/admin/stock";
             }
+
+            int currentStock = variant.getStock() != null ? variant.getStock() : 0;
+            int newStock = currentStock + quantity;
+            if (newStock < 0) {
+                redirectAttributes.addFlashAttribute("errorMessage",
+                        "Không thể điều chỉnh: Tồn kho biến thể không đủ (hiện có " + currentStock + ", thay đổi " + quantity + ")!");
+                return "redirect:/admin/stock";
+            }
+
+            variant.setStock(newStock);
+            if (importPrice != null && importPrice.compareTo(BigDecimal.ZERO) > 0) {
+                variant.setImportPrice(importPrice);
+            }
+            productVariantRepository.save(variant);
+            product.updateTotalStock();
+            productRepository.save(product);
+
+            stockLogService.logVariant(product, variant, null, type, quantity, variant.getStock(), performedBy, noteText);
         } else {
-            product.setStock(product.getStock() + quantity);
+            int currentStock = product.getStock() != null ? product.getStock() : 0;
+            int newStock = currentStock + quantity;
+            if (newStock < 0) {
+                redirectAttributes.addFlashAttribute("errorMessage",
+                        "Không thể điều chỉnh: Tồn kho sản phẩm không đủ (hiện có " + currentStock + ", thay đổi " + quantity + ")!");
+                return "redirect:/admin/stock";
+            }
+
+            product.setStock(newStock);
             if (importPrice != null && importPrice.compareTo(BigDecimal.ZERO) > 0) {
                 product.setImportPrice(importPrice);
             }
@@ -190,17 +242,31 @@ public class AdminStockLogController {
         for (StockLog log : logs.getContent()) {
             String time = log.getCreatedAt() != null ? log.getCreatedAt().format(fmt) : "";
             String logTypeLabel = log.getType() != null ? log.getType().getLabel() : "";
-            String prodName = log.getProduct() != null ? log.getProduct().getName().replace(",", " ") : "";
-            String variantInfo = log.getVariant() != null ? (log.getVariant().getColor() + " - " + log.getVariant().getStorage()) : "";
+            String prodName = escapeCsv(log.getProduct() != null ? log.getProduct().getName() : "");
+            String variantInfo = escapeCsv(log.getVariant() != null ? (log.getVariant().getColor() + " - " + log.getVariant().getStorage()) : "");
             String changeQty = (log.getQuantity() > 0 ? "+" : "") + log.getQuantity();
             String stockAfter = String.valueOf(log.getStockAfter());
-            String orderCode = log.getOrder() != null ? log.getOrder().getOrderCode() : "";
-            String performedBy = log.getPerformedBy() != null ? log.getPerformedBy() : "";
-            String note = log.getNote() != null ? log.getNote().replace(",", " ") : "";
+            String orderCode = escapeCsv(log.getOrder() != null ? log.getOrder().getOrderCode() : "");
+            String performedBy = escapeCsv(log.getPerformedBy() != null ? log.getPerformedBy() : "");
+            String note = escapeCsv(log.getNote() != null ? log.getNote() : "");
 
-            writer.println(String.format("%d,%s,%s,\"%s\",\"%s\",%s,%s,%s,%s,\"%s\"",
-                log.getId(), time, logTypeLabel, prodName, variantInfo, changeQty, stockAfter, orderCode, performedBy, note));
+            writer.println(String.format("%d,%s,%s,%s,%s,%s,%s,%s,%s,%s",
+                log.getId(), escapeCsv(time), escapeCsv(logTypeLabel), prodName, variantInfo,
+                escapeCsv(changeQty), stockAfter, orderCode, performedBy, note));
         }
         writer.flush();
+    }
+
+    /** Chống CSV Formula Injection (=, +, -, @) và chuẩn hóa dấu ngoặc kép */
+    private String escapeCsv(String value) {
+        if (value == null) return "\"\"";
+        String cleaned = value.replace("\r", " ").replace("\n", " ");
+        if (!cleaned.isEmpty()) {
+            char first = cleaned.charAt(0);
+            if (first == '=' || first == '+' || first == '-' || first == '@' || first == '\t') {
+                cleaned = "'" + cleaned;
+            }
+        }
+        return "\"" + cleaned.replace("\"", "\"\"") + "\"";
     }
 }

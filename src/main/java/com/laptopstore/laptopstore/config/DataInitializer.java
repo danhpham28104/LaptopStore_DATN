@@ -145,34 +145,21 @@ public class DataInitializer implements CommandLineRunner {
         List<User> allUsers = userRepository.findAll();
 
         int unlockedAdmins = 0;
-        int restoredUsers = 0;
 
         for (User u : allUsers) {
             boolean isAdmin = u.getRoles().stream()
                 .anyMatch(r -> r.getName().equalsIgnoreCase("ROLE_ADMIN"));
 
-            // Tài khoản ADMIN -> LUÔN MỞ KHÓA (enabled = true)
-            if (isAdmin) {
-                if (!u.isEnabled()) {
-                    u.setEnabled(true);
-                    userRepository.save(u);
-                    unlockedAdmins++;
-                }
-            } else {
-                // Nếu dữ liệu cũ bị ddl-auto gán false ngoài ý muốn (không có lệnh khoá từ admin), ta bật lại
-                if (!u.isEnabled()) {
-                    u.setEnabled(true);
-                    userRepository.save(u);
-                    restoredUsers++;
-                }
+            // Chỉ đảm bảo tài khoản ADMIN không bị khóa ngoài ý muốn; giữ nguyên trạng thái khóa của user thường do Admin thiết lập
+            if (isAdmin && !u.isEnabled()) {
+                u.setEnabled(true);
+                userRepository.save(u);
+                unlockedAdmins++;
             }
         }
 
         if (unlockedAdmins > 0) {
             log.info("[DataInitializer] ✅ Đã mở khoá {} tài khoản ADMIN!", unlockedAdmins);
-        }
-        if (restoredUsers > 0) {
-            log.info("[DataInitializer] ✅ Đã khôi phục trạng thái hoạt động cho {} người dùng!", restoredUsers);
         }
 
         // 3. Đảm bảo các Category mặc định tồn tại

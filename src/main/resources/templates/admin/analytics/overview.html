@@ -271,7 +271,7 @@
         const query = `from=${from}&to=${to}`;
 
         fetch(`/admin/api/analytics/overview?${query}`)
-            .then(res => res.json())
+            .then(res => { if (!res.ok) throw new Error(res.status); return res.json(); })
             .then(data => {
                 document.getElementById('kpiRevenue').innerText = formatVND(data.totalRevenue);
                 document.getElementById('kpiPaidOrders').innerText = data.paidOrdersCount;
@@ -279,33 +279,39 @@
                 document.getElementById('kpiNewCustomers').innerText = data.newCustomersCount;
                 document.getElementById('kpiConversionRate').innerText = (data.conversionRate || 0) + '%';
                 document.getElementById('kpiGrossProfit').innerText = formatVND(data.grossProfit);
-            });
+            })
+            .catch(err => console.error('Lỗi tải KPI tổng quan:', err));
 
         fetch(`/admin/api/analytics/revenue?${query}`)
-            .then(res => res.json())
-            .then(data => renderRevenueChart(data));
+            .then(res => { if (!res.ok) throw new Error(res.status); return res.json(); })
+            .then(data => renderRevenueChart(data))
+            .catch(err => console.error('Lỗi tải biểu đồ doanh thu:', err));
 
         fetch(`/admin/api/analytics/order-status-dist?${query}`)
-            .then(res => res.json())
-            .then(data => renderStatusChart(data));
+            .then(res => { if (!res.ok) throw new Error(res.status); return res.json(); })
+            .then(data => renderStatusChart(data))
+            .catch(err => console.error('Lỗi tải trạng thái đơn hàng:', err));
 
         fetch(`/admin/api/analytics/categories?${query}`)
-            .then(res => res.json())
-            .then(data => renderCategoryChart(data));
+            .then(res => { if (!res.ok) throw new Error(res.status); return res.json(); })
+            .then(data => renderCategoryChart(data))
+            .catch(err => console.error('Lỗi tải biểu đồ danh mục:', err));
 
         fetch(`/admin/api/analytics/brands?${query}`)
-            .then(res => res.json())
-            .then(data => renderBrandChart(data));
+            .then(res => { if (!res.ok) throw new Error(res.status); return res.json(); })
+            .then(data => renderBrandChart(data))
+            .catch(err => console.error('Lỗi tải biểu đồ thương hiệu:', err));
 
         fetch(`/admin/api/analytics/funnel?${query}`)
-            .then(res => res.json())
+            .then(res => { if (!res.ok) throw new Error(res.status); return res.json(); })
             .then(data => {
                 document.getElementById('fnViews').innerText = data.productViews;
                 document.getElementById('fnCarts').innerText = data.addToCart;
                 document.getElementById('fnCheckouts').innerText = data.beginCheckout;
                 document.getElementById('fnOrders').innerText = data.orderCreated;
                 document.getElementById('fnPayments').innerText = data.paymentSuccess;
-            });
+            })
+            .catch(err => console.error('Lỗi tải phễu chuyển đổi:', err));
 
         loadTopProducts();
     }
@@ -336,6 +342,11 @@
                         </tr>
                     `;
                 });
+            })
+            .catch(err => {
+                console.error('Lỗi tải Top sản phẩm:', err);
+                const tbody = document.getElementById('topProductsTableBody');
+                if (tbody) tbody.innerHTML = '<tr><td colspan="6" class="text-center py-3 text-danger">Không thể tải dữ liệu sản phẩm.</td></tr>';
             });
     }
 
@@ -412,7 +423,7 @@
         return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(val);
     }
 </script>
-
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 </body>
 </html>
 

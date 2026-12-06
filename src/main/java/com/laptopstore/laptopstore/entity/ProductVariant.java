@@ -30,10 +30,12 @@ public class ProductVariant {
     private Integer stock = 0;
 
     // 🔹 Tồn kho đang bị khoá tạm thời (chờ thanh toán QR)
+    @JsonIgnore
     @Column(nullable = false)
     private Integer reservedStock = 0;
 
-    // 🔹 Giá nhập kho riêng cho biến thể (nếu khác giá nhập của sản phẩm chính)
+    // 🔹 Giá nhập kho riêng cho biến thể (ẩn khỏi JSON công khai)
+    @JsonIgnore
     @Column(precision = 19, scale = 2)
     private java.math.BigDecimal importPrice;
 

@@ -71,7 +71,7 @@
 
     <!-- Segment Summary Cards -->
     <div class="row g-3 mb-4">
-        <div class="col-md-4 col-lg-2.4" style="width: 20%;" th:each="sum : ${segmentSummaries}">
+        <div class="col-6 col-md-4 col-lg" th:each="sum : ${segmentSummaries}">
             <div class="card-box text-center h-100">
                 <div class="text-muted small fw-medium" th:text="${sum.segmentName}">Champions</div>
                 <div class="fs-4 fw-bold text-primary mt-1" th:text="${sum.customerCount} + ' khách'">0</div>

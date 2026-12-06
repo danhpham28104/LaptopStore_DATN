@@ -50,6 +50,17 @@ public class UserService {
 
     @Transactional
     public void deleteUser(Long id) {
+        User target = userRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Không tìm thấy người dùng để xóa!"));
+
+        boolean targetIsAdmin = target.getRoles() != null && target.getRoles().stream()
+                .anyMatch(r -> "ROLE_ADMIN".equalsIgnoreCase(r.getName()));
+        if (targetIsAdmin) {
+            long adminCount = userRepository.countByRoles_Name("ROLE_ADMIN");
+            if (adminCount <= 1) {
+                throw new RuntimeException("Hệ thống phải có ít nhất 1 tài khoản ADMIN. Không thể xóa tài khoản quản trị cuối cùng!");
+            }
+        }
         userRepository.deleteById(id);
     }
 

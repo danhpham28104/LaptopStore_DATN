@@ -216,7 +216,7 @@
       </div>
     </div>
   </div>
-  <nav th:if="${!searchMode}">
+  <nav th:if="${!searchMode and totalPages != null and totalPages > 0}">
     <ul class="pagination justify-content-center">
 
       <li class="page-item" th:classappend="${currentPage == 0} ? 'disabled'">

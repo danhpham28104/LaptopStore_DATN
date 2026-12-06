@@ -126,8 +126,11 @@ public class CheckoutController {
         User user = userRepository.findByUsername(username)
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy user"));
 
-        // lấy address trực tiếp
+        // lấy address và kiểm tra quyền sở hữu (chống IDOR)
         Address address = addressService.getById(addressId);
+        if (address == null || address.getUser() == null || !address.getUser().getId().equals(user.getId())) {
+            throw new IllegalArgumentException("Địa chỉ giao hàng không hợp lệ hoặc không thuộc tài khoản của bạn!");
+        }
 
         String fullAddress = String.join(", ",
                 address.getAddressLine(),

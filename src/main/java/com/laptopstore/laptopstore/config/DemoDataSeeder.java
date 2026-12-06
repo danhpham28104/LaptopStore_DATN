@@ -341,14 +341,20 @@ private void upsertAdmin(Role adminRole) {
                 return u;
             });
 
-    admin.setFullName("Administrator");
-    admin.setPhone("0000000000");
+    boolean isNew = (admin.getId() == null);
+    if (isNew) {
+        admin.setFullName("Administrator");
+        admin.setPhone("0000000000");
+        admin.setPassword(passwordEncoder.encode("admin123"));
+    } else if (admin.getPassword() == null || admin.getPassword().isBlank()) {
+        admin.setPassword(passwordEncoder.encode("admin123"));
+    }
     admin.setDeleted(false);
+    admin.setEnabled(true);
 
-    // 🔥 LUÔN reset password
-    admin.setPassword(passwordEncoder.encode("admin123"));
-
-    admin.setRoles(Set.of(adminRole));
+    if (admin.getRoles() == null || admin.getRoles().stream().noneMatch(r -> "ROLE_ADMIN".equalsIgnoreCase(r.getName()))) {
+        admin.setRoles(Set.of(adminRole));
+    }
     userRepository.save(admin);
 }
 

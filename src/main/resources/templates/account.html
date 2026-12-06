@@ -286,16 +286,19 @@
                     </div>
 
                     <div class="card-footer d-flex justify-content-between">
-                      <a th:href="@{'/user/account/delete-address/' + ${addr.id}}"
-                         class="btn btn-sm btn-outline-danger">
-                        <i class="bi bi-trash"></i> Xóa
-                      </a>
+                      <form th:action="@{'/user/account/delete-address/' + ${addr.id}}" method="post" class="d-inline">
+                        <button type="submit" class="btn btn-sm btn-outline-danger"
+                                onclick="return confirm('Xóa địa chỉ giao hàng này?')">
+                          <i class="bi bi-trash"></i> Xóa
+                        </button>
+                      </form>
 
-                      <a th:if="${!addr.default}"
-                         th:href="@{'/account/make-default/' + ${addr.id}}"
-                         class="btn btn-sm btn-outline-primary">
-                        <i class="bi bi-check2-circle"></i> Đặt mặc định
-                      </a>
+                      <form th:if="${!addr.default}"
+                            th:action="@{'/account/make-default/' + ${addr.id}}" method="post" class="d-inline">
+                        <button type="submit" class="btn btn-sm btn-outline-primary">
+                          <i class="bi bi-check2-circle"></i> Đặt mặc định
+                        </button>
+                      </form>
                     </div>
 
                   </div>

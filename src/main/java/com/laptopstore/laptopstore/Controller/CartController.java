@@ -135,10 +135,22 @@ public class CartController {
     public String updateItem(@RequestParam Long itemId,
                              @RequestParam String action,
                              @RequestParam(required = false) Integer quantity,
+                             Principal principal,
                              RedirectAttributes redirectAttributes) {
+
+        if (principal == null) {
+            return "redirect:/login";
+        }
 
         CartItem item = cartItemRepository.findById(itemId).orElse(null);
         if (item != null) {
+            // 🛡️ Chống IDOR: chỉ cho phép chủ sở hữu giỏ hàng cập nhật
+            if (item.getCart() == null || item.getCart().getUser() == null
+                    || !principal.getName().equals(item.getCart().getUser().getUsername())) {
+                redirectAttributes.addFlashAttribute("error", "Bạn không có quyền thao tác trên giỏ hàng này!");
+                return "redirect:/cart";
+            }
+
             int current = item.getQuantity();
             int newQty = current;
 
@@ -172,16 +184,30 @@ public class CartController {
 
     /**  Xóa 1 sản phẩm khỏi giỏ */
     @PostMapping("/remove")
-    public String removeItem(@RequestParam Long itemId, HttpServletRequest request) {
+    public String removeItem(@RequestParam Long itemId,
+                             Principal principal,
+                             HttpServletRequest request,
+                             RedirectAttributes redirectAttributes) {
+        if (principal == null) {
+            return "redirect:/login";
+        }
+
         cartItemRepository.findById(itemId).ifPresent(item -> {
             Cart cart = item.getCart();
+            // 🛡️ Chống IDOR: chỉ cho phép chủ sở hữu giỏ hàng xóa
+            if (cart == null || cart.getUser() == null
+                    || !principal.getName().equals(cart.getUser().getUsername())) {
+                redirectAttributes.addFlashAttribute("error", "Bạn không có quyền xóa sản phẩm khỏi giỏ hàng này!");
+                return;
+            }
+
             cart.getItems().remove(item);
             cartItemRepository.delete(item);
             cart.recalcTotals();
             cartRepository.save(cart);
 
             // 🔹 Track REMOVE_FROM_CART event
-            Long userId = cart.getUser() != null ? cart.getUser().getId() : null;
+            Long userId = cart.getUser().getId();
             Long productId = item.getProduct() != null ? item.getProduct().getId() : null;
             Long variantId = item.getVariant() != null ? item.getVariant().getId() : null;
             analyticsEventService.trackRemoveFromCart(

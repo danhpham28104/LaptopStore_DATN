@@ -49,10 +49,12 @@ public class Product {
     private Integer stock = 0;
 
     // 🔹 Tồn kho đang bị khoá tạm thời (chờ thanh toán QR)
+    @JsonIgnore
     @Column(nullable = false)
     private Integer reservedStock = 0;
 
-    // 🔹 Giá nhập kho (để tính lợi nhuận gộp)
+    // 🔹 Giá nhập kho (để tính lợi nhuận gộp - ẩn khỏi JSON công khai)
+    @JsonIgnore
     @Column(precision = 19, scale = 2)
     private java.math.BigDecimal importPrice;
 

@@ -183,9 +183,9 @@
                         </div>
                         <div class="product-price">
                             <span class="price-final"
-                                  th:text="${#numbers.formatDecimal(p.price * (100 - p.salePercent) / 100, 0, 'COMMA', 0, 'POINT')} + ' ₫'"></span>
+                                  th:text="${#numbers.formatDecimal(p.finalPrice, 0, 'COMMA', 0, 'POINT')} + ' ₫'"></span>
                             <span class="price-old"
-                                  th:if="${p.salePercent > 0}"
+                                  th:if="${p.salePercent != null and p.salePercent > 0}"
                                   th:text="${#numbers.formatDecimal(p.price, 0, 'COMMA', 0, 'POINT')} + ' ₫'"></span>
                         </div>
                         <!-- Rating -->
@@ -361,23 +361,24 @@
             </div>
 
             <!-- PHÂN TRANG -->
-            <div class="pagination d-flex justify-content-center align-items-center mt-4 gap-1">
+            <div th:if="${totalPages != null and totalPages > 0}"
+                 class="pagination d-flex justify-content-center align-items-center mt-4 gap-1">
                 <a th:if="${currentPage > 0}"
-                   th:href="@{/home(page=${currentPage - 1})}"
+                   th:href="${selectedCategorySlug != null} ? @{/home(page=${currentPage - 1}, categorySlug=${selectedCategorySlug})} : @{/home(page=${currentPage - 1})}"
                    class="btn btn-outline-dark"
                    style="border-radius:var(--radius-sm);">
                     <i class="bi bi-chevron-left"></i>
                 </a>
 
                 <span th:each="i : ${#numbers.sequence(0, totalPages - 1)}">
-                    <a th:href="@{/home(page=${i})}"
+                    <a th:href="${selectedCategorySlug != null} ? @{/home(page=${i}, categorySlug=${selectedCategorySlug})} : @{/home(page=${i})}"
                        th:text="${i + 1}"
                        th:classappend="${i == currentPage} ? 'btn btn-dark' : 'btn btn-outline-dark'"
                        style="border-radius:var(--radius-sm);min-width:38px;"></a>
                 </span>
 
                 <a th:if="${currentPage < totalPages - 1}"
-                   th:href="@{/home(page=${currentPage + 1})}"
+                   th:href="${selectedCategorySlug != null} ? @{/home(page=${currentPage + 1}, categorySlug=${selectedCategorySlug})} : @{/home(page=${currentPage + 1})}"
                    class="btn btn-outline-dark"
                    style="border-radius:var(--radius-sm);">
                     <i class="bi bi-chevron-right"></i>

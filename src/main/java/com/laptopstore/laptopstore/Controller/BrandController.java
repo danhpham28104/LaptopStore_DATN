@@ -3,7 +3,7 @@ package com.laptopstore.laptopstore.Controller;
 import com.laptopstore.laptopstore.Service.BrandService;
 import com.laptopstore.laptopstore.entity.Brand;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.ui.Model;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -29,11 +29,13 @@ public class BrandController {
         return brandService.getById(id);
     }
 
+    @PreAuthorize("hasAnyRole('ADMIN', 'WAREHOUSE')")
     @PostMapping
     public Brand createBrand(@RequestBody Brand brand) {
         return brandService.save(brand);
     }
 
+    @PreAuthorize("hasAnyRole('ADMIN', 'WAREHOUSE')")
     @PutMapping("/{id}")
     public Brand updateBrand(@PathVariable Long id, @RequestBody Brand updated) {
         return brandService.getById(id)
@@ -44,6 +46,7 @@ public class BrandController {
                 .orElseThrow(() -> new RuntimeException("Brand not found"));
     }
 
+    @PreAuthorize("hasAnyRole('ADMIN', 'WAREHOUSE')")
     @DeleteMapping("/{id}")
     public void deleteBrand(@PathVariable Long id) {
         brandService.delete(id);

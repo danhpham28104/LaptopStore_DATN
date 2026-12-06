@@ -41,6 +41,7 @@ public class AdminProductController {
     @Autowired private ProductService productService;
     @Autowired private BrandService brandService;
     @Autowired private CategoryRepository categoryRepository;
+    @Autowired private com.laptopstore.laptopstore.Service.FileUploadService fileUploadService;
     @Autowired private ProductVariantService variantService;
     @Autowired private RagIntegrationService ragIntegrationService;
 
@@ -122,6 +123,21 @@ public class AdminProductController {
         }
         String cleanModel = modelName != null ? modelName.trim() : "";
 
+        // --- KIỂM TRA HỢP LỆ GIÁ, TỒN KHO, PHẦN TRĂM GIẢM GIÁ ---
+        if (price == null || price.compareTo(BigDecimal.ZERO) < 0) {
+            redirectAttributes.addFlashAttribute("errorMessage", "Giá bán sản phẩm không được âm!");
+            return "redirect:/admin/products";
+        }
+        if (stock == null || stock < 0) {
+            redirectAttributes.addFlashAttribute("errorMessage", "Số lượng tồn kho không được âm!");
+            return "redirect:/admin/products";
+        }
+        int safeSalePercent = (salePercent != null) ? salePercent : 0;
+        if (safeSalePercent < 0 || safeSalePercent > 90) {
+            redirectAttributes.addFlashAttribute("errorMessage", "Phần trăm giảm giá phải nằm trong khoảng 0% đến 90%!");
+            return "redirect:/admin/products";
+        }
+
         Brand brand = brandService.getById(brandId).orElse(null);
         if (brand == null) {
             redirectAttributes.addFlashAttribute("errorMessage", "Không tìm thấy thương hiệu!");
@@ -149,7 +165,7 @@ public class AdminProductController {
         p.setBrand(brand);
         p.setCategory(category);
         p.setBadge(badge);
-        p.setSalePercent(salePercent);
+        p.setSalePercent(safeSalePercent);
 
         // --- SET CÁC FIELD KỸ THUẬT ---
         p.setRam(ram);
@@ -166,8 +182,13 @@ public class AdminProductController {
 
             for (MultipartFile file : imageFiles) {
                 if (!file.isEmpty()) {
-                    String savedPath = saveImage(file);
-                    imageList.append(savedPath).append(",");
+                    try {
+                        String savedPath = saveImage(file);
+                        imageList.append(savedPath).append(",");
+                    } catch (IllegalArgumentException ex) {
+                        redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+                        return "redirect:/admin/products";
+                    }
                 }
             }
 
@@ -206,13 +227,19 @@ public class AdminProductController {
                 v.setStorage(storages[i]);
 
                 try {
-                    v.setStock(Integer.parseInt(stocks[i]));
+                    int parsedStock = (stocks != null && stocks.length > i && stocks[i] != null) ? Integer.parseInt(stocks[i]) : 0;
+                    v.setStock(Math.max(0, parsedStock));
                 } catch (Exception e) {
                     v.setStock(0);
                 }
 
                 if (variantImages != null && variantImages.length > i && !variantImages[i].isEmpty()) {
-                    v.setImage(saveImage(variantImages[i]));
+                    try {
+                        v.setImage(saveImage(variantImages[i]));
+                    } catch (IllegalArgumentException ex) {
+                        redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+                        return "redirect:/admin/products";
+                    }
                 }
 
                 variantService.save(v);
@@ -297,6 +324,21 @@ public class AdminProductController {
         }
         String cleanModel = modelName != null ? modelName.trim() : "";
 
+        // --- KIỂM TRA HỢP LỆ GIÁ, TỒN KHO, PHẦN TRĂM GIẢM GIÁ ---
+        if (price == null || price.compareTo(BigDecimal.ZERO) < 0) {
+            redirectAttributes.addFlashAttribute("errorMessage", "Giá bán sản phẩm không được âm!");
+            return redirectAfterEdit(q, page);
+        }
+        if (stock == null || stock < 0) {
+            redirectAttributes.addFlashAttribute("errorMessage", "Số lượng tồn kho không được âm!");
+            return redirectAfterEdit(q, page);
+        }
+        int safeSalePercent = (salePercent != null) ? salePercent : 0;
+        if (safeSalePercent < 0 || safeSalePercent > 90) {
+            redirectAttributes.addFlashAttribute("errorMessage", "Phần trăm giảm giá phải nằm trong khoảng 0% đến 90%!");
+            return redirectAfterEdit(q, page);
+        }
+
         // --- KIỂM TRA TRÙNG MÃ ID XUẤT XƯỞNG ---
         if (productService.existsByProductCode(cleanCode, id)) {
             redirectAttributes.addFlashAttribute("errorMessage",
@@ -329,14 +371,19 @@ public class AdminProductController {
         p.setDimensions(dimensions);
         p.setMaterial(material);
         p.setBadge(badge);
-        p.setSalePercent(salePercent);
+        p.setSalePercent(safeSalePercent);
 
         if (imageFiles != null && imageFiles.length > 0) {
             StringBuilder list = new StringBuilder();
 
             for (MultipartFile file : imageFiles) {
                 if (!file.isEmpty()) {
-                    list.append(saveImage(file)).append(",");
+                    try {
+                        list.append(saveImage(file)).append(",");
+                    } catch (IllegalArgumentException ex) {
+                        redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+                        return redirectAfterEdit(q, page);
+                    }
                 }
             }
 
@@ -355,13 +402,15 @@ public class AdminProductController {
             return "redirect:/admin/products?page=" + page;
         }
 
-        // --- xử lý biến thể cũ ---
+        // --- xử lý biến thể cũ (chỉ thao tác trên biến thể thuộc đúng sản phẩm này) ---
         if (variantIds != null) {
             for (int i = 0; i < variantIds.length; i++) {
                 ProductVariant v = variantService
                         .getVariantById(variantIds[i])
                         .orElse(null);
-                if (v == null) continue;
+                if (v == null || v.getProduct() == null || !v.getProduct().getId().equals(id)) {
+                    continue;
+                }
 
                 if (deleteOldVariant != null && deleteOldVariant.length > i && deleteOldVariant[i] == 1) {
                     variantService.delete(variantIds[i]);
@@ -370,10 +419,17 @@ public class AdminProductController {
 
                 if (variantOldColors != null && variantOldColors.length > i) v.setColor(variantOldColors[i]);
                 if (variantOldStorages != null && variantOldStorages.length > i) v.setStorage(variantOldStorages[i]);
-                if (variantOldStocks != null && variantOldStocks.length > i) v.setStock(variantOldStocks[i]);
+                if (variantOldStocks != null && variantOldStocks.length > i && variantOldStocks[i] != null) {
+                    v.setStock(Math.max(0, variantOldStocks[i]));
+                }
 
                 if (variantOldImages != null && variantOldImages.length > i && !variantOldImages[i].isEmpty()) {
-                    v.setImage(saveImage(variantOldImages[i]));
+                    try {
+                        v.setImage(saveImage(variantOldImages[i]));
+                    } catch (IllegalArgumentException ex) {
+                        redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+                        return redirectAfterEdit(q, page);
+                    }
                 }
 
                 variantService.save(v);
@@ -389,10 +445,17 @@ public class AdminProductController {
                 v.setProduct(p);
                 v.setColor(variantColors[i]);
                 v.setStorage(variantStorages != null && variantStorages.length > i ? variantStorages[i] : "");
-                v.setStock(variantStocks != null && variantStocks.length > i ? variantStocks[i] : 0);
+                int newStock = (variantStocks != null && variantStocks.length > i && variantStocks[i] != null)
+                        ? Math.max(0, variantStocks[i]) : 0;
+                v.setStock(newStock);
 
                 if (variantImages != null && variantImages.length > i && !variantImages[i].isEmpty()) {
-                    v.setImage(saveImage(variantImages[i]));
+                    try {
+                        v.setImage(saveImage(variantImages[i]));
+                    } catch (IllegalArgumentException ex) {
+                        redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+                        return redirectAfterEdit(q, page);
+                    }
                 }
 
                 variantService.save(v);
@@ -714,16 +777,16 @@ public class AdminProductController {
         return base + "_" + System.currentTimeMillis() % 100000;
     }
 
+    private String redirectAfterEdit(String q, int page) {
+        if (q != null && !q.isBlank()) {
+            return "redirect:/admin/products/search?q=" + java.net.URLEncoder.encode(q, StandardCharsets.UTF_8) + "&page=" + page;
+        }
+        return "redirect:/admin/products?page=" + page;
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     private String saveImage(MultipartFile file) throws IOException {
-        if (file == null || file.isEmpty()) return null;
-
-        String uploadDir = new ClassPathResource("static/images/products/").getFile().getAbsolutePath();
-        String fileName = System.currentTimeMillis() + "_" + file.getOriginalFilename();
-        File dest = new File(uploadDir + File.separator + fileName);
-
-        file.transferTo(dest);
-        return "/images/products/" + fileName;
+        return fileUploadService.saveProductImage(file);
     }
 
     @PostMapping("/bulk-toggle")
@@ -753,6 +816,7 @@ public class AdminProductController {
         for (Long id : ids) {
             try {
                 productService.delete(id);
+                ragIntegrationService.deleteProductFromRag(id);
                 updated++;
             } catch (Exception ignored) {}
         }

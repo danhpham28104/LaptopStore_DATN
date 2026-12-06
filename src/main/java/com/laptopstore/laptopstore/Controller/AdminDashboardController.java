@@ -46,15 +46,19 @@ public class AdminDashboardController {
             Model model
     ) {
         if (authentication != null) {
-            boolean isSale = authentication.getAuthorities().stream()
-                    .anyMatch(a -> "ROLE_SALE".equals(a.getAuthority()));
-            if (isSale) {
-                return "redirect:/admin/orders";
-            }
-            boolean isWarehouse = authentication.getAuthorities().stream()
-                    .anyMatch(a -> "ROLE_WAREHOUSE".equals(a.getAuthority()));
-            if (isWarehouse) {
-                return "redirect:/admin/products";
+            boolean isAdmin = authentication.getAuthorities().stream()
+                    .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+            if (!isAdmin) {
+                boolean isSale = authentication.getAuthorities().stream()
+                        .anyMatch(a -> "ROLE_SALE".equals(a.getAuthority()));
+                if (isSale) {
+                    return "redirect:/admin/orders";
+                }
+                boolean isWarehouse = authentication.getAuthorities().stream()
+                        .anyMatch(a -> "ROLE_WAREHOUSE".equals(a.getAuthority()));
+                if (isWarehouse) {
+                    return "redirect:/admin/products";
+                }
             }
         }
         LocalDate now = LocalDate.now();

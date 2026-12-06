@@ -115,8 +115,8 @@ public class UserController {
     }
 
 
-    /** Xóa địa chỉ */
-    @GetMapping("/user/account/delete-address/{id}")
+    /** Xóa địa chỉ (dùng POST để chống CSRF qua GET) */
+    @PostMapping("/user/account/delete-address/{id}")
     public String deleteAddress(@PathVariable Long id, Principal principal) {
         if (principal == null) return "redirect:/login";
         User user = userService.findByUsername(principal.getName()).orElse(null);
@@ -130,8 +130,8 @@ public class UserController {
         return "redirect:/user/account#addresses";
     }
 
-    /** Đặt địa chỉ mặc định */
-    @GetMapping("/account/make-default/{id}")
+    /** Đặt địa chỉ mặc định (dùng POST để chống CSRF qua GET) */
+    @PostMapping("/account/make-default/{id}")
     public String makeDefault(@PathVariable Long id, Principal principal) {
         if (principal == null) return "redirect:/login";
         User user = userService.findByUsername(principal.getName()).orElse(null);
