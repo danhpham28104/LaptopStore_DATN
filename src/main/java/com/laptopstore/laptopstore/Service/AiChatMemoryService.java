@@ -24,6 +24,7 @@ import java.util.*;
 public class AiChatMemoryService {
 
     static final String SESSION_ATTR = "AI_CHAT_SHORT_TERM_MEMORY";
+    static final String SESSION_KEY_ATTR = "AI_CHAT_SHORT_TERM_MEMORY_KEY";
     private static final int MAX_CONTENT_CHARS = 600;
 
     private final int maxTurns;
@@ -35,19 +36,33 @@ public class AiChatMemoryService {
     public record Turn(String role, String content, List<Long> productIds) implements Serializable {}
 
     @SuppressWarnings("unchecked")
-    private Deque<Turn> deque(HttpSession session) {
+    private Deque<Turn> deque(HttpSession session, String conversationKey) {
+        Object owner = session.getAttribute(SESSION_KEY_ATTR);
+        if (conversationKey != null && !Objects.equals(owner, conversationKey)) {
+            Deque<Turn> fresh = new ArrayDeque<>();
+            session.setAttribute(SESSION_KEY_ATTR, conversationKey);
+            session.setAttribute(SESSION_ATTR, fresh);
+            return fresh;
+        }
         Object o = session.getAttribute(SESSION_ATTR);
         if (o instanceof Deque<?> d) return (Deque<Turn>) d;
         Deque<Turn> d = new ArrayDeque<>();
+        if (conversationKey != null) {
+            session.setAttribute(SESSION_KEY_ATTR, conversationKey);
+        }
         session.setAttribute(SESSION_ATTR, d);
         return d;
     }
 
-    /** Lịch sử gửi sang FastAPI (định dạng HistoryTurn của FastAPI). */
+    /** Lịch sử gửi sang FastAPI (định dạng HistoryTurn của FastAPI), gắn chặt với conversationKey hiện tại. */
     public List<Map<String, Object>> historyForRag(HttpSession session) {
+        return historyForRag(session, null);
+    }
+
+    public List<Map<String, Object>> historyForRag(HttpSession session, String conversationKey) {
         synchronized (WebUtils.getSessionMutex(session)) {
             List<Map<String, Object>> out = new ArrayList<>();
-            for (Turn t : deque(session)) {
+            for (Turn t : deque(session, conversationKey)) {
                 Map<String, Object> m = new LinkedHashMap<>();
                 m.put("role", t.role());
                 m.put("content", t.content());
@@ -59,6 +74,10 @@ public class AiChatMemoryService {
     }
 
     public void remember(HttpSession session, String userMessage, ChatResponseDto response) {
+        remember(session, null, userMessage, response);
+    }
+
+    public void remember(HttpSession session, String conversationKey, String userMessage, ChatResponseDto response) {
         if (response == null || response.isFallback()) return; // không lưu lượt lỗi để ngữ cảnh luôn nhất quán
         List<Long> ids = new ArrayList<>();
         if (response.getComparisonProducts() != null && !response.getComparisonProducts().isEmpty()) {
@@ -69,7 +88,7 @@ public class AiChatMemoryService {
             }
         }
         synchronized (WebUtils.getSessionMutex(session)) {
-            Deque<Turn> d = deque(session);
+            Deque<Turn> d = deque(session, conversationKey);
             d.addLast(new Turn("user", truncate(userMessage), List.of()));
             d.addLast(new Turn("assistant", truncate(response.getAnswer()), List.copyOf(ids)));
             while (d.size() > maxTurns * 2) d.removeFirst();
@@ -78,12 +97,15 @@ public class AiChatMemoryService {
     }
 
     public void clear(HttpSession session) {
-        if (session != null) session.removeAttribute(SESSION_ATTR);
+        if (session != null) {
+            session.removeAttribute(SESSION_ATTR);
+            session.removeAttribute(SESSION_KEY_ATTR);
+        }
     }
 
     public int size(HttpSession session) {
         synchronized (WebUtils.getSessionMutex(session)) {
-            return deque(session).size();
+            return deque(session, null).size();
         }
     }
 

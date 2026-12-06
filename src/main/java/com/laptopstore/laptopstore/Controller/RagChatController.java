@@ -105,8 +105,8 @@ public class RagChatController {
         safe(() -> analyticsEventService.trackAiChat(analyticsSession != null ? analyticsSession : conversationKey, userId, clientIp));
         safe(() -> aiChatHistoryService.saveUserMessage(conversationKey, clientIp, userId, message));
 
-        // Ngữ cảnh ngắn hạn của CHÍNH phiên này
-        List<Map<String, Object>> history = memoryService.historyForRag(session);
+        // Ngữ cảnh ngắn hạn của CHÍNH phiên & định danh hiện tại (tránh rò rỉ ngữ cảnh qua đăng nhập)
+        List<Map<String, Object>> history = memoryService.historyForRag(session, conversationKey);
         ChatResponseDto response = ragIntegrationService.chat(request, Map.of("history", history));
         try {
             response = ragGroundingService.ground(response);
@@ -114,7 +114,7 @@ public class RagChatController {
             log.error("[RAG] Lỗi xác minh kết quả AI với DB: {}", e.getMessage());
             response = RagIntegrationService.buildFallback("Không xác minh được dữ liệu sản phẩm. Vui lòng thử lại.");
         }
-        memoryService.remember(session, message, response);
+        memoryService.remember(session, conversationKey, message, response);
         response.setElapsedMs(System.currentTimeMillis() - start);
 
         final ChatResponseDto finalResponse = response;

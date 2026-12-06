@@ -2,6 +2,8 @@ package com.laptopstore.laptopstore;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.laptopstore.laptopstore.Repository.UserRepository;
+import com.laptopstore.laptopstore.entity.User;
 import com.laptopstore.laptopstore.support.FakeRagServer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -10,11 +12,13 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.List;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -37,6 +41,7 @@ class Demo3Group3CTest {
 
     @Autowired private MockMvc mockMvc;
     @Autowired private ObjectMapper objectMapper;
+    @Autowired private UserRepository userRepository;
 
     @BeforeEach
     void reset() {
@@ -137,5 +142,49 @@ class Demo3Group3CTest {
                         .content("{\"message\":\"" + "a".repeat(1001) + "\"}"))
                 .andExpect(status().isBadRequest());
         assertTrue(RAG.calls("POST", "/api/chat").isEmpty());
+    }
+
+    @Test
+    void propagatesLlmUsedFlagFromFastApiAndSetsFalseOnFallback() throws Exception {
+        RAG.chatHandler = body -> new FakeRagServer.Reply(200,
+                "{\"answer\":\"ok\",\"confidenceScore\":0.9,\"citations\":[],\"missingInformation\":[],"
+                        + "\"recommendedProducts\":[],\"mode\":\"recommendation\",\"llmUsed\":true}");
+        MockHttpSession s = new MockHttpSession();
+        JsonNode ok = send(s, "Tư vấn laptop");
+        assertTrue(ok.get("llmUsed").asBoolean(), "llmUsed=true từ FastAPI phải được truyền ra client");
+
+        RAG.chatHandler = body -> new FakeRagServer.Reply(500, "{\"error\":\"boom\"}");
+        JsonNode fb = send(s, "Tư vấn laptop lần 2");
+        assertTrue(fb.get("fallback").asBoolean());
+        assertFalse(fb.get("llmUsed").asBoolean(), "Fallback phải đặt llmUsed=false");
+    }
+
+    @Test
+    void anonymousMemoryDoesNotLeakIntoAuthenticatedUserOnSameHttpSession() throws Exception {
+        String uname = "b9_user_" + UUID.randomUUID().toString().substring(0, 8);
+        User u = new User();
+        u.setUsername(uname);
+        u.setEmail(uname + "@example.com");
+        u.setFullName("B9 Test User");
+        u.setPhone("0900000001");
+        u.setPassword("hashed");
+        u.setEnabled(true);
+        u.setDeleted(false);
+        userRepository.save(u);
+
+        MockHttpSession session = new MockHttpSession();
+        // Lượt 1: khách ẩn danh hỏi ngân sách 25 triệu
+        send(session, "Tôi có 25 triệu mua laptop lập trình");
+        assertEquals(0, lastHistorySent().size());
+
+        // Lượt 2: cùng HttpSession (mô phỏng changeSessionId khi đăng nhập) nhưng đã đổi sang USER:{id}
+        mockMvc.perform(post("/api/ai/chat").session(session)
+                        .with(SecurityMockMvcRequestPostProcessors.user(uname).roles("USER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"message\":\"Nếu tăng ngân sách thêm 3 triệu thì có máy nào tốt hơn không?\"}"))
+                .andExpect(status().isOk());
+
+        assertEquals(0, lastHistorySent().size(),
+                "Bộ nhớ ngắn hạn của phiên ẩn danh không được rò rỉ sang tài khoản vừa đăng nhập");
     }
 }

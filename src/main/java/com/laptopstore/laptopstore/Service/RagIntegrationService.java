@@ -135,6 +135,7 @@ public class RagIntegrationService {
                 new ArrayList<RecommendedProductDto>()
         );
         dto.setFallback(true);
+        dto.setLlmUsed(false);
         return dto;
     }
 

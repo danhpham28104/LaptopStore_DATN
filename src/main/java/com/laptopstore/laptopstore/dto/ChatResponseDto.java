@@ -43,6 +43,9 @@ public class ChatResponseDto {
     /** [DEMO-3D] true khi dịch vụ AI không phản hồi được và đây là câu trả lời dự phòng */
     private boolean fallback;
 
+    /** [DEMO-3E] true khi FastAPI thực sự gọi LLM thật (Gemini) thành công */
+    private Boolean llmUsed;
+
     /** [DEMO-3D] Thời gian xử lý phía Spring Boot (ms) */
     private Long elapsedMs;
 
