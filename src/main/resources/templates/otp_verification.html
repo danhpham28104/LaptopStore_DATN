@@ -248,20 +248,37 @@
     <!-- Title -->
     <div class="otp-title">Xác thực OTP</div>
 
+    <!-- Banner Chế độ OTP DEMO (CHỈ hiển thị khi app.demo.otp.enabled=true) -->
+    <div th:if="${demoOtpEnabled}" id="demoOtpBanner"
+         class="alert alert-warning border-warning mb-3" role="alert" style="font-size: 0.9rem;">
+      <div class="fw-bold text-uppercase mb-1">
+        ⚠️ CHẾ ĐỘ OTP DEMO – KHÔNG GỬI SMS THẬT
+      </div>
+      <div class="small mb-2">
+        Môi trường trình diễn cục bộ đang bật cờ <code>app.demo.otp.enabled=true</code>. Mã OTP thử nghiệm cho đơn hàng này:
+      </div>
+      <div class="d-flex align-items-center justify-content-between bg-white border rounded px-3 py-2">
+        <span class="fw-bold fs-4 text-danger" id="demoOtpCodeValue" style="letter-spacing: 6px; font-family: monospace;">------</span>
+        <button type="button" class="btn btn-sm btn-outline-primary" id="fillDemoOtpBtn" onclick="fillDemoOtp()">
+          Điền mã Demo
+        </button>
+      </div>
+    </div>
+
     <!-- Order Summary -->
     <div class="order-summary" th:if="${order}">
       <h5>Thông tin đơn hàng:</h5>
       <div>Mã đơn: <span class="order-code" th:text="${order.orderCode}"></span></div>
-      <div>Tổng tiền: <span th:text="${#numbers.formatCurrency(order.totalAmount)}"></span></div>
+      <div>Tổng tiền: <span class="fw-bold text-danger" th:text="${#numbers.formatDecimal(order.totalAmount, 0, 'COMMA', 0, 'POINT')} + ' ₫'"></span></div>
     </div>
 
     <!-- Info -->
     <div class="otp-info">
-      <strong>📱 Mã OTP đã được gửi đến:</strong><br>
-      <span th:text="'SĐT: ' + ${phone}"></span>
+      <strong>📱 Mã OTP xác thực cho số điện thoại người nhận:</strong><br>
+      <span id="displayPhone" th:text="'SĐT: ' + ${phone}"></span>
       <br><br>
-      ✓ Nhập mã OTP 6 chữ số<br>
-      ✓ Mã hết hạn trong <strong>5 phút</strong><br>
+      ✓ Nhập mã OTP 6 chữ số gắn với đơn hàng này (dùng một lần)<br>
+      ✓ Mã hết hạn trong <strong>5 phút</strong> (tối đa 5 lần nhập sai)<br>
       ✓ Không chia sẻ mã OTP với ai
     </div>
 
@@ -382,10 +399,27 @@
     }, 1000);
   }
 
+  let currentDemoOtp = '';
+
+  function fillDemoOtp() {
+    if (currentDemoOtp) {
+      otpCode.value = currentDemoOtp;
+      otpCode.focus();
+    }
+  }
+
+  function updateDemoOtpDisplay(data) {
+    const codeEl = document.getElementById('demoOtpCodeValue');
+    if (data && data.demoMode && data.demoOtpCode && codeEl) {
+      currentDemoOtp = data.demoOtpCode;
+      codeEl.textContent = data.demoOtpCode;
+    }
+  }
+
   // ========== Send OTP ==========
   async function sendOtp() {
     try {
-      const response = await fetch('/otp/send?phone=' + phone, {
+      const response = await fetch(`/otp/send?phone=${encodeURIComponent(phone)}&orderId=${encodeURIComponent(orderId)}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
@@ -394,7 +428,8 @@
 
       const data = await response.json();
       if (data.success) {
-        showAlert('✓ OTP đã được gửi', 'success');
+        updateDemoOtpDisplay(data);
+        showAlert('✓ ' + (data.message || 'OTP đã được gửi'), 'success');
         startOtpTimer();
         startResendTimer();
       } else {
@@ -420,7 +455,7 @@
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded'
         },
-        body: `phone=${phone}&code=${code}&orderId=${orderId}`
+        body: `phone=${encodeURIComponent(phone)}&code=${encodeURIComponent(code)}&orderId=${encodeURIComponent(orderId)}`
       });
 
       const data = await response.json();
@@ -431,7 +466,7 @@
         
         setTimeout(() => {
           window.location.href = data.redirectUrl;
-        }, 2000);
+        }, 1200);
       } else {
         showAlert('❌ ' + data.message, 'error');
         verifyBtn.disabled = false;
@@ -447,14 +482,17 @@
     if (!resendAllowed) return;
 
     try {
-      const response = await fetch('/otp/resend?phone=' + phone, {
+      const response = await fetch(`/otp/resend?phone=${encodeURIComponent(phone)}&orderId=${encodeURIComponent(orderId)}`, {
         method: 'POST'
       });
 
       const data = await response.json();
       if (data.success) {
-        showAlert('✓ ' + data.message, 'success');
+        updateDemoOtpDisplay(data);
+        showAlert('✓ ' + (data.message || 'OTP mới đã được gửi'), 'success');
         otpCode.value = '';
+        otpCode.disabled = false;
+        verifyBtn.disabled = false;
         otpTimer = 300; // Reset timer
         startOtpTimer();
         startResendTimer();

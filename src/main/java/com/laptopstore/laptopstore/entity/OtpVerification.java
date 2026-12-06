@@ -20,6 +20,10 @@ public class OtpVerification {
     @Column(length = 20, nullable = false)
     private String phone;
 
+    // 🔹 Gắn chặt OTP với đúng đơn hàng (chống dùng lại OTP của đơn này cho đơn khác)
+    @Column(name = "order_id")
+    private Long orderId;
+
     // 🔹 OTP đã hash (không lưu plain text)
     @Column(nullable = false, length = 255)
     private String otpHash;
@@ -66,6 +70,9 @@ public class OtpVerification {
 
     public String getPhone() { return phone; }
     public void setPhone(String phone) { this.phone = phone; }
+
+    public Long getOrderId() { return orderId; }
+    public void setOrderId(Long orderId) { this.orderId = orderId; }
 
     public String getOtpHash() { return otpHash; }
     public void setOtpHash(String otpHash) { this.otpHash = otpHash; }

@@ -14,6 +14,30 @@ import java.util.List;
 public interface OtpRepository extends JpaRepository<OtpVerification, Long> {
 
     /**
+     * Tìm OTP gần nhất đang ở trạng thái SENT gắn với đúng (phone, orderId)
+     */
+    @Query("""
+        SELECT o FROM OtpVerification o
+        WHERE o.phone = :phone
+        AND o.orderId = :orderId
+        AND o.status = 'SENT'
+        ORDER BY o.createdAt DESC, o.id DESC
+        LIMIT 1
+    """)
+    Optional<OtpVerification> findLatestByPhoneAndOrderId(@Param("phone") String phone, @Param("orderId") Long orderId);
+
+    /**
+     * Tìm toàn bộ OTP đang ở trạng thái SENT của (phone, orderId) để vô hiệu hóa khi gửi mã mới
+     */
+    @Query("""
+        SELECT o FROM OtpVerification o
+        WHERE o.phone = :phone
+        AND (:orderId IS NULL AND o.orderId IS NULL OR o.orderId = :orderId)
+        AND o.status = 'SENT'
+    """)
+    List<OtpVerification> findActiveByPhoneAndOrderId(@Param("phone") String phone, @Param("orderId") Long orderId);
+
+    /**
      * Tìm OTP gần nhất (chưa hết hạn) cho một số điện thoại
      */
     @Query("""

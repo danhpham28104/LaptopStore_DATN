@@ -225,6 +225,10 @@ public class OrderController {
             Order order = orderService.findById(orderId).orElse(null);
 
             if (order != null && order.getUser() != null && order.getUser().getUsername().equals(principal.getName())) {
+                // Không hiển thị xác nhận hoàn tất đặt hàng khi khách chưa xác thực OTP
+                if (!Boolean.TRUE.equals(order.getOtpVerified())) {
+                    return "redirect:/otp/verify?orderId=" + orderId;
+                }
                 model.addAttribute("order", order);
 
                 // Gợi ý SP cùng brand với SP vừa mua

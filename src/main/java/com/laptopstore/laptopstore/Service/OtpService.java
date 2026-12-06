@@ -2,181 +2,205 @@ package com.laptopstore.laptopstore.Service;
 
 import com.laptopstore.laptopstore.Repository.OtpRepository;
 import com.laptopstore.laptopstore.entity.OtpVerification;
-import jakarta.transaction.Transactional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.security.SecureRandom;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Optional;
-import java.util.Random;
 
 /**
- * OTP Service - Quản lý OTP xác thực
- * 
- * Chức năng:
- * - Tạo OTP ngẫu nhiên
- * - Gửi OTP qua SMS
- * - Xác thực OTP
- * - Kiểm tra hết hạn, số lần nhập sai
+ * OTP Service - Quản lý OTP xác thực gắn chặt với đơn hàng & số điện thoại người nhận.
+ * - Sửa lỗi rollback bộ đếm nhập sai bằng noRollbackFor = OtpValidationException.class.
+ * - Tách riêng chế độ OTP Demo (app.demo.otp.enabled, mặc định false ngoài profile demo-test).
  */
 @Service
 public class OtpService {
 
     private static final Logger logger = LoggerFactory.getLogger(OtpService.class);
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
-    @Autowired
-    private OtpRepository otpRepository;
+    @Autowired private OtpRepository otpRepository;
+    @Autowired private SmsService smsService;
+    @Autowired private PasswordEncoder passwordEncoder;
 
-    @Autowired
-    private SmsService smsService;
-
-    @Autowired
-    private PasswordEncoder passwordEncoder;
-
-    // 🔹 Lấy từ application.properties
     @Value("${otp.length:6}")
-    private int otpLength;
+    private int otpLength = 6;
 
     @Value("${otp.expiry-minutes:5}")
-    private int otpExpiryMinutes;
+    private int otpExpiryMinutes = 5;
 
     @Value("${otp.max-attempts:5}")
-    private int otpMaxAttempts;
+    private int otpMaxAttempts = 5;
 
     @Value("${otp.resend-wait-seconds:60}")
-    private int otpResendWaitSeconds;
+    private int otpResendWaitSeconds = 60;
+
+    /** Mặc định TẮT ngoài môi trường demo-test cục bộ */
+    @Value("${app.demo.otp.enabled:false}")
+    private boolean demoOtpEnabled = false;
+
+    public record OtpSendResult(boolean demoMode, String demoOtpCode, String normalizedPhone) {}
+
+    public boolean isDemoModeEnabled() {
+        return demoOtpEnabled;
+    }
+
+    /**
+     * Chuẩn hóa số điện thoại Việt Nam: bỏ khoảng trắng, dấu ngoặc, dấu gạch; đổi +84/84 đầu sang 0.
+     */
+    public String normalizePhone(String rawPhone) {
+        if (rawPhone == null) return "";
+        String cleaned = rawPhone.replaceAll("[\\s\\-().]", "").trim();
+        if (cleaned.startsWith("+84")) {
+            cleaned = "0" + cleaned.substring(3);
+        } else if (cleaned.startsWith("84") && cleaned.length() == 11) {
+            cleaned = "0" + cleaned.substring(2);
+        }
+        return cleaned;
+    }
+
+    public boolean isValidVietnamPhone(String normalizedPhone) {
+        return normalizedPhone != null && normalizedPhone.matches("^0\\d{9}$");
+    }
 
     // ===== PUBLIC METHODS =====
 
-    /**
-     * Tạo và gửi OTP mới cho số điện thoại
-     * 
-     * @param phone Số điện thoại người dùng
-     * @throws RuntimeException nếu gửi OTP lại quá nhanh
-     */
     @Transactional
     public void sendOtp(String phone) {
-        // 🔹 Kiểm tra có OTP gần đây chưa
-        Optional<OtpVerification> existingOtp = otpRepository.findLatestByPhone(phone);
-        
+        sendOtpForOrder(phone, null);
+    }
+
+    /**
+     * Tạo và gửi OTP một lần gắn chặt với (normalizedPhone, orderId).
+     * Chỉ trả về mã demoOtpCode khi app.demo.otp.enabled = true.
+     */
+    @Transactional
+    public OtpSendResult sendOtpForOrder(String rawPhone, Long orderId) {
+        String phone = normalizePhone(rawPhone);
+        if (!isValidVietnamPhone(phone)) {
+            throw new OtpValidationException("Số điện thoại người nhận không hợp lệ (cần đúng 10 chữ số bắt đầu bằng 0).");
+        }
+
+        Optional<OtpVerification> existingOtp = (orderId != null)
+                ? otpRepository.findLatestByPhoneAndOrderId(phone, orderId)
+                : otpRepository.findLatestByPhone(phone);
+
         if (existingOtp.isPresent()) {
             OtpVerification existing = existingOtp.get();
-            
-            // Nếu còn hạn và không hết hạn, không cho gửi lại ngay
             if (!existing.isExpired()) {
                 LocalDateTime lastResend = existing.getLastResendAt();
                 LocalDateTime now = LocalDateTime.now();
-                
-                if (lastResend != null && 
-                    now.isBefore(lastResend.plusSeconds(otpResendWaitSeconds))) {
-                    long secondsWait = otpResendWaitSeconds - 
-                        java.time.temporal.ChronoUnit.SECONDS.between(lastResend, now);
-                    throw new RuntimeException("Vui lòng chờ " + secondsWait + 
-                        " giây trước khi gửi lại OTP");
+                if (lastResend != null && now.isBefore(lastResend.plusSeconds(otpResendWaitSeconds))) {
+                    long secondsWait = Math.max(1, otpResendWaitSeconds - ChronoUnit.SECONDS.between(lastResend, now));
+                    throw new OtpValidationException("Vui lòng chờ " + secondsWait + " giây trước khi gửi lại OTP.");
                 }
             }
         }
 
-        // 🔹 Tạo OTP mới
+        // Vô hiệu hóa các mã SENT cũ của cùng (phone, orderId) để đảm bảo chỉ mã mới nhất có hiệu lực
+        List<OtpVerification> oldActives = otpRepository.findActiveByPhoneAndOrderId(phone, orderId);
+        for (OtpVerification old : oldActives) {
+            old.setStatus("SUPERSEDED");
+            otpRepository.save(old);
+        }
+
         String otp = generateOtp();
         String otpHash = passwordEncoder.encode(otp);
         LocalDateTime expiryTime = LocalDateTime.now().plusMinutes(otpExpiryMinutes);
 
         OtpVerification otpRecord = new OtpVerification(phone, otpHash, expiryTime);
+        otpRecord.setOrderId(orderId);
         otpRecord.setLastResendAt(LocalDateTime.now());
         otpRepository.save(otpRecord);
 
-        // 🔹 Gửi SMS
         smsService.sendOtpSms(phone, otp);
-        
-        logger.info("OTP sent to phone: {}", phone);
+        logger.info("OTP generated for orderId={} | phone={} | demoMode={}", orderId, phone, demoOtpEnabled);
+
+        return new OtpSendResult(demoOtpEnabled, demoOtpEnabled ? otp : null, phone);
+    }
+
+    @Transactional(noRollbackFor = OtpValidationException.class)
+    public boolean verifyOtp(String phone, String otpInput) {
+        return verifyOtpForOrder(phone, null, otpInput);
     }
 
     /**
-     * Xác thực OTP nhập vào
-     * 
-     * @param phone Số điện thoại
-     * @param otpInput OTP người dùng nhập vào
-     * @return true nếu OTP đúng và chưa hết hạn
-     * @throws RuntimeException nếu OTP sai, hết hạn hoặc nhập sai quá nhiều lần
+     * Xác thực OTP gắn với đúng (normalizedPhone, orderId).
+     * QUAN TRỌNG: noRollbackFor = OtpValidationException.class đảm bảo attemptCount và trạng thái
+     * FAILED/EXPIRED được COMMIT thật vào DB khi khách nhập sai mã (không bị rollback).
      */
-    @Transactional
-    public boolean verifyOtp(String phone, String otpInput) {
-        Optional<OtpVerification> optOtp = otpRepository.findLatestByPhone(phone);
-        
+    @Transactional(noRollbackFor = OtpValidationException.class)
+    public boolean verifyOtpForOrder(String rawPhone, Long orderId, String otpInput) {
+        String phone = normalizePhone(rawPhone);
+        Optional<OtpVerification> optOtp = (orderId != null)
+                ? otpRepository.findLatestByPhoneAndOrderId(phone, orderId)
+                : otpRepository.findLatestByPhone(phone);
+
         if (optOtp.isEmpty()) {
-            throw new RuntimeException("OTP không tồn tại. Vui lòng gửi OTP mới.");
+            throw new OtpValidationException("OTP không tồn tại, đã được sử dụng hoặc không khớp đơn hàng. Vui lòng gửi lại OTP mới.");
         }
 
         OtpVerification otp = optOtp.get();
 
-        // 🔹 Kiểm tra đã xác thực chưa (để tránh xác thực lại)
         if (otp.isVerified()) {
-            throw new RuntimeException("OTP này đã được xác thực.");
+            throw new OtpValidationException("Mã OTP này đã được sử dụng (chỉ dùng một lần).");
         }
 
-        // 🔹 Kiểm tra hết hạn
         if (otp.isExpired()) {
             otp.setStatus("EXPIRED");
             otpRepository.save(otp);
-            throw new RuntimeException("OTP đã hết hạn. Vui lòng gửi OTP mới.");
+            throw new OtpValidationException("Mã OTP đã hết hạn. Vui lòng gửi lại OTP mới.");
         }
 
-        // 🔹 Kiểm tra số lần nhập sai
         if (otp.isMaxAttemptsReached(otpMaxAttempts)) {
             otp.setStatus("FAILED");
             otpRepository.save(otp);
-            throw new RuntimeException("Bạn đã nhập sai OTP " + otpMaxAttempts + 
-                " lần. Vui lòng gửi OTP mới.");
+            throw new OtpValidationException("Bạn đã nhập sai OTP quá " + otpMaxAttempts + " lần. Vui lòng gửi lại OTP mới.");
         }
 
-        // 🔹 So sánh OTP (dùng PasswordEncoder để so sánh hash)
-        if (!passwordEncoder.matches(otpInput, otp.getOtpHash())) {
+        if (otpInput == null || !passwordEncoder.matches(otpInput.trim(), otp.getOtpHash())) {
             otp.incrementAttempt();
+            int remainingAttempts = Math.max(0, otpMaxAttempts - otp.getAttemptCount());
+            if (remainingAttempts == 0) {
+                otp.setStatus("FAILED");
+            }
             otpRepository.save(otp);
-            
-            int remainingAttempts = otpMaxAttempts - otp.getAttemptCount();
-            throw new RuntimeException("OTP không chính xác. " + remainingAttempts + 
-                " lần thử còn lại.");
+
+            if (remainingAttempts == 0) {
+                throw new OtpValidationException("OTP không chính xác. Bạn đã hết số lần thử (" + otpMaxAttempts + " lần), vui lòng gửi lại OTP mới.");
+            }
+            throw new OtpValidationException("OTP không chính xác. Còn " + remainingAttempts + " lần thử.");
         }
 
-        // 🔹 ✅ OTP chính xác - Đánh dấu đã xác thực
         otp.setStatus("VERIFIED");
         otp.setVerifiedAt(LocalDateTime.now());
         otpRepository.save(otp);
 
-        logger.info("OTP verified successfully for phone: {}", phone);
+        logger.info("OTP verified successfully for orderId={} | phone={}", orderId, phone);
         return true;
     }
 
-    /**
-     * Kiểm tra OTP có xác thực thành công hay không
-     */
-    public boolean isOtpVerified(String phone) {
+    public boolean isOtpVerified(String rawPhone) {
+        String phone = normalizePhone(rawPhone);
         Optional<OtpVerification> otp = otpRepository.findLatestVerifiedByPhone(phone);
         if (otp.isEmpty()) {
             return false;
         }
-
-        OtpVerification otpRecord = otp.get();
-        
-        // Chỉ hợp lệ nếu xác thực trong 5 phút gần đây (để tránh reuse sau lâu)
-        LocalDateTime verifiedTime = otpRecord.getVerifiedAt();
+        LocalDateTime verifiedTime = otp.get().getVerifiedAt();
         if (verifiedTime == null) {
             return false;
         }
-
-        LocalDateTime validUntil = verifiedTime.plusMinutes(otpExpiryMinutes);
-        return LocalDateTime.now().isBefore(validUntil);
+        return LocalDateTime.now().isBefore(verifiedTime.plusMinutes(otpExpiryMinutes));
     }
 
-    /**
-     * Xóa OTP cũ/hết hạn (cleanup)
-     */
     @Transactional
     public void cleanupExpiredOtps() {
         var expiredOtps = otpRepository.findExpiredOtps(LocalDateTime.now());
@@ -186,15 +210,9 @@ public class OtpService {
         }
     }
 
-    // ===== PRIVATE METHODS =====
-
-    /**
-     * Tạo OTP ngẫu nhiên (6 chữ số)
-     */
     private String generateOtp() {
-        Random random = new Random();
-        int otp = random.nextInt((int) Math.pow(10, otpLength));
+        int bound = (int) Math.pow(10, otpLength);
+        int otp = SECURE_RANDOM.nextInt(bound);
         return String.format("%0" + otpLength + "d", otp);
     }
-
 }
