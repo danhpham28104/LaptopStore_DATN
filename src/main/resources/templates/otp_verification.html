@@ -353,11 +353,14 @@
   let resendInterval = null;
 
   // ========== Timer cho OTP ==========
-  function startOtpTimer() {
+  function startOtpTimer(seconds) {
     if (otpInterval) {
       clearInterval(otpInterval);
     }
-    otpTimer = 300; // reset
+    // [DEMO-3] Đếm theo thời gian còn lại thật của mã (server trả expiresInSeconds), không reset về 5:00
+    otpTimer = (typeof seconds === 'number' && seconds > 0) ? seconds : 300;
+    verifyBtn.disabled = false;
+    otpCode.disabled = false;
     const otpTimerElement = document.getElementById('otpTimer');
     
     otpInterval = setInterval(() => {
@@ -370,6 +373,10 @@
       if (otpTimer <= 0) {
         clearInterval(otpInterval);
         showAlert('OTP hết hạn. Vui lòng gửi lại.', 'error');
+        // Mã Demo hết hạn -> ẩn khỏi giao diện
+        currentDemoOtp = '';
+        const demoEl = document.getElementById('demoOtpCodeValue');
+        if (demoEl) demoEl.textContent = '------';
         verifyBtn.disabled = true;
         otpCode.disabled = true;
       }
@@ -430,8 +437,12 @@
       const data = await response.json();
       if (data.success) {
         updateDemoOtpDisplay(data);
-        showAlert('✓ ' + (data.message || 'OTP đã được gửi'), 'success');
-        startOtpTimer();
+        if (data.alreadyActive && data.demoOtpRestored) {
+          showAlert('✓ Mã OTP Demo vẫn còn hiệu lực và đã được hiển thị lại.', 'success');
+        } else {
+          showAlert('✓ ' + (data.message || 'OTP đã được gửi'), 'success');
+        }
+        startOtpTimer(data.expiresInSeconds);
         startResendTimer(data.waitSeconds || 60);
       } else {
         showAlert('❌ ' + data.message, 'error');
@@ -495,8 +506,7 @@
         otpCode.value = '';
         otpCode.disabled = false;
         verifyBtn.disabled = false;
-        otpTimer = 300; // Reset timer
-        startOtpTimer();
+        startOtpTimer(data.expiresInSeconds);
         startResendTimer();
       } else {
         showAlert('❌ ' + data.message, 'error');

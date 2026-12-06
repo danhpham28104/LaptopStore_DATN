@@ -47,7 +47,17 @@ public class OtpService {
     @Value("${app.demo.otp.enabled:false}")
     private boolean demoOtpEnabled = false;
 
-    public record OtpSendResult(boolean demoMode, String demoOtpCode, String normalizedPhone, boolean alreadyActive, long waitSeconds) {}
+    /**
+     * @param otpRecordId       ID bản ghi OTP đang hiệu lực (dùng để đối chiếu bộ đệm mã Demo trong phiên)
+     * @param expiresInSeconds  số giây còn lại trước khi OTP hết hạn (UI đếm ngược đúng, không reset 5:00)
+     * @param recordActive      bản ghi còn ở trạng thái SENT (chưa VERIFIED/FAILED/SUPERSEDED)
+     */
+    public record OtpSendResult(boolean demoMode, String demoOtpCode, String normalizedPhone, boolean alreadyActive,
+                                long waitSeconds, Long otpRecordId, long expiresInSeconds, boolean recordActive) {
+        public OtpSendResult(boolean demoMode, String demoOtpCode, String normalizedPhone, boolean alreadyActive, long waitSeconds) {
+            this(demoMode, demoOtpCode, normalizedPhone, alreadyActive, waitSeconds, null, 0, false);
+        }
+    }
 
     public boolean isDemoModeEnabled() {
         return demoOtpEnabled;
@@ -109,7 +119,10 @@ public class OtpService {
                     if (strictCooldown) {
                         throw new OtpValidationException("Vui lòng chờ " + secondsWait + " giây trước khi gửi lại OTP.");
                     }
-                    return new OtpSendResult(demoOtpEnabled, null, phone, true, secondsWait);
+                    long expiresIn = existing.getExpiryTime() != null
+                            ? Math.max(0, ChronoUnit.SECONDS.between(now, existing.getExpiryTime())) : 0;
+                    return new OtpSendResult(demoOtpEnabled, null, phone, true, secondsWait,
+                            existing.getId(), expiresIn, "SENT".equals(existing.getStatus()));
                 }
             }
         }
@@ -133,7 +146,8 @@ public class OtpService {
         smsService.sendOtpSms(phone, otp);
         logger.info("OTP generated for orderId={} | phone={} | demoMode={}", orderId, phone, demoOtpEnabled);
 
-        return new OtpSendResult(demoOtpEnabled, demoOtpEnabled ? otp : null, phone, false, otpResendWaitSeconds);
+        return new OtpSendResult(demoOtpEnabled, demoOtpEnabled ? otp : null, phone, false, otpResendWaitSeconds,
+                otpRecord.getId(), otpExpiryMinutes * 60L, true);
     }
 
     @Transactional(noRollbackFor = OtpValidationException.class)

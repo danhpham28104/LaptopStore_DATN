@@ -14,6 +14,10 @@ import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
 
+import jakarta.servlet.http.HttpSession;
+import org.springframework.web.util.WebUtils;
+
+import java.io.Serializable;
 import java.security.Principal;
 import java.util.HashMap;
 import java.util.Map;
@@ -28,6 +32,57 @@ public class OtpController {
     @Autowired private OtpService otpService;
     @Autowired private OrderService orderService;
     @Autowired private UserRepository userRepository;
+
+    // ─── [DEMO-3] Bộ đệm mã OTP DEMO trong phiên (CHỈ khi app.demo.otp.enabled=true) ─────────────
+    // Mục đích: quay lại trang OTP trong lúc mã cũ còn hiệu lực vẫn hiển thị lại được mã Demo
+    // (trước đây hiện "------" vì DB chỉ lưu hash BCrypt). Mã chỉ nằm trong bộ nhớ HttpSession của
+    // chính chủ đơn, gắn với ID bản ghi OTP và thời điểm hết hạn; KHÔNG ghi plaintext vào database.
+    static final String DEMO_OTP_SESSION_ATTR = "DEMO_OTP_CODE_CACHE";
+
+    record DemoOtpEntry(Long otpRecordId, String code, long expiresAtEpochMs) implements Serializable {}
+
+    @SuppressWarnings("unchecked")
+    private Map<Long, DemoOtpEntry> demoCache(HttpSession session) {
+        Object o = session.getAttribute(DEMO_OTP_SESSION_ATTR);
+        if (o instanceof Map<?, ?> m) return (Map<Long, DemoOtpEntry>) m;
+        Map<Long, DemoOtpEntry> m = new HashMap<>();
+        session.setAttribute(DEMO_OTP_SESSION_ATTR, m);
+        return m;
+    }
+
+    private void rememberDemoOtp(HttpSession session, Long orderId, OtpService.OtpSendResult r) {
+        if (session == null || orderId == null || !otpService.isDemoModeEnabled() || !r.demoMode()
+                || r.demoOtpCode() == null || r.otpRecordId() == null) return;
+        synchronized (WebUtils.getSessionMutex(session)) {
+            Map<Long, DemoOtpEntry> cache = demoCache(session);
+            cache.put(orderId, new DemoOtpEntry(r.otpRecordId(), r.demoOtpCode(),
+                    System.currentTimeMillis() + r.expiresInSeconds() * 1000L));
+            session.setAttribute(DEMO_OTP_SESSION_ATTR, cache);
+        }
+    }
+
+    private String restoreDemoOtp(HttpSession session, Long orderId, OtpService.OtpSendResult r) {
+        if (session == null || orderId == null || !otpService.isDemoModeEnabled() || !r.demoMode()
+                || !r.recordActive() || r.otpRecordId() == null || r.expiresInSeconds() <= 0) return null;
+        synchronized (WebUtils.getSessionMutex(session)) {
+            DemoOtpEntry e = demoCache(session).get(orderId);
+            if (e == null || !e.otpRecordId().equals(r.otpRecordId()) || System.currentTimeMillis() >= e.expiresAtEpochMs()) {
+                return null;
+            }
+            return e.code();
+        }
+    }
+
+    private void forgetDemoOtp(HttpSession session, Long orderId) {
+        if (session == null || orderId == null) return;
+        synchronized (WebUtils.getSessionMutex(session)) {
+            Object o = session.getAttribute(DEMO_OTP_SESSION_ATTR);
+            if (o instanceof Map<?, ?> m) {
+                m.remove(orderId);
+                session.setAttribute(DEMO_OTP_SESSION_ATTR, m);
+            }
+        }
+    }
 
     /**
      * Ưu tiên dùng số điện thoại người nhận trong đơn hàng (fallback sang user.phone nếu trống).
@@ -87,8 +142,9 @@ public class OtpController {
     @ResponseBody
     public ResponseEntity<?> sendOtp(@RequestParam(required = false) String phone,
                                      @RequestParam(required = false) Long orderId,
-                                     Principal principal) {
-        return handleSendOrResend(phone, orderId, principal, false);
+                                     Principal principal,
+                                     HttpSession session) {
+        return handleSendOrResend(phone, orderId, principal, false, session);
     }
 
     /**
@@ -98,11 +154,13 @@ public class OtpController {
     @ResponseBody
     public ResponseEntity<?> resendOtp(@RequestParam(required = false) String phone,
                                        @RequestParam(required = false) Long orderId,
-                                       Principal principal) {
-        return handleSendOrResend(phone, orderId, principal, true);
+                                       Principal principal,
+                                       HttpSession session) {
+        return handleSendOrResend(phone, orderId, principal, true, session);
     }
 
-    private ResponseEntity<?> handleSendOrResend(String phoneParam, Long orderId, Principal principal, boolean isResend) {
+    private ResponseEntity<?> handleSendOrResend(String phoneParam, Long orderId, Principal principal, boolean isResend,
+                                                 HttpSession session) {
         try {
             if (principal == null) {
                 return ResponseEntity.status(401)
@@ -141,10 +199,17 @@ public class OtpController {
             body.put("demoMode", sendResult.demoMode());
             body.put("alreadyActive", sendResult.alreadyActive());
             body.put("waitSeconds", sendResult.waitSeconds());
+            body.put("expiresInSeconds", sendResult.expiresInSeconds());
             if (sendResult.alreadyActive()) {
+                String restored = restoreDemoOtp(session, orderId, sendResult);
+                if (restored != null) {
+                    body.put("demoOtpCode", restored);
+                    body.put("demoOtpRestored", true);
+                }
                 body.put("message", "Mã OTP trước đó vẫn còn hiệu lực. Vui lòng nhập mã đã nhận hoặc chờ "
                         + sendResult.waitSeconds() + " giây để gửi lại mã mới.");
             } else if (sendResult.demoMode()) {
+                rememberDemoOtp(session, orderId, sendResult);
                 body.put("demoOtpCode", sendResult.demoOtpCode());
                 body.put("message", (isResend ? "Đã tạo lại mã OTP (CHẾ ĐỘ DEMO – KHÔNG GỬI SMS THẬT)." : "Đã tạo mã OTP (CHẾ ĐỘ DEMO – KHÔNG GỬI SMS THẬT)."));
             } else {
@@ -157,7 +222,7 @@ public class OtpController {
                     .body(Map.of("success", false, "message", e.getMessage()));
         } catch (Exception e) {
             return ResponseEntity.status(500)
-                    .body(Map.of("success", false, "message", "Lỗi gửi OTP: " + e.getMessage()));
+                    .body(Map.of("success", false, "message", "Không gửi được OTP. Vui lòng thử lại sau."));
         }
     }
 
@@ -169,7 +234,8 @@ public class OtpController {
     public ResponseEntity<?> verifyOtp(@RequestParam(required = false) String phone,
                                        @RequestParam String code,
                                        @RequestParam Long orderId,
-                                       Principal principal) {
+                                       Principal principal,
+                                       HttpSession session) {
         try {
             if (principal == null) {
                 return ResponseEntity.status(401)
@@ -205,6 +271,7 @@ public class OtpController {
 
             // Xác thực OTP gắn chặt (targetPhone, orderId) — dùng 1 lần, commit bộ đếm sai nếu lỗi
             otpService.verifyOtpForOrder(targetPhone, orderId, code.trim());
+            forgetDemoOtp(session, orderId);
 
             order.setOtpVerified(true);
 
@@ -231,7 +298,7 @@ public class OtpController {
                     .body(Map.of("success", false, "message", e.getMessage()));
         } catch (Exception e) {
             return ResponseEntity.status(500)
-                    .body(Map.of("success", false, "message", "Lỗi: " + e.getMessage()));
+                    .body(Map.of("success", false, "message", "Không xác thực được OTP. Vui lòng thử lại."));
         }
     }
 }
