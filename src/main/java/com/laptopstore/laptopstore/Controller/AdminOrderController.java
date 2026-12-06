@@ -3,7 +3,6 @@ package com.laptopstore.laptopstore.Controller;
 import com.laptopstore.laptopstore.enums.OrderStatus;
 import com.laptopstore.laptopstore.Service.OrderService;
 import com.laptopstore.laptopstore.entity.Order;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -16,15 +15,25 @@ import java.util.Optional;
 @RequestMapping("/admin/orders")
 public class AdminOrderController {
 
-    @Autowired
-    private OrderService orderService;
+    private final OrderService orderService;
 
     /** [DEMO-4A] Mọi thao tác đổi trạng thái từ Admin/Sale đi qua workflow (đồng bộ đổi trả, kiểm tra OTP). */
-    @Autowired
-    private com.laptopstore.laptopstore.Service.AdminOrderWorkflowService workflowService;
+    private final com.laptopstore.laptopstore.Service.AdminOrderWorkflowService workflowService;
 
-    @Autowired
-    private com.laptopstore.laptopstore.Service.ReturnRequestService returnRequestService;
+    /** Bắt buộc: trạng thái ReturnRequest quyết định các trạng thái Admin được phép chọn (DA_HOAN_TRA/DA_HOAN_TIEN). */
+    private final com.laptopstore.laptopstore.Service.ReturnRequestService returnRequestService;
+
+    /**
+     * [DEMO-4E] Constructor injection: thiếu dependency là lỗi cấu hình và phải lộ ra ngay khi tạo controller,
+     * thay vì null-guard im lặng (bản DEMO-4D) khiến danh sách đơn mất trạng thái đổi trả mà không báo lỗi.
+     */
+    public AdminOrderController(OrderService orderService,
+                                com.laptopstore.laptopstore.Service.AdminOrderWorkflowService workflowService,
+                                com.laptopstore.laptopstore.Service.ReturnRequestService returnRequestService) {
+        this.orderService = java.util.Objects.requireNonNull(orderService, "orderService");
+        this.workflowService = java.util.Objects.requireNonNull(workflowService, "workflowService");
+        this.returnRequestService = java.util.Objects.requireNonNull(returnRequestService, "returnRequestService");
+    }
 
     private List<OrderStatus> computeAdminAllowedNextStatuses(Order o, com.laptopstore.laptopstore.enums.ReturnStatus retStatus) {
         if (o == null || o.getOrderStatus() == null) return List.of();
@@ -66,11 +75,9 @@ public class AdminOrderController {
         java.util.Map<Long, String> returnStatusMap = new java.util.HashMap<>();
         for (Order o : orders) {
             if (o == null || o.getId() == null) continue;
-            com.laptopstore.laptopstore.enums.ReturnStatus retStatus = (returnRequestService != null)
-                    ? returnRequestService.findByOrderId(o.getId())
-                            .map(com.laptopstore.laptopstore.entity.ReturnRequest::getStatus)
-                            .orElse(null)
-                    : null;
+            com.laptopstore.laptopstore.enums.ReturnStatus retStatus = returnRequestService.findByOrderId(o.getId())
+                    .map(com.laptopstore.laptopstore.entity.ReturnRequest::getStatus)
+                    .orElse(null);
             if (retStatus != null) {
                 returnStatusMap.put(o.getId(), retStatus.name());
             }
@@ -213,9 +220,7 @@ public class AdminOrderController {
         Order order = orderService.getOrderById(id).orElse(null);
         if (order == null) return "redirect:/admin/orders?error=notfound";
 
-        com.laptopstore.laptopstore.entity.ReturnRequest returnReq = (returnRequestService != null)
-                ? returnRequestService.findByOrderId(order.getId()).orElse(null)
-                : null;
+        com.laptopstore.laptopstore.entity.ReturnRequest returnReq = returnRequestService.findByOrderId(order.getId()).orElse(null);
         com.laptopstore.laptopstore.enums.ReturnStatus retStatus = returnReq != null ? returnReq.getStatus() : null;
         model.addAttribute("order", order);
         model.addAttribute("items", order.getOrderItems());

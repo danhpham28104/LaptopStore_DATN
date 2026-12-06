@@ -72,6 +72,7 @@ class Demo4ESchemaMigrationTest {
                 "--spring.datasource.url=" + url(dbBase),
                 "--spring.datasource.username=sa",
                 "--spring.datasource.password=",
+                "--spring.datasource.driver-class-name=org.h2.Driver",
                 "--spring.jpa.hibernate.ddl-auto=update",
                 "--app.seed.demo=" + seed,
                 "--demo.admin.enabled=false",
