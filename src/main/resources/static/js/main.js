@@ -236,9 +236,13 @@
       if (!mainImage || typeof Drift === 'undefined') {
         return;
       }
+      const paneContainer = document.querySelector('.image-zoom-container') || mainImage.parentElement;
+      if (!paneContainer) {
+        return;
+      }
 
       const driftOptions = {
-        paneContainer: document.querySelector('.image-zoom-container'),
+        paneContainer: paneContainer,
         inlinePane: window.innerWidth < 768 ? true : false,
         inlineOffsetY: -85,
         containInline: true,
