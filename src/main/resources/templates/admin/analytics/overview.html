@@ -16,7 +16,8 @@
             --border: #e5e7eb;
         }
         body { background-color: var(--bg); font-family: 'Segoe UI', sans-serif; color: #1f2937; }
-        
+        .fs-8 { font-size: 0.78rem; }
+
         .navbar {
             position: fixed; left: 240px; right: 0; top: 0; z-index: 800;
             background: #fff; border-bottom: 1px solid var(--border);
@@ -26,23 +27,45 @@
             margin-left: 240px; padding: 80px 24px 40px; min-height: 100vh;
         }
         .kpi-card {
-            background: #fff; border-radius: 14px; padding: 20px;
+            background: #fff; border-radius: 14px; padding: 18px;
             border: 1px solid #e5e7eb; box-shadow: 0 2px 8px rgba(0,0,0,0.03);
             transition: transform 0.2s, box-shadow 0.2s;
+            height: 100%;
         }
-        .kpi-card:hover { transform: translateY(-3px); box-shadow: 0 6px 15px rgba(0,0,0,0.08); }
+        .kpi-card:hover { transform: translateY(-2px); box-shadow: 0 6px 15px rgba(0,0,0,0.08); }
         .kpi-icon {
-            width: 48px; height: 48px; border-radius: 12px;
+            width: 42px; height: 42px; border-radius: 10px;
             display: flex; align-items: center; justify-content: center;
-            font-size: 24px; margin-bottom: 12px;
+            font-size: 20px; margin-bottom: 10px;
         }
         .chart-card {
-            background: #fff; border-radius: 14px; padding: 22px;
+            background: #fff; border-radius: 14px; padding: 20px 22px;
             border: 1px solid #e5e7eb; box-shadow: 0 2px 8px rgba(0,0,0,0.03); margin-bottom: 24px;
         }
         .funnel-step {
-            background: #f8fafc; border-radius: 10px; padding: 14px 18px;
+            background: #f8fafc; border-radius: 10px; padding: 12px 16px;
             margin-bottom: 10px; border-left: 4px solid #3b82f6;
+        }
+        .metric-line {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 6px 0; border-bottom: 1px dashed #eef2f6; font-size: 0.88rem;
+        }
+        .metric-line:last-child { border-bottom: none; }
+        .chart-empty-msg {
+            display: none;
+            position: absolute;
+            inset: 0;
+            align-items: center;
+            justify-content: center;
+            color: #6b7280;
+            font-size: 0.9rem;
+            background: rgba(255,255,255,0.88);
+            border-radius: 8px;
+        }
+        @media (max-width: 991.98px) {
+            .admin-sidebar-wrapper, .admin-brand-header { display: none !important; }
+            .navbar { left: 0 !important; }
+            .content { margin-left: 0 !important; padding: 76px 14px 30px !important; }
         }
     </style>
 </head>
@@ -61,7 +84,7 @@
             <a th:href="@{/}" class="btn btn-outline-primary btn-sm d-inline-flex align-items-center gap-1">
                 <i class="bi bi-globe"></i> <span>Xem Website</span>
             </a>
-            <span class="text-secondary fw-semibold">👋 Admin</span>
+            <span class="text-secondary fw-semibold d-none d-sm-inline">👋 Admin</span>
             <form th:action="@{/logout}" method="post">
                 <button class="btn btn-outline-danger btn-sm" type="submit">
                     <i class="bi bi-box-arrow-right"></i> Đăng xuất
@@ -75,75 +98,179 @@
 <div class="content">
 
     <!-- Header & Date Filter -->
-    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 pb-3 border-bottom">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 pb-3 border-bottom gap-2">
         <div>
             <h4 class="fw-bold mb-1"><i class="bi bi-graph-up-arrow text-primary me-2"></i>Báo Cáo Phân Tích & Business Intelligence</h4>
-            <p class="text-muted mb-0">Theo dõi toàn diện hiệu suất kinh doanh, chuyển đổi và hành vi khách hàng</p>
+            <p class="text-muted mb-0 small">Nguồn dữ liệu chuẩn hóa từ <code>SalesMetricsService</code> • Doanh thu thuần theo ngày đặt đơn</p>
         </div>
-        
+
         <!-- Controls -->
-        <div class="d-flex align-items-center gap-2 mt-3 mt-md-0">
+        <div class="d-flex flex-wrap align-items-center gap-2">
             <a href="/admin" class="btn btn-outline-secondary btn-sm"><i class="bi bi-speedometer2 me-1"></i> Dashboard</a>
             <input type="date" id="fromDate" class="form-control form-control-sm" style="width: 140px;">
-            <span class="text-muted">đến</span>
+            <span class="text-muted small">đến</span>
             <input type="date" id="toDate" class="form-control form-control-sm" style="width: 140px;">
-            <button onclick="loadAnalyticsData()" class="btn btn-primary btn-sm"><i class="bi bi-funnel me-1"></i> Lọc Dữ Liệu</button>
+            <button type="button" onclick="loadAnalyticsData()" class="btn btn-primary btn-sm fw-semibold">
+                <i class="bi bi-funnel me-1"></i> Lọc Dữ Liệu
+            </button>
         </div>
     </div>
 
+    <!-- Banner cảnh báo giá vốn / SePay Demo mô phỏng -->
+    <div id="costWarningBanner" class="alert alert-warning d-none mb-3 py-2 px-3 small" role="alert"></div>
+    <div id="simulatedBanner" class="alert alert-info d-none mb-3 py-2 px-3 small" role="alert"></div>
+
     <!-- 6 Top KPI Cards -->
     <div class="row g-3 mb-4">
-        <div class="col-md-4 col-lg-2">
+        <div class="col-6 col-md-4 col-lg-2">
             <div class="kpi-card">
                 <div class="kpi-icon bg-primary-subtle text-primary"><i class="bi bi-currency-dollar"></i></div>
-                <div class="text-muted small fw-medium">Tổng Doanh Thu</div>
+                <div class="text-muted small fw-medium">Doanh Thu Thuần</div>
                 <div class="fs-5 fw-bold text-dark mt-1" id="kpiRevenue">0 ₫</div>
+                <div class="fs-8 text-muted mt-1" id="kpiDiscountSub">Voucher: 0 ₫</div>
             </div>
         </div>
-        <div class="col-md-4 col-lg-2">
+        <div class="col-6 col-md-4 col-lg-2">
             <div class="kpi-card">
                 <div class="kpi-icon bg-success-subtle text-success"><i class="bi bi-bag-check-fill"></i></div>
-                <div class="text-muted small fw-medium">Đơn Thành Công</div>
+                <div class="text-muted small fw-medium">Đơn Tính Doanh Thu</div>
                 <div class="fs-5 fw-bold text-dark mt-1" id="kpiPaidOrders">0</div>
+                <div class="fs-8 text-muted mt-1" id="kpiOrdersSub">Tổng: 0 • Hủy: 0</div>
             </div>
         </div>
-        <div class="col-md-4 col-lg-2">
+        <div class="col-6 col-md-4 col-lg-2">
             <div class="kpi-card">
                 <div class="kpi-icon bg-info-subtle text-info"><i class="bi bi-receipt"></i></div>
                 <div class="text-muted small fw-medium">AOV (Giá Trị TB)</div>
-                <div class="fs-5 fw-bold text-dark mt-1" id="kpiAov">0 ₫</div>
+                <div class="fs-5 fw-bold text-dark mt-1" id="kpiAov">Chưa đủ dữ liệu</div>
+                <div class="fs-8 text-muted mt-1" id="kpiItemsSub">SL bán: 0 máy</div>
             </div>
         </div>
-        <div class="col-md-4 col-lg-2">
+        <div class="col-6 col-md-4 col-lg-2">
             <div class="kpi-card">
                 <div class="kpi-icon bg-warning-subtle text-warning"><i class="bi bi-people-fill"></i></div>
                 <div class="text-muted small fw-medium">Khách Mới</div>
                 <div class="fs-5 fw-bold text-dark mt-1" id="kpiNewCustomers">0</div>
+                <div class="fs-8 text-muted mt-1" id="kpiCancelRateSub">Tỷ lệ hủy: Chưa đủ dữ liệu</div>
             </div>
         </div>
-        <div class="col-md-4 col-lg-2">
+        <div class="col-6 col-md-4 col-lg-2">
             <div class="kpi-card">
                 <div class="kpi-icon" style="background:#f3e8ff; color:#9333ea;"><i class="bi bi-funnel-fill"></i></div>
                 <div class="text-muted small fw-medium">Tỷ Lệ Chuyển Đổi</div>
-                <div class="fs-5 fw-bold text-dark mt-1" id="kpiConversionRate">0%</div>
+                <div class="fs-5 fw-bold text-dark mt-1" id="kpiConversionRate">Chưa đủ dữ liệu</div>
+                <div class="fs-8 text-muted mt-1">Theo sự kiện xem SP</div>
             </div>
         </div>
-        <div class="col-md-4 col-lg-2">
+        <div class="col-6 col-md-4 col-lg-2">
             <div class="kpi-card">
-                <div class="kpi-icon" style="background:#ccfbf1; color:#0d9488;"><i class="bi bi-pie-chart-fill"></i></div>
+                <div class="d-flex justify-content-between align-items-start">
+                    <div class="kpi-icon" style="background:#ccfbf1; color:#0d9488;"><i class="bi bi-pie-chart-fill"></i></div>
+                    <span id="kpiCostBadge" class="badge bg-secondary fs-8">Chưa có</span>
+                </div>
                 <div class="text-muted small fw-medium">Lợi Nhuận Gộp</div>
-                <div class="fs-5 fw-bold text-dark mt-1" id="kpiGrossProfit">0 ₫</div>
+                <div class="fs-5 fw-bold text-dark mt-1" id="kpiGrossProfit">Chưa đủ dữ liệu</div>
+                <div class="fs-8 text-muted mt-1" id="kpiMarginSub">Biên LN: Chưa đủ dữ liệu</div>
             </div>
         </div>
     </div>
 
-    <!-- Row 2: Charts -->
+    <!-- Row 1.5: Sales Summary Breakdown & Payment Method Chart -->
+    <div class="row g-4 mb-4">
+        <div class="col-lg-7">
+            <div class="chart-card h-100 mb-0">
+                <h6 class="fw-bold mb-3"><i class="bi bi-cash-coin text-success me-2"></i>Chi Tiết Doanh Thu, Dòng Tiền & Giá Vốn (<code>sales-summary</code>)</h6>
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <div class="text-uppercase text-muted fw-bold fs-8 mb-1">Phân rã theo tiến độ & thu tiền</div>
+                        <div class="metric-line">
+                            <span class="text-muted">Doanh số gộp (trước voucher)</span>
+                            <strong id="smGrossSales">0 ₫</strong>
+                        </div>
+                        <div class="metric-line">
+                            <span class="text-muted">Đã giao</span>
+                            <strong class="text-success" id="smDelivered">0 ₫</strong>
+                        </div>
+                        <div class="metric-line">
+                            <span class="text-muted">Đang xử lý / đang giao</span>
+                            <strong class="text-primary" id="smInProgress">0 ₫</strong>
+                        </div>
+                        <div class="metric-line">
+                            <span class="text-muted">Có rủi ro hoàn trả</span>
+                            <strong class="text-warning-emphasis" id="smReturnRisk">0 ₫</strong>
+                        </div>
+                        <div class="metric-line">
+                            <span class="text-muted">Đã thu tiền (PAID)</span>
+                            <strong id="smCollected">0 ₫</strong>
+                        </div>
+                        <div class="metric-line">
+                            <span class="text-muted">COD chưa thu</span>
+                            <strong id="smUncollectedCod">0 ₫</strong>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="text-uppercase text-muted fw-bold fs-8 mb-1">Giá vốn, lợi nhuận & mô phỏng</div>
+                        <div class="metric-line">
+                            <span class="text-muted">Doanh thu có giá vốn</span>
+                            <strong id="smCostedNet">Chưa đủ dữ liệu</strong>
+                        </div>
+                        <div class="metric-line">
+                            <span class="text-muted">Giá vốn (COGS)</span>
+                            <strong id="smCogs">Chưa đủ dữ liệu</strong>
+                        </div>
+                        <div class="metric-line">
+                            <span class="text-muted">Độ phủ giá vốn</span>
+                            <strong id="smCoverage">Chưa đủ dữ liệu</strong>
+                        </div>
+                        <div class="metric-line">
+                            <span class="text-muted">Đơn vị thiếu giá vốn</span>
+                            <strong id="smMissingUnits">0 máy</strong>
+                        </div>
+                        <div class="metric-line">
+                            <span class="text-muted">
+                                SePay Demo <span class="badge bg-warning text-dark ms-1">Mô phỏng</span>
+                            </span>
+                            <strong class="text-warning-emphasis" id="smSimulated">0 ₫ (0 đơn)</strong>
+                        </div>
+                        <div class="metric-line">
+                            <span class="text-muted">Đã hoàn trả (ngoài doanh thu)</span>
+                            <strong class="text-secondary" id="smReturnedAmount">0 ₫ (0 đơn)</strong>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-5">
+            <div class="chart-card h-100 mb-0">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <h6 class="fw-bold mb-0"><i class="bi bi-credit-card-2-front text-primary me-2"></i>Cơ Cấu Theo Phương Thức Thanh Toán</h6>
+                    <span class="badge bg-light text-secondary border fs-8">Doanh thu thuần</span>
+                </div>
+                <div style="height: 210px; position: relative;">
+                    <canvas id="paymentMethodChart"></canvas>
+                    <div id="paymentMethodEmpty" class="chart-empty-msg">Chưa có dữ liệu thanh toán trong kỳ</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Row 2: Main Revenue & Profit Trend Chart (Day/Month Toggle) + Order Status -->
     <div class="row">
         <div class="col-lg-8">
             <div class="chart-card">
-                <h5 class="fw-bold mb-3"><i class="bi bi-graph-up me-2 text-primary"></i>Xu Hướng Doanh Thu & Số Đơn Theo Ngày</h5>
-                <div style="height: 320px;">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                    <div>
+                        <h5 class="fw-bold mb-0"><i class="bi bi-graph-up me-2 text-primary"></i>Xu Hướng Doanh Thu Thuần & Lợi Nhuận Gộp</h5>
+                        <small class="text-muted" id="trendSubtitle">Thống kê theo ngày • Đường lợi nhuận chỉ hiển thị ở kỳ có dữ liệu giá vốn</small>
+                    </div>
+                    <div class="btn-group btn-group-sm" role="group" aria-label="Chế độ gom nhóm thời gian">
+                        <button type="button" id="btnGroupDay" class="btn btn-primary fw-semibold" onclick="setGroupBy('day')">Theo Ngày</button>
+                        <button type="button" id="btnGroupMonth" class="btn btn-outline-primary fw-semibold" onclick="setGroupBy('month')">Theo Tháng</button>
+                    </div>
+                </div>
+                <div style="height: 320px; position: relative;">
                     <canvas id="revenueTrendChart"></canvas>
+                    <div id="revenueTrendEmpty" class="chart-empty-msg">Chưa có doanh thu trong khoảng thời gian đã chọn</div>
                 </div>
             </div>
         </div>
@@ -151,8 +278,9 @@
         <div class="col-lg-4">
             <div class="chart-card">
                 <h5 class="fw-bold mb-3"><i class="bi bi-pie-chart me-2 text-success"></i>Phân Bổ Trạng Thái Đơn</h5>
-                <div style="height: 320px; display:flex; align-items:center; justify-content:center;">
+                <div style="height: 320px; position: relative;">
                     <canvas id="orderStatusChart"></canvas>
+                    <div id="orderStatusEmpty" class="chart-empty-msg">Chưa có đơn hàng trong kỳ</div>
                 </div>
             </div>
         </div>
@@ -162,17 +290,19 @@
     <div class="row">
         <div class="col-lg-6">
             <div class="chart-card">
-                <h5 class="fw-bold mb-3"><i class="bi bi-folder-fill me-2 text-warning"></i>Doanh Thu Theo Danh Mục</h5>
-                <div style="height: 280px;">
+                <h5 class="fw-bold mb-3"><i class="bi bi-folder-fill me-2 text-warning"></i>Doanh Thu Thuần Theo Danh Mục</h5>
+                <div style="height: 270px; position: relative;">
                     <canvas id="categorySalesChart"></canvas>
+                    <div id="categoryEmpty" class="chart-empty-msg">Chưa có dữ liệu theo danh mục</div>
                 </div>
             </div>
         </div>
         <div class="col-lg-6">
             <div class="chart-card">
-                <h5 class="fw-bold mb-3"><i class="bi bi-award-fill me-2 text-danger"></i>Doanh Thu Theo Thương Hiệu</h5>
-                <div style="height: 280px;">
+                <h5 class="fw-bold mb-3"><i class="bi bi-award-fill me-2 text-danger"></i>Doanh Thu Thuần Theo Thương Hiệu</h5>
+                <div style="height: 270px; position: relative;">
                     <canvas id="brandSalesChart"></canvas>
+                    <div id="brandEmpty" class="chart-empty-msg">Chưa có dữ liệu theo thương hiệu</div>
                 </div>
             </div>
         </div>
@@ -182,38 +312,56 @@
     <div class="row">
         <div class="col-lg-5">
             <div class="chart-card">
-                <h5 class="fw-bold mb-3"><i class="bi bi-filter-square-fill me-2 text-info"></i>Conversion Funnel (Phễu Chuyển Đổi)</h5>
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h5 class="fw-bold mb-0"><i class="bi bi-filter-square-fill me-2 text-info"></i>Phễu Chuyển Đổi (Event Funnel)</h5>
+                    <span class="badge bg-info-subtle text-info-emphasis border" id="fnOverallRate">Tổng: Chưa đủ dữ liệu</span>
+                </div>
                 <div id="funnelContainer">
                     <div class="funnel-step">
-                        <div class="d-flex justify-content-between font-weight-bold">
-                            <span>1. Xem Sản Phẩm</span>
-                            <span id="fnViews">0</span>
+                        <div class="d-flex justify-content-between align-items-center">
+                            <span class="fw-semibold">1. Xem Sản Phẩm</span>
+                            <span class="fw-bold" id="fnViews">0</span>
                         </div>
                     </div>
                     <div class="funnel-step" style="border-left-color: #06b6d4;">
-                        <div class="d-flex justify-content-between">
+                        <div class="d-flex justify-content-between align-items-center">
                             <span>2. Thêm Vào Giỏ</span>
-                            <span id="fnCarts">0</span>
+                            <div class="text-end">
+                                <span class="fw-bold me-2" id="fnCarts">0</span>
+                                <span class="badge bg-light text-secondary border" id="fnRateViewCart">Chưa đủ dữ liệu</span>
+                            </div>
                         </div>
                     </div>
                     <div class="funnel-step" style="border-left-color: #8b5cf6;">
-                        <div class="d-flex justify-content-between">
+                        <div class="d-flex justify-content-between align-items-center">
                             <span>3. Bắt Đầu Checkout</span>
-                            <span id="fnCheckouts">0</span>
+                            <div class="text-end">
+                                <span class="fw-bold me-2" id="fnCheckouts">0</span>
+                                <span class="badge bg-light text-secondary border" id="fnRateCartCheckout">Chưa đủ dữ liệu</span>
+                            </div>
                         </div>
                     </div>
                     <div class="funnel-step" style="border-left-color: #f59e0b;">
-                        <div class="d-flex justify-content-between">
+                        <div class="d-flex justify-content-between align-items-center">
                             <span>4. Tạo Đơn Hàng</span>
-                            <span id="fnOrders">0</span>
+                            <div class="text-end">
+                                <span class="fw-bold me-2" id="fnOrders">0</span>
+                                <span class="badge bg-light text-secondary border" id="fnRateCheckoutOrder">Chưa đủ dữ liệu</span>
+                            </div>
                         </div>
                     </div>
                     <div class="funnel-step" style="border-left-color: #10b981; background: #ecfdf5;">
-                        <div class="d-flex justify-content-between fw-bold text-success">
+                        <div class="d-flex justify-content-between align-items-center fw-bold text-success">
                             <span>5. Thanh Toán Thành Công</span>
-                            <span id="fnPayments">0</span>
+                            <div class="text-end">
+                                <span class="me-2" id="fnPayments">0</span>
+                                <span class="badge bg-white text-success border border-success" id="fnRateOrderPayment">Chưa đủ dữ liệu</span>
+                            </div>
                         </div>
                     </div>
+                </div>
+                <div class="fs-8 text-muted mt-2">
+                    <i class="bi bi-info-circle me-1"></i>Phễu chỉ dùng dữ liệu sự kiện thực (không trộn từ bảng orders). Tỷ lệ có mẫu số 0 hiển thị "Chưa đủ dữ liệu".
                 </div>
             </div>
         </div>
@@ -222,8 +370,8 @@
             <div class="chart-card">
                 <div class="d-flex justify-content-between align-items-center mb-3">
                     <h5 class="fw-bold mb-0"><i class="bi bi-trophy-fill me-2 text-warning"></i>Top Sản Phẩm Hiệu Suất Cao</h5>
-                    <select id="topSortBy" class="form-select form-select-sm" style="width: 140px;" onchange="loadTopProducts()">
-                        <option value="revenue">Doanh thu</option>
+                    <select id="topSortBy" class="form-select form-select-sm" style="width: 160px;" onchange="loadTopProducts()">
+                        <option value="revenue">Doanh thu thuần</option>
                         <option value="quantity">Số lượng bán</option>
                         <option value="views">Lượt xem</option>
                         <option value="conversion">Tỷ lệ chuyển đổi</option>
@@ -235,7 +383,7 @@
                             <tr>
                                 <th>Sản Phẩm</th>
                                 <th>Thương Hiệu</th>
-                                <th>Doanh Thu</th>
+                                <th>Doanh Thu Thuần</th>
                                 <th>Đã Bán</th>
                                 <th>Lượt Xem</th>
                                 <th>Chuyển Đổi</th>
@@ -253,39 +401,87 @@
 </div>
 
 <script>
-    let revenueChart, statusChart, categoryChart, brandChart;
+    let revenueChart, statusChart, categoryChart, brandChart, paymentMethodChart;
+    let currentGroupBy = 'day';
+    let lastSalesSummary = null;
 
     document.addEventListener("DOMContentLoaded", function() {
         const today = new Date().toISOString().split('T')[0];
         const thirtyDaysAgo = new Date(Date.now() - 29 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-        
+
         document.getElementById('fromDate').value = thirtyDaysAgo;
         document.getElementById('toDate').value = today;
-        
+
         loadAnalyticsData();
     });
+
+    function setGroupBy(mode) {
+        currentGroupBy = (mode === 'month') ? 'month' : 'day';
+        const btnDay = document.getElementById('btnGroupDay');
+        const btnMonth = document.getElementById('btnGroupMonth');
+        if (currentGroupBy === 'day') {
+            btnDay.className = 'btn btn-primary fw-semibold';
+            btnMonth.className = 'btn btn-outline-primary fw-semibold';
+            document.getElementById('trendSubtitle').textContent = 'Thống kê theo ngày • Đường lợi nhuận chỉ hiển thị ở ngày có dữ liệu giá vốn';
+        } else {
+            btnDay.className = 'btn btn-outline-primary fw-semibold';
+            btnMonth.className = 'btn btn-primary fw-semibold';
+            document.getElementById('trendSubtitle').textContent = 'Thống kê theo tháng • Đường lợi nhuận chỉ hiển thị ở tháng có dữ liệu giá vốn';
+        }
+        loadRevenueTrendOnly();
+    }
+
+    function loadRevenueTrendOnly() {
+        const from = document.getElementById('fromDate').value;
+        const to = document.getElementById('toDate').value;
+        const query = `from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&groupBy=${currentGroupBy}`;
+
+        fetch(`/admin/api/analytics/revenue?${query}`)
+            .then(res => { if (!res.ok) throw new Error(res.status); return res.json(); })
+            .then(trendData => {
+                const summarySeries = lastSalesSummary
+                    ? (currentGroupBy === 'month' ? lastSalesSummary.monthly : lastSalesSummary.daily)
+                    : null;
+                renderRevenueChart(trendData, summarySeries);
+            })
+            .catch(err => console.error('Lỗi tải xu hướng doanh thu:', err));
+    }
 
     function loadAnalyticsData() {
         const from = document.getElementById('fromDate').value;
         const to = document.getElementById('toDate').value;
-        const query = `from=${from}&to=${to}`;
+        const query = `from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
 
-        fetch(`/admin/api/analytics/overview?${query}`)
-            .then(res => { if (!res.ok) throw new Error(res.status); return res.json(); })
-            .then(data => {
-                document.getElementById('kpiRevenue').innerText = formatVND(data.totalRevenue);
-                document.getElementById('kpiPaidOrders').innerText = data.paidOrdersCount;
-                document.getElementById('kpiAov').innerText = formatVND(data.aov);
-                document.getElementById('kpiNewCustomers').innerText = data.newCustomersCount;
-                document.getElementById('kpiConversionRate').innerText = (data.conversionRate || 0) + '%';
-                document.getElementById('kpiGrossProfit').innerText = formatVND(data.grossProfit);
-            })
-            .catch(err => console.error('Lỗi tải KPI tổng quan:', err));
+        Promise.all([
+            fetch(`/admin/api/analytics/overview?${query}`).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }),
+            fetch(`/admin/api/analytics/sales-summary?${query}`).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }),
+            fetch(`/admin/api/analytics/revenue?${query}&groupBy=${currentGroupBy}`).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+        ]).then(([overview, summary, trendData]) => {
+            lastSalesSummary = summary;
 
-        fetch(`/admin/api/analytics/revenue?${query}`)
-            .then(res => { if (!res.ok) throw new Error(res.status); return res.json(); })
-            .then(data => renderRevenueChart(data))
-            .catch(err => console.error('Lỗi tải biểu đồ doanh thu:', err));
+            // KPI Cards (strict null handling - NEVER display 0% or null%)
+            document.getElementById('kpiRevenue').textContent = formatVND(summary.netRevenue);
+            document.getElementById('kpiDiscountSub').textContent = 'Voucher: -' + formatVND(summary.totalDiscount);
+
+            document.getElementById('kpiPaidOrders').textContent = summary.revenueOrders ?? 0;
+            document.getElementById('kpiOrdersSub').textContent = `Tổng: ${summary.totalOrders ?? 0} • Hủy: ${summary.cancelledOrders ?? 0} • Trả: ${summary.returnedOrders ?? 0}`;
+
+            document.getElementById('kpiAov').textContent = formatVNDNullable(summary.averageOrderValue);
+            document.getElementById('kpiItemsSub').textContent = `SL bán: ${summary.itemsSold ?? 0} máy`;
+
+            document.getElementById('kpiNewCustomers').textContent = overview.newCustomersCount ?? 0;
+            document.getElementById('kpiCancelRateSub').textContent = 'Tỷ lệ hủy: ' + formatPercentNullable(summary.cancellationRatePercent);
+
+            document.getElementById('kpiConversionRate').textContent = formatPercentNullable(overview.conversionRate);
+
+            document.getElementById('kpiGrossProfit').textContent = formatVNDNullable(summary.grossProfit);
+            document.getElementById('kpiMarginSub').textContent = 'Biên LN: ' + formatPercentNullable(summary.grossMarginPercent);
+
+            renderCostStatusBadgeAndBanners(summary);
+            renderSalesSummaryDetails(summary);
+            renderPaymentMethodChart(summary);
+            renderRevenueChart(trendData, currentGroupBy === 'month' ? summary.monthly : summary.daily);
+        }).catch(err => console.error('Lỗi tải tổng quan phân tích:', err));
 
         fetch(`/admin/api/analytics/order-status-dist?${query}`)
             .then(res => { if (!res.ok) throw new Error(res.status); return res.json(); })
@@ -305,15 +501,80 @@
         fetch(`/admin/api/analytics/funnel?${query}`)
             .then(res => { if (!res.ok) throw new Error(res.status); return res.json(); })
             .then(data => {
-                document.getElementById('fnViews').innerText = data.productViews;
-                document.getElementById('fnCarts').innerText = data.addToCart;
-                document.getElementById('fnCheckouts').innerText = data.beginCheckout;
-                document.getElementById('fnOrders').innerText = data.orderCreated;
-                document.getElementById('fnPayments').innerText = data.paymentSuccess;
+                document.getElementById('fnViews').textContent = data.productViews ?? 0;
+                document.getElementById('fnCarts').textContent = data.addToCart ?? 0;
+                document.getElementById('fnCheckouts').textContent = data.beginCheckout ?? 0;
+                document.getElementById('fnOrders').textContent = data.orderCreated ?? 0;
+                document.getElementById('fnPayments').textContent = data.paymentSuccess ?? 0;
+
+                document.getElementById('fnRateViewCart').textContent = formatPercentNullable(data.viewToCartRate);
+                document.getElementById('fnRateCartCheckout').textContent = formatPercentNullable(data.cartToCheckoutRate);
+                document.getElementById('fnRateCheckoutOrder').textContent = formatPercentNullable(data.checkoutToOrderRate);
+                document.getElementById('fnRateOrderPayment').textContent = formatPercentNullable(data.orderToPaymentRate);
+                document.getElementById('fnOverallRate').textContent = 'Tổng chuyển đổi: ' + formatPercentNullable(data.overallConversionRate);
             })
             .catch(err => console.error('Lỗi tải phễu chuyển đổi:', err));
 
         loadTopProducts();
+    }
+
+    function renderCostStatusBadgeAndBanners(summary) {
+        const badge = document.getElementById('kpiCostBadge');
+        const warnBanner = document.getElementById('costWarningBanner');
+        const simBanner = document.getElementById('simulatedBanner');
+
+        const status = summary.costStatus || 'NO_SALES';
+        const badgeMap = {
+            EXACT: { cls: 'badge bg-success fs-8', text: 'Chính xác' },
+            ESTIMATED: { cls: 'badge bg-info text-dark fs-8', text: 'Ước tính' },
+            INCOMPLETE: { cls: 'badge bg-warning text-dark fs-8', text: 'Thiếu giá vốn' },
+            NO_DATA: { cls: 'badge bg-danger fs-8', text: 'Chưa có giá vốn' },
+            NO_SALES: { cls: 'badge bg-secondary fs-8', text: 'Chưa có đơn' }
+        };
+        const cfg = badgeMap[status] || badgeMap.NO_SALES;
+        badge.className = cfg.cls;
+        badge.textContent = cfg.text;
+
+        if (status === 'INCOMPLETE') {
+            const missingNames = (summary.productsMissingCost && summary.productsMissingCost.length > 0)
+                ? ` (${summary.productsMissingCost.map(escapeHtml).join(', ')})`
+                : '';
+            warnBanner.className = 'alert alert-warning mb-3 py-2 px-3 small';
+            warnBanner.innerHTML = `<i class="bi bi-exclamation-triangle-fill me-2"></i><strong>Cảnh báo thiếu dữ liệu giá vốn (Độ phủ ${formatPercentNullable(summary.costCoveragePercent)}):</strong> Lợi nhuận gộp <strong>${formatVNDNullable(summary.grossProfit)}</strong> chỉ phản ánh phần doanh thu có giá vốn (<strong>${formatVNDNullable(summary.costedNetRevenue)}</strong> / <strong>${formatVND(summary.netRevenue)}</strong>), KHÔNG phải lợi nhuận của toàn bộ doanh thu. Còn <strong>${summary.unitsMissingCost}</strong> máy chưa có giá vốn${missingNames}.`;
+        } else if (status === 'ESTIMATED') {
+            warnBanner.className = 'alert alert-info mb-3 py-2 px-3 small';
+            warnBanner.innerHTML = `<i class="bi bi-info-circle-fill me-2"></i><strong>Lợi nhuận ước tính (ESTIMATED):</strong> Một phần đơn cũ chưa có giá vốn chốt (<code>unit_cost</code>) nên hệ thống đang ước tính theo giá nhập hiện hành.`;
+        } else if (status === 'NO_DATA') {
+            warnBanner.className = 'alert alert-danger mb-3 py-2 px-3 small';
+            warnBanner.innerHTML = `<i class="bi bi-exclamation-octagon-fill me-2"></i><strong>Chưa có dữ liệu giá vốn:</strong> Các sản phẩm bán trong kỳ chưa có giá nhập nên lợi nhuận gộp hiển thị "Chưa đủ dữ liệu" (không tự coi giá vốn = 0).`;
+        } else {
+            warnBanner.className = 'alert alert-warning d-none mb-3 py-2 px-3 small';
+            warnBanner.innerHTML = '';
+        }
+
+        if (summary.simulatedPaymentOrders > 0 || Number(summary.simulatedPaymentRevenue || 0) > 0) {
+            simBanner.className = 'alert alert-warning mb-3 py-2 px-3 small';
+            simBanner.innerHTML = `<i class="bi bi-cone-striped me-2"></i><strong>Lưu ý thanh toán SePay Demo (Mô phỏng):</strong> Trong kỳ có <strong>${summary.simulatedPaymentOrders}</strong> đơn (${formatVND(summary.simulatedPaymentRevenue)}) thanh toán qua chế độ <strong>Mô phỏng Demo</strong> — đây không phải giao dịch chuyển khoản tiền thật.`;
+        } else {
+            simBanner.className = 'alert alert-info d-none mb-3 py-2 px-3 small';
+            simBanner.innerHTML = '';
+        }
+    }
+
+    function renderSalesSummaryDetails(s) {
+        document.getElementById('smGrossSales').textContent = formatVND(s.grossSales);
+        document.getElementById('smDelivered').textContent = formatVND(s.deliveredRevenue);
+        document.getElementById('smInProgress').textContent = formatVND(s.inProgressRevenue);
+        document.getElementById('smReturnRisk').textContent = `${formatVND(s.returnRequestedRevenue)} (${s.returnRequestedOrders ?? 0} đơn)`;
+        document.getElementById('smCollected').textContent = formatVND(s.collectedRevenue);
+        document.getElementById('smUncollectedCod').textContent = formatVND(s.uncollectedCodRevenue);
+
+        document.getElementById('smCostedNet').textContent = formatVNDNullable(s.costedNetRevenue);
+        document.getElementById('smCogs').textContent = formatVNDNullable(s.cogs);
+        document.getElementById('smCoverage').textContent = formatPercentNullable(s.costCoveragePercent);
+        document.getElementById('smMissingUnits').textContent = `${s.unitsMissingCost ?? 0} máy`;
+        document.getElementById('smSimulated').textContent = `${formatVND(s.simulatedPaymentRevenue)} (${s.simulatedPaymentOrders ?? 0} đơn)`;
+        document.getElementById('smReturnedAmount').textContent = `${formatVND(s.returnedAmount)} (${s.returnedOrders ?? 0} đơn)`;
     }
 
     function loadTopProducts() {
@@ -321,24 +582,28 @@
         const to = document.getElementById('toDate').value;
         const sortBy = document.getElementById('topSortBy').value;
 
-        fetch(`/admin/api/analytics/top-products?from=${from}&to=${to}&sortBy=${sortBy}&limit=7`)
-            .then(res => res.json())
+        fetch(`/admin/api/analytics/top-products?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&sortBy=${encodeURIComponent(sortBy)}&limit=7`)
+            .then(res => { if (!res.ok) throw new Error(res.status); return res.json(); })
             .then(data => {
                 const tbody = document.getElementById('topProductsTableBody');
                 tbody.innerHTML = '';
                 if (!data || data.length === 0) {
-                    tbody.innerHTML = '<tr><td colspan="6" class="text-center py-3 text-muted">Chưa có dữ liệu</td></tr>';
+                    tbody.innerHTML = '<tr><td colspan="6" class="text-center py-3 text-muted">Chưa có dữ liệu sản phẩm trong kỳ</td></tr>';
                     return;
                 }
                 data.forEach(p => {
+                    const convHtml = (p.conversionRate === null || p.conversionRate === undefined || Number.isNaN(Number(p.conversionRate)))
+                        ? '<span class="badge bg-secondary-subtle text-secondary">Chưa đủ dữ liệu</span>'
+                        : `<span class="badge bg-success-subtle text-success">${Number(p.conversionRate).toFixed(2)}%</span>`;
+
                     tbody.innerHTML += `
                         <tr>
-                            <td class="fw-medium">${p.productName}</td>
-                            <td><span class="badge bg-light text-dark">${p.brandName}</span></td>
+                            <td class="fw-medium">${escapeHtml(p.productName)}</td>
+                            <td><span class="badge bg-light text-dark border">${escapeHtml(p.brandName || 'N/A')}</span></td>
                             <td class="fw-bold text-primary">${formatVND(p.revenue)}</td>
-                            <td>${p.unitsSold}</td>
-                            <td>${p.views}</td>
-                            <td><span class="badge bg-success-subtle text-success">${p.conversionRate}%</span></td>
+                            <td>${p.unitsSold ?? 0}</td>
+                            <td>${p.views ?? 0}</td>
+                            <td>${convHtml}</td>
                         </tr>
                     `;
                 });
@@ -350,32 +615,151 @@
             });
     }
 
-    function renderRevenueChart(data) {
+    function renderRevenueChart(trendData, summarySeries) {
+        const emptyEl = document.getElementById('revenueTrendEmpty');
         const ctx = document.getElementById('revenueTrendChart').getContext('2d');
         if (revenueChart) revenueChart.destroy();
-        
+
+        const hasData = Array.isArray(trendData) && trendData.some(d => Number(d.revenue || 0) > 0 || Number(d.orderCount || 0) > 0);
+        emptyEl.style.display = hasData ? 'none' : 'flex';
+
+        const profitByPeriod = {};
+        if (Array.isArray(summarySeries)) {
+            summarySeries.forEach(pt => { profitByPeriod[pt.period] = pt.grossProfit; });
+        }
+
+        const labels = (trendData || []).map(d => d.period);
+        const revenues = (trendData || []).map(d => Number(d.revenue || 0));
+        const profits = labels.map(p => (profitByPeriod[p] !== undefined ? profitByPeriod[p] : null));
+        const orders = (trendData || []).map(d => Number(d.orderCount || 0));
+
+        const profitLabel = (lastSalesSummary && lastSalesSummary.costStatus && lastSalesSummary.costStatus !== 'EXACT')
+            ? `Lợi nhuận gộp (${lastSalesSummary.costStatus === 'ESTIMATED' ? 'Ước tính' : 'Phần có giá vốn'})`
+            : 'Lợi nhuận gộp (VNĐ)';
+
         revenueChart = new Chart(ctx, {
             type: 'line',
             data: {
-                labels: data.map(d => d.period),
+                labels: labels,
                 datasets: [
-                    { label: 'Doanh thu (VNĐ)', data: data.map(d => d.revenue), borderColor: '#3b82f6', backgroundColor: 'rgba(59,130,246,0.1)', fill: true, yAxisID: 'y' },
-                    { label: 'Số đơn', data: data.map(d => d.orderCount), borderColor: '#10b981', borderDash: [5,5], yAxisID: 'y1' }
+                    {
+                        label: 'Doanh thu thuần (VNĐ)',
+                        data: revenues,
+                        borderColor: '#3b82f6',
+                        backgroundColor: 'rgba(59,130,246,0.1)',
+                        fill: true,
+                        tension: 0.25,
+                        yAxisID: 'y'
+                    },
+                    {
+                        label: profitLabel,
+                        data: profits,
+                        borderColor: '#0d9488',
+                        backgroundColor: 'rgba(13,148,136,0.08)',
+                        borderWidth: 2,
+                        spanGaps: false,
+                        tension: 0.25,
+                        yAxisID: 'y'
+                    },
+                    {
+                        label: 'Số đơn hợp lệ',
+                        data: orders,
+                        borderColor: '#f59e0b',
+                        borderDash: [5, 5],
+                        tension: 0.2,
+                        yAxisID: 'y1'
+                    }
                 ]
             },
             options: {
-                responsive: true, maintainAspectRatio: false,
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    tooltip: {
+                        callbacks: {
+                            label: function(context) {
+                                if (context.raw === null || context.raw === undefined) {
+                                    return `${context.dataset.label}: Chưa đủ dữ liệu`;
+                                }
+                                if (context.dataset.yAxisID === 'y1') {
+                                    return `${context.dataset.label}: ${context.raw} đơn`;
+                                }
+                                return `${context.dataset.label}: ${formatVND(context.raw)}`;
+                            }
+                        }
+                    }
+                },
                 scales: {
-                    y: { position: 'left', beginAtZero: true },
-                    y1: { position: 'right', beginAtZero: true, grid: { drawOnChartArea: false } }
+                    y: {
+                        position: 'left',
+                        beginAtZero: true,
+                        ticks: { callback: v => Number(v).toLocaleString('vi-VN') + ' ₫' }
+                    },
+                    y1: {
+                        position: 'right',
+                        beginAtZero: true,
+                        ticks: { stepSize: 1 },
+                        grid: { drawOnChartArea: false }
+                    }
+                }
+            }
+        });
+    }
+
+    function renderPaymentMethodChart(summary) {
+        const emptyEl = document.getElementById('paymentMethodEmpty');
+        const ctx = document.getElementById('paymentMethodChart').getContext('2d');
+        if (paymentMethodChart) paymentMethodChart.destroy();
+
+        const map = summary.revenueByPaymentMethod || {};
+        const entries = Object.entries(map).filter(([, v]) => Number(v || 0) > 0);
+        if (entries.length === 0) {
+            emptyEl.style.display = 'flex';
+            return;
+        }
+        emptyEl.style.display = 'none';
+
+        const labelNames = {
+            COD: 'Thanh toán khi nhận hàng (COD)',
+            SEPAY: (summary.simulatedPaymentOrders > 0 ? 'SePay (Mô phỏng Demo)' : 'Chuyển khoản SePay'),
+            QR_CODE: 'Chuyển khoản QR',
+            UNKNOWN: 'Khác'
+        };
+
+        paymentMethodChart = new Chart(ctx, {
+            type: 'doughnut',
+            data: {
+                labels: entries.map(([k]) => labelNames[k] || k),
+                datasets: [{
+                    data: entries.map(([, v]) => Number(v)),
+                    backgroundColor: ['#3b82f6', '#f59e0b', '#10b981', '#6b7280']
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } },
+                    tooltip: {
+                        callbacks: {
+                            label: ctx => ` ${ctx.label}: ${formatVND(ctx.raw)}`
+                        }
+                    }
                 }
             }
         });
     }
 
     function renderStatusChart(data) {
+        const emptyEl = document.getElementById('orderStatusEmpty');
         const ctx = document.getElementById('orderStatusChart').getContext('2d');
         if (statusChart) statusChart.destroy();
+
+        if (!data || data.length === 0) {
+            emptyEl.style.display = 'flex';
+            return;
+        }
+        emptyEl.style.display = 'none';
 
         statusChart = new Chart(ctx, {
             type: 'doughnut',
@@ -383,47 +767,91 @@
                 labels: data.map(d => d.displayName),
                 datasets: [{
                     data: data.map(d => d.count),
-                    backgroundColor: ['#f59e0b', '#3b82f6', '#06b6d4', '#10b981', '#ef4444', '#6b7280']
+                    backgroundColor: ['#f59e0b', '#3b82f6', '#06b6d4', '#10b981', '#ef4444', '#6b7280', '#8b5cf6', '#14b8a6']
                 }]
             },
-            options: { responsive: true, maintainAspectRatio: false }
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } }
+            }
         });
     }
 
     function renderCategoryChart(data) {
+        const emptyEl = document.getElementById('categoryEmpty');
         const ctx = document.getElementById('categorySalesChart').getContext('2d');
         if (categoryChart) categoryChart.destroy();
+
+        if (!data || data.length === 0) {
+            emptyEl.style.display = 'flex';
+            return;
+        }
+        emptyEl.style.display = 'none';
 
         categoryChart = new Chart(ctx, {
             type: 'bar',
             data: {
                 labels: data.map(d => d.categoryName),
-                datasets: [{ label: 'Doanh thu', data: data.map(d => d.revenue), backgroundColor: '#f59e0b' }]
+                datasets: [{ label: 'Doanh thu thuần (₫)', data: data.map(d => Number(d.revenue || 0)), backgroundColor: '#f59e0b' }]
             },
-            options: { responsive: true, maintainAspectRatio: false }
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: { y: { beginAtZero: true, ticks: { callback: v => Number(v).toLocaleString('vi-VN') + ' ₫' } } }
+            }
         });
     }
 
     function renderBrandChart(data) {
+        const emptyEl = document.getElementById('brandEmpty');
         const ctx = document.getElementById('brandSalesChart').getContext('2d');
         if (brandChart) brandChart.destroy();
+
+        if (!data || data.length === 0) {
+            emptyEl.style.display = 'flex';
+            return;
+        }
+        emptyEl.style.display = 'none';
 
         brandChart = new Chart(ctx, {
             type: 'bar',
             data: {
                 labels: data.map(d => d.brandName),
-                datasets: [{ label: 'Doanh thu', data: data.map(d => d.revenue), backgroundColor: '#3b82f6' }]
+                datasets: [{ label: 'Doanh thu thuần (₫)', data: data.map(d => Number(d.revenue || 0)), backgroundColor: '#3b82f6' }]
             },
-            options: { responsive: true, maintainAspectRatio: false }
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: { y: { beginAtZero: true, ticks: { callback: v => Number(v).toLocaleString('vi-VN') + ' ₫' } } }
+            }
         });
     }
 
     function formatVND(val) {
-        if (!val) return '0 ₫';
-        return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(val);
+        if (val === null || val === undefined || Number.isNaN(Number(val))) return '0 ₫';
+        return new Intl.NumberFormat('vi-VN').format(Math.round(Number(val))) + ' ₫';
+    }
+
+    function formatVNDNullable(val) {
+        if (val === null || val === undefined || Number.isNaN(Number(val))) return 'Chưa đủ dữ liệu';
+        return new Intl.NumberFormat('vi-VN').format(Math.round(Number(val))) + ' ₫';
+    }
+
+    function formatPercentNullable(val) {
+        if (val === null || val === undefined || Number.isNaN(Number(val))) return 'Chưa đủ dữ liệu';
+        return Number(val).toFixed(2) + '%';
+    }
+
+    function escapeHtml(str) {
+        return String(str ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
     }
 </script>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 </body>
 </html>
-
