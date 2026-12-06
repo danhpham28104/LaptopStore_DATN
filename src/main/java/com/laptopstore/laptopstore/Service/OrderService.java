@@ -120,15 +120,27 @@ public class OrderService {
      * - Idempotent: nếu inventoryDeducted = true thì không trừ kho thêm lần nữa.
      * - Ghi lịch sử xuất kho (StockLogType.EXPORT_ORDER).
      */
-    /** [DEMO-4B] Giá nhập hiện hành: ưu tiên biến thể, sau đó sản phẩm; null nếu chưa khai báo (> 0). */
+    /**
+     * [DEMO-4B, sửa ở DEMO-4E-C] Giá nhập hiện hành: ưu tiên biến thể, sau đó sản phẩm; {@code null} nếu chưa có dữ liệu.
+     * <ul>
+     *   <li>{@code null} = CHƯA CÓ DỮ LIỆU → không bao giờ coi là 0 (dòng hàng thiếu giá vốn).</li>
+     *   <li>{@code 0} = giá vốn đã biết bằng 0 (ví dụ hàng tặng) – chỉ ghi được qua API khi Admin xác nhận
+     *       {@code confirmZero}. Trước DEMO-4E-C, 0 bị coi như chưa có dữ liệu.</li>
+     *   <li>Giá trị âm (dữ liệu cũ sai) bị bỏ qua như chưa có dữ liệu.</li>
+     * </ul>
+     */
     static BigDecimal resolveCurrentImportPrice(Product product, ProductVariant variant) {
-        if (variant != null && variant.getImportPrice() != null && variant.getImportPrice().signum() > 0) {
+        if (variant != null && isKnownCost(variant.getImportPrice())) {
             return variant.getImportPrice();
         }
-        if (product != null && product.getImportPrice() != null && product.getImportPrice().signum() > 0) {
+        if (product != null && isKnownCost(product.getImportPrice())) {
             return product.getImportPrice();
         }
         return null;
+    }
+
+    static boolean isKnownCost(BigDecimal importPrice) {
+        return importPrice != null && importPrice.signum() >= 0;
     }
 
     private void deductInventoryForOrder(Order order, String performedBy) {

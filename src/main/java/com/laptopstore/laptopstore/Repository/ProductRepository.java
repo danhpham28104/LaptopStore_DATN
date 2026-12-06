@@ -170,4 +170,12 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
       AND (p.stock <= :threshold OR v.stock <= :threshold)
     """)
     long countLowStockProducts(@Param("threshold") int threshold);
+
+    /**
+     * [DEMO-4E-C] Chỉ cập nhật cột import_price – không ghi đè giá bán, % giảm, tồn kho hay trường nào khác.
+     */
+    @org.springframework.data.jpa.repository.Modifying(clearAutomatically = true, flushAutomatically = true)
+    @org.springframework.data.jpa.repository.Query("UPDATE Product x SET x.importPrice = :importPrice WHERE x.id = :id")
+    int updateImportPrice(@org.springframework.data.repository.query.Param("id") Long id,
+                          @org.springframework.data.repository.query.Param("importPrice") java.math.BigDecimal importPrice);
 }

@@ -124,4 +124,22 @@ public interface OrderItemRepository extends JpaRepository<OrderItem, Long> {
         WHERE oi.order.orderStatus IN :statuses
     """)
     java.time.LocalDateTime findEarliestSaleAt(@Param("statuses") List<com.laptopstore.laptopstore.enums.OrderStatus> statuses);
+
+    /**
+     * [DEMO-4E-C] Số dòng hàng (thuộc đơn tính doanh thu) của một sản phẩm đã / chưa chốt giá vốn.
+     * Dùng để cho Admin biết đổi giá nhập ảnh hưởng tới đâu: dòng đã chốt KHÔNG đổi; dòng chưa chốt sẽ tính ESTIMATED.
+     */
+    @Query("""
+        SELECT COUNT(oi) FROM OrderItem oi
+        WHERE oi.product.id = :productId AND oi.order.orderStatus IN :statuses AND oi.unitCost IS NOT NULL
+    """)
+    long countRevenueItemsWithLockedCost(@Param("productId") Long productId,
+                                         @Param("statuses") List<com.laptopstore.laptopstore.enums.OrderStatus> statuses);
+
+    @Query("""
+        SELECT COUNT(oi) FROM OrderItem oi
+        WHERE oi.product.id = :productId AND oi.order.orderStatus IN :statuses AND oi.unitCost IS NULL
+    """)
+    long countRevenueItemsWithoutLockedCost(@Param("productId") Long productId,
+                                            @Param("statuses") List<com.laptopstore.laptopstore.enums.OrderStatus> statuses);
 }
