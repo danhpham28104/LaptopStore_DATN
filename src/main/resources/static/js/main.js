@@ -99,13 +99,15 @@
       window.scrollY > 100 ? scrollTop.classList.add('active') : scrollTop.classList.remove('active');
     }
   }
-  scrollTop.addEventListener('click', (e) => {
-    e.preventDefault();
-    window.scrollTo({
-      top: 0,
-      behavior: 'smooth'
+  if (scrollTop) {
+    scrollTop.addEventListener('click', (e) => {
+      e.preventDefault();
+      window.scrollTo({
+        top: 0,
+        behavior: 'smooth'
+      });
     });
-  });
+  }
 
   window.addEventListener('load', toggleScrollTop);
   document.addEventListener('scroll', toggleScrollTop);
@@ -114,6 +116,7 @@
    * Animation on scroll function and init
    */
   function aosInit() {
+    if (typeof AOS === 'undefined') return;
     AOS.init({
       duration: 600,
       easing: 'ease-in-out',
@@ -216,20 +219,21 @@
   /**
    * Initiate glightbox
    */
-  const glightbox = GLightbox({
-    selector: '.glightbox'
-  });
+  if (typeof GLightbox !== 'undefined') {
+    GLightbox({
+      selector: '.glightbox'
+    });
+  }
 
   /**
    * Product Image Zoom and Thumbnail Functionality
    */
 
   function productDetailFeatures() {
-    // Initialize Drift for image zoom
+    // Initialize Drift for image zoom (chỉ chạy trên trang có ảnh chi tiết sản phẩm)
     function initDriftZoom() {
-      // Check if Drift is available
-      if (typeof Drift === 'undefined') {
-        console.error('Drift library is not loaded');
+      const mainImage = document.getElementById('main-product-image');
+      if (!mainImage || typeof Drift === 'undefined') {
         return;
       }
 
@@ -243,11 +247,7 @@
         handleTouch: false
       };
 
-      // Initialize Drift on the main product image
-      const mainImage = document.getElementById('main-product-image');
-      if (mainImage) {
-        new Drift(mainImage, driftOptions);
-      }
+      new Drift(mainImage, driftOptions);
     }
 
     // Thumbnail click functionality

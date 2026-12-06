@@ -125,7 +125,7 @@
             <td th:each="p : ${products}" class="text-center">
               <span class="fw-bold text-danger fs-5"
                     th:text="${#numbers.formatDecimal(p.finalPrice, 0, 'COMMA', 0, 'POINT')} + ' ₫'"></span>
-              <div th:if="${p.salePercent > 0}" class="small text-muted text-decoration-line-through"
+              <div th:if="${p.salePercent != null and p.salePercent > 0}" class="small text-muted text-decoration-line-through"
                    th:text="${#numbers.formatDecimal(p.price, 0, 'COMMA', 0, 'POINT')} + ' ₫'"></div>
             </td>
           </tr>
@@ -134,9 +134,14 @@
           <tr>
             <td class="compare-spec-title"><i class="bi bi-star-fill text-warning me-2"></i>Đánh giá trung bình</td>
             <td th:each="p : ${products}" class="text-center">
-              <span class="star-rating me-1"><i class="bi bi-star-fill"></i></span>
-              <strong th:text="${ratings.get(p.id)}">4.8</strong> / 5 ⭐
-              <div class="small text-muted" th:text="'(' + ${reviewCounts.get(p.id)} + ' lượt đánh giá)'"></div>
+              <div th:if="${ratings != null and ratings.get(p.id) != null}">
+                <span class="star-rating me-1"><i class="bi bi-star-fill"></i></span>
+                <strong th:text="${#numbers.formatDecimal(ratings.get(p.id), 1, 1)}">4.8</strong> / 5 ⭐
+                <div class="small text-muted" th:text="'(' + ${reviewCounts.get(p.id)} + ' lượt đánh giá)'"></div>
+              </div>
+              <div th:unless="${ratings != null and ratings.get(p.id) != null}" class="text-muted small">
+                Chưa có đánh giá
+              </div>
             </td>
           </tr>
 

@@ -337,6 +337,17 @@
 <script th:src="@{/js/aos.js}"></script>
 <script th:src="@{/js/glightbox.min.js}"></script>
 <script th:src="@{/js/main.js}"></script>
+<script>
+  document.addEventListener("DOMContentLoaded", function () {
+    const hash = window.location.hash;
+    if (hash) {
+      const tabTrigger = document.querySelector('[data-bs-target="' + hash + '"], a[href="' + hash + '"][data-bs-toggle="tab"]');
+      if (tabTrigger && typeof bootstrap !== 'undefined') {
+        new bootstrap.Tab(tabTrigger).show();
+      }
+    }
+  });
+</script>
 
 </body>
 </html>

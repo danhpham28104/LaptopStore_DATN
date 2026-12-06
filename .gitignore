@@ -39,4 +39,5 @@ build/
 
 ### Runtime uploaded images (demo/local) ###
 uploads/
+uploads_demo_test/
 
