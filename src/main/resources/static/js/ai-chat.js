@@ -250,6 +250,19 @@
       html += `<div class="ai-confidence">${stars} <span>${Math.round(confidence * 100)}%</span></div>`;
     }
 
+    // [DEMO-3B] Bảng so sánh có cấu trúc (dữ liệu đã được Spring Boot xác minh với DB)
+    if (Array.isArray(data.comparisonProducts) && data.comparisonProducts.length >= 2) {
+      html += buildComparisonTable(data.comparisonProducts);
+    }
+
+    // [DEMO-3B] Ghi chú: model không tồn tại, sản phẩm đã ngừng bán, giá vừa cập nhật, lỗi dịch vụ...
+    if (Array.isArray(data.missingInformation) && data.missingInformation.length > 0) {
+      const notes = data.missingInformation
+        .filter(n => typeof n === 'string' && n.trim())
+        .map(n => `<li>${escapeHtml(n)}</li>`).join('');
+      if (notes) html += `<ul class="ai-notes" style="margin:.5rem 0 0;padding-left:1.1rem;font-size:.82rem;color:#6b7280">${notes}</ul>`;
+    }
+
     // Recommended products — luôn dùng card grid
     if (data.recommendedProducts && data.recommendedProducts.length > 0) {
       html += `<div class="ai-products-label">💡 Sản phẩm gợi ý:</div>
@@ -339,15 +352,59 @@
             </div>`;
   }
 
+  // [DEMO-3] Chỉ chấp nhận đường dẫn nội bộ (chặn javascript:, //host, data:...)
+  function safeLocalUrl(u, fallback) {
+    if (typeof u === 'string' && /^\/(?!\/)[\w\-./%?=&#]*$/.test(u)) return u;
+    return fallback;
+  }
+
+  function toId(v) {
+    const n = parseInt(v, 10);
+    return Number.isFinite(n) && n > 0 ? n : '';
+  }
+
+  // [DEMO-3B] Bảng so sánh thông số
+  function buildComparisonTable(items) {
+    const cols = items.slice(0, 3);
+    const cell = v => (v === null || v === undefined || v === '') ? '<span style="color:#9ca3af">Chưa có thông tin</span>' : escapeHtml(v);
+    const rows = [
+      ['Giá bán', p => p.price ? escapeHtml(formatPrice(p.price)) : cell('')],
+      ['CPU', p => cell(p.cpu)],
+      ['RAM', p => cell(p.ram)],
+      ['GPU', p => cell(p.gpu)],
+      ['Ổ cứng', p => cell(p.storage)],
+      ['Màn hình', p => cell(p.display)],
+      ['Tình trạng', p => (p.inStock === false || (p.inStock === undefined && p.availableStock === 0))
+          ? '<span style="color:#dc2626;font-weight:600">Hết hàng</span>'
+          : (p.availableStock ? `Còn ${toId(p.availableStock) || ''} máy` : 'Còn hàng')],
+    ];
+    const head = cols.map(p => {
+      const id = toId(p.id);
+      const url = safeLocalUrl(p.url, id ? `/product/${id}` : '#');
+      return `<th style="padding:4px 6px;text-align:left"><a href="${escapeHtml(url)}" target="_blank" rel="noopener">${escapeHtml(p.name || 'Sản phẩm')}</a></th>`;
+    }).join('');
+    const body = rows.map(([label, fn]) =>
+      `<tr><td style="padding:4px 6px;font-weight:600;white-space:nowrap">${label}</td>${cols.map(p => `<td style="padding:4px 6px">${fn(p)}</td>`).join('')}</tr>`
+    ).join('');
+    return `<div class="ai-products-label">📊 Bảng so sánh:</div>
+      <div class="ai-product-table-wrap" style="overflow-x:auto">
+        <table class="ai-product-table ai-compare-table" style="font-size:.8rem;width:100%;border-collapse:collapse">
+          <thead><tr><th></th>${head}</tr></thead><tbody>${body}</tbody>
+        </table>
+      </div>`;
+  }
+
   function buildProductCard(p) {
-    const productId  = p.productId || p.id || '';
+    const productId  = toId(p.productId || p.id);
     const name       = escapeHtml(p.productName || p.name || 'Sản phẩm');
     const brand      = escapeHtml(p.brandName || p.brand || '');
-    const price      = p.price ? formatPrice(p.price) : '';
-    const imageUrl   = escapeHtml(p.imageUrl || p.image || '/images/products/placeholder.png');
-    const url        = p.url || (productId ? `/product/${productId}` : '#');
-    const salePrice  = p.salePrice ? formatPrice(p.salePrice) : '';
-    const salePercent = p.salePercent ? p.salePercent : '';
+    const hasSale    = p.salePercent > 0 && p.originalPrice > p.price;
+    const price      = hasSale ? formatPrice(p.originalPrice) : (p.price ? formatPrice(p.price) : '');
+    const imageUrl   = escapeHtml(safeLocalUrl(p.imageUrl || p.image, '/images/products/placeholder.png'));
+    const url        = escapeHtml(safeLocalUrl(p.url, productId ? `/product/${productId}` : '#'));
+    const salePrice  = hasSale ? formatPrice(p.price) : '';
+    const salePercent = hasSale ? toId(p.salePercent) : '';
+    const outOfStock = p.inStock === false;
 
     return `
       <div class="ai-product-card">
@@ -365,11 +422,12 @@
             ${salePrice ? `<span class="ai-product-sale-price">${salePrice}</span>` : ''}
             ${price ? `<span class="ai-product-price ${salePrice ? 'is-old' : ''}">${price}</span>` : ''}
           </div>
+          ${outOfStock ? '<div style="color:#dc2626;font-size:.75rem;font-weight:600">Hết hàng</div>' : ''}
           <div class="ai-product-actions">
             <a href="${url}" class="ai-btn ai-btn--view" target="_blank" rel="noopener">
               <i class="bi bi-eye"></i> Xem
             </a>
-            ${productId ? `
+            ${productId && !outOfStock ? `
             <button class="ai-btn ai-btn--cart ai-add-cart-btn"
                     data-product-id="${productId}"
                     data-product-name="${name}">
