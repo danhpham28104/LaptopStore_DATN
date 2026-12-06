@@ -22,7 +22,8 @@ public class ProductCompareService {
 
         // Tối đa 4 sản phẩm
         List<Long> limitedIds = productIds.stream().distinct().limit(4).toList();
-        List<Product> products = productRepository.findAllById(limitedIds);
+        List<Product> products = productRepository.findAllById(limitedIds).stream()
+                .filter(Product::isStorefrontVisible).toList();
 
         // Giữ đúng thứ tự ID yêu cầu
         List<Product> orderedProducts = new ArrayList<>();

@@ -17,6 +17,9 @@ public interface StockLogRepository extends JpaRepository<StockLog, Long> {
 
     List<StockLog> findByProduct_IdOrderByCreatedAtDesc(Long productId);
 
+    /** [DEMO-4A] Nhật ký kho gắn với một đơn (dùng khi xóa đơn đã hủy: giữ log, gỡ liên kết). */
+    List<StockLog> findByOrder_Id(Long orderId);
+
     Page<StockLog> findAllByOrderByCreatedAtDesc(Pageable pageable);
 
     @Query("SELECT sl FROM StockLog sl WHERE " +

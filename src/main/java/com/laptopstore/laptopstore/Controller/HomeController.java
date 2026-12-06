@@ -39,10 +39,10 @@ public class HomeController {
         int pageSize = 12;
         Page<Product> productPage;
         if (categorySlug != null && !categorySlug.isBlank()) {
-            productPage = productService.getPaginatedProductsByCategorySlug(categorySlug, page, pageSize);
+            productPage = productService.getVisiblePaginatedProductsByCategorySlug(categorySlug, page, pageSize);
             model.addAttribute("selectedCategorySlug", categorySlug);
         } else {
-            productPage = productService.getPaginatedProducts(page, pageSize);
+            productPage = productService.getVisiblePaginatedProducts(page, pageSize);
         }
         model.addAttribute("brands", brandService.getAllBrands());
         model.addAttribute("products", productPage.getContent());

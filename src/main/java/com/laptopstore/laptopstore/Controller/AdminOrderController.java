@@ -19,6 +19,10 @@ public class AdminOrderController {
     @Autowired
     private OrderService orderService;
 
+    /** [DEMO-4A] Mọi thao tác đổi trạng thái từ Admin/Sale đi qua workflow (đồng bộ đổi trả, kiểm tra OTP). */
+    @Autowired
+    private com.laptopstore.laptopstore.Service.AdminOrderWorkflowService workflowService;
+
     /** 🔹 Danh sách tất cả đơn hàng (Hỗ trợ Lọc theo Trạng thái & Ngày từ Dashboard Cards) */
     @GetMapping
     public String listOrders(
@@ -62,7 +66,7 @@ public class AdminOrderController {
         String performedBy = (principal != null) ? ("Admin: " + principal.getName()) : "Admin";
         try {
             OrderStatus newStatus = OrderStatus.fromStringStrict(status);
-            Order updated = orderService.updateOrderStatus(id, newStatus, performedBy, note);
+            Order updated = workflowService.changeStatus(id, newStatus, performedBy, note);
             String code = updated.getOrderCode() != null ? updated.getOrderCode() : ("#" + id);
             redirectAttributes.addFlashAttribute("successMessage",
                     "Đã chuyển đơn hàng " + code + " sang trạng thái \"" + newStatus.getDisplayName() + "\".");
@@ -151,9 +155,16 @@ public class AdminOrderController {
     }
 
     /** 🔹 Xóa đơn hàng */
+    /** [DEMO-4A] Chỉ xóa được đơn đã hủy, không còn giữ/trừ kho, chưa thu tiền (giữ lịch sử kinh doanh). */
     @PostMapping("/delete/{id}")
-    public String deleteOrder(@PathVariable Long id) {
-        orderService.deleteOrder(id);
+    public String deleteOrder(@PathVariable Long id,
+                              org.springframework.web.servlet.mvc.support.RedirectAttributes redirectAttributes) {
+        try {
+            orderService.deleteOrderSafely(id);
+            redirectAttributes.addFlashAttribute("successMessage", "Đã xóa đơn hàng đã hủy #" + id + ".");
+        } catch (Exception e) {
+            redirectAttributes.addFlashAttribute("errorMessage", e.getMessage());
+        }
         return "redirect:/admin/orders";
     }
 
@@ -227,7 +238,7 @@ public class AdminOrderController {
         List<String> errors = new java.util.ArrayList<>();
         for (Long id : ids) {
             try {
-                orderService.updateOrderStatus(id, newStatus, performedBy, null);
+                workflowService.changeStatus(id, newStatus, performedBy, null);
                 updated++;
             } catch (Exception e) {
                 errors.add("Đơn #" + id + ": " + e.getMessage());

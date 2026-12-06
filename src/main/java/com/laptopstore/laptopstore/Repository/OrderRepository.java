@@ -17,6 +17,15 @@ import java.util.Optional;
 public interface OrderRepository extends JpaRepository<Order, Long> {
     List<Order> findByUser_Id(Long userId);
 
+    /**
+     * [DEMO-4A] Khóa bi quan bản ghi đơn hàng (SELECT ... FOR UPDATE) để mọi thao tác chuyển trạng thái,
+     * giữ/trừ/hoàn kho, đổi trả được tuần tự hóa: hai Admin bấm cùng lúc hoặc webhook + Admin không thể
+     * cùng thấy inventoryDeducted=false rồi trừ kho hai lần.
+     */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT o FROM Order o WHERE o.id = :id")
+    Optional<Order> findByIdForUpdate(@Param("id") Long id);
+
     Optional<Order> findByOrderCode(String orderCode);
 
     List<Order> findByUser_IdOrderByCreatedAtDesc(Long userId);

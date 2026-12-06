@@ -74,7 +74,7 @@ public class ProductController {
                 );
             }
         } else {
-            products = productService.getAllProducts();
+            products = productService.getVisibleProducts();
             model.addAttribute("isSearch", false);
         }
 
@@ -91,8 +91,10 @@ public class ProductController {
                                 @RequestParam(required = false) Long orderItemId,
                                 Model model,
                                 HttpServletRequest request) {
-        Product product = productService.getProductById(id)
-                .orElseThrow(() -> new RuntimeException("Không tìm thấy sản phẩm"));
+        // [DEMO-4A] Sản phẩm ẩn/đã xóa: trả 404 cho khách (Admin vẫn xem/sửa ở /admin/products)
+        Product product = productService.getVisibleProductById(id)
+                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.NOT_FOUND, "Sản phẩm không tồn tại hoặc đã ngừng kinh doanh."));
 
         List<String> imageList = (product.getImages() != null && !product.getImages().isBlank())
                 ? List.of(product.getImages().split(","))

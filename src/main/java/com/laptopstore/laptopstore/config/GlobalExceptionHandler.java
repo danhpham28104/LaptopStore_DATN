@@ -53,6 +53,21 @@ public class GlobalExceptionHandler {
         return mav;
     }
 
+    /** [DEMO-4A] ResponseStatusException (vd: 404 khi khách mở URL sản phẩm đã ẩn) -> đúng mã trạng thái, không thành 500. */
+    @ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)
+    public Object handleResponseStatus(org.springframework.web.server.ResponseStatusException ex, HttpServletRequest request) {
+        int code = ex.getStatusCode().value();
+        String msg = (ex.getReason() != null && !ex.getReason().isBlank()) ? ex.getReason() : "Yêu cầu không hợp lệ.";
+        if (isApiRequest(request)) {
+            return ResponseEntity.status(code).body(Map.of("success", false, "status", code, "message", msg));
+        }
+        ModelAndView mav = new ModelAndView("error");
+        mav.setStatus(HttpStatus.valueOf(code));
+        mav.addObject("statusCode", code);
+        mav.addObject("message", msg);
+        return mav;
+    }
+
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public Object handleMaxUploadSize(MaxUploadSizeExceededException ex, HttpServletRequest request) {
         log.warn("[Upload] File tải lên vượt quá dung lượng cho phép: {}", ex.getMessage());

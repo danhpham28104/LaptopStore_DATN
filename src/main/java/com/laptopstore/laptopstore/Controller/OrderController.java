@@ -28,6 +28,8 @@ public class OrderController {
     @Autowired
     private OrderService orderService;
     @Autowired
+    private com.laptopstore.laptopstore.Service.ReturnRequestService returnRequestService;
+    @Autowired
     private UserService userService;
     @Autowired
     private CartService cartService;
@@ -124,13 +126,20 @@ public class OrderController {
             return "redirect:/orders?error=unauthorized";
         }
 
-        orderService.cancelOrder(id);
+        try {
+            orderService.cancelOrderByCustomer(id, principal.getName());
+        } catch (IllegalStateException | SecurityException e) {
+            return "redirect:/orders/" + id + "?cancelError=" + java.net.URLEncoder.encode(e.getMessage(), java.nio.charset.StandardCharsets.UTF_8);
+        }
         return "redirect:/orders?cancelSuccess=true";
     }
 
     /** 🔹 Yêu cầu hoàn trả đơn hàng */
     @PostMapping("/return/{id}")
-    public String requestReturnOrder(@PathVariable Long id, Principal principal, org.springframework.web.servlet.mvc.support.RedirectAttributes redirectAttributes) {
+    public String requestReturnOrder(@PathVariable Long id,
+                                     @RequestParam(required = false) String reason,
+                                     Principal principal,
+                                     org.springframework.web.servlet.mvc.support.RedirectAttributes redirectAttributes) {
         if (principal == null) return "redirect:/login";
 
         Order order = orderService.getOrderById(id)
@@ -142,8 +151,10 @@ public class OrderController {
         }
 
         try {
-            orderService.requestReturnOrder(id);
-            redirectAttributes.addFlashAttribute("successMessage", "Yêu cầu hoàn trả đơn hàng đã được xử lý thành công!");
+            // [DEMO-4A] Luôn tạo ReturnRequest để Admin thấy & xử lý ở /admin/returns (trước đây chỉ đổi trạng thái đơn)
+            returnRequestService.createReturnRequest(id, order.getUser().getId(),
+                    (reason != null && !reason.isBlank()) ? reason : "Khách hàng yêu cầu hoàn trả đơn hàng.");
+            redirectAttributes.addFlashAttribute("successMessage", "Đã gửi yêu cầu hoàn trả. Cửa hàng sẽ phản hồi sớm nhất!");
         } catch (Exception e) {
             redirectAttributes.addFlashAttribute("errorMessage", e.getMessage());
         }

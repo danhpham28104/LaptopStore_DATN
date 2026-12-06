@@ -59,7 +59,7 @@ public class CompareService {
         }
         List<Product> products = new ArrayList<>();
         for (Long id : compareIds) {
-            productRepository.findById(id).ifPresent(products::add);
+            productRepository.findById(id).filter(Product::isStorefrontVisible).ifPresent(products::add);
         }
         return products;
     }

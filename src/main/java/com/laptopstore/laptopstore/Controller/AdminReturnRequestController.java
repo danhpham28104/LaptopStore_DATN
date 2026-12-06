@@ -33,10 +33,12 @@ public class AdminReturnRequestController {
     @PostMapping("/{id}/approve")
     public String approveReturnRequest(@PathVariable Long id,
                                        @RequestParam(required = false) String adminNote,
+                                       java.security.Principal principal,
                                        RedirectAttributes redirectAttributes) {
         try {
-            returnRequestService.approveReturnRequest(id, adminNote);
-            redirectAttributes.addFlashAttribute("successMessage", "Đã phê duyệt trả hàng & hoàn tất hoàn lại tồn kho!");
+            returnRequestService.approveReturnRequest(id, adminNote, actor(principal));
+            redirectAttributes.addFlashAttribute("successMessage",
+                    "Đã duyệt trả hàng: đã nhận lại hàng & hoàn kho. Thanh toán chuyển 'Chờ hoàn tiền'.");
         } catch (Exception e) {
             redirectAttributes.addFlashAttribute("errorMessage", "Lỗi: " + e.getMessage());
         }
@@ -46,13 +48,33 @@ public class AdminReturnRequestController {
     @PostMapping("/{id}/reject")
     public String rejectReturnRequest(@PathVariable Long id,
                                       @RequestParam(required = false) String adminNote,
+                                      java.security.Principal principal,
                                       RedirectAttributes redirectAttributes) {
         try {
-            returnRequestService.rejectReturnRequest(id, adminNote);
+            returnRequestService.rejectReturnRequest(id, adminNote, actor(principal));
             redirectAttributes.addFlashAttribute("successMessage", "Đã từ chối yêu cầu trả hàng.");
         } catch (Exception e) {
             redirectAttributes.addFlashAttribute("errorMessage", "Lỗi: " + e.getMessage());
         }
         return "redirect:/admin/returns";
+    }
+
+    /** [DEMO-4A] Xác nhận đã hoàn tiền cho khách (yêu cầu đã duyệt) -> đơn "Đã hoàn tiền". */
+    @PostMapping("/{id}/refund")
+    public String markRefunded(@PathVariable Long id,
+                               @RequestParam(required = false) String adminNote,
+                               java.security.Principal principal,
+                               RedirectAttributes redirectAttributes) {
+        try {
+            returnRequestService.markRefunded(id, adminNote, actor(principal));
+            redirectAttributes.addFlashAttribute("successMessage", "Đã xác nhận hoàn tiền cho yêu cầu #" + id + ".");
+        } catch (Exception e) {
+            redirectAttributes.addFlashAttribute("errorMessage", "Lỗi: " + e.getMessage());
+        }
+        return "redirect:/admin/returns";
+    }
+
+    private static String actor(java.security.Principal principal) {
+        return principal != null ? "Admin: " + principal.getName() : "Admin";
     }
 }

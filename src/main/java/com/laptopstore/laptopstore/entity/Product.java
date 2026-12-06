@@ -287,6 +287,13 @@ public class Product {
         return active;
     }
 
+    /** [DEMO-4A] Được phép hiển thị cho khách ở storefront: đang bán và chưa bị xóa mềm. */
+    @jakarta.persistence.Transient
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public boolean isStorefrontVisible() {
+        return active && !isDeleted;
+    }
+
     public void setActive(boolean active) {
         this.active = active;
     }

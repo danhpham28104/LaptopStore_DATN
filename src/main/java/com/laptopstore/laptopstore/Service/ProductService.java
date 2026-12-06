@@ -27,6 +27,38 @@ public class ProductService {
         return productRepository.findAll();
     }
 
+    // ── [DEMO-4A] Storefront: chỉ sản phẩm đang bán. Các hàm getAll/searchByName/getProductById ở trên
+    //    vẫn trả cả sản phẩm ẩn để Admin quản lý. ─────────────────────────────────────────────────────
+
+    /** Sản phẩm được phép hiển thị cho khách: chưa xóa và active = true. */
+    public static boolean isVisibleOnStorefront(Product p) {
+        return p != null && p.isStorefrontVisible();
+    }
+
+    public List<Product> getVisibleProducts() {
+        return productRepository.findByActiveTrue();
+    }
+
+    public Page<Product> getVisiblePaginatedProducts(int page, int size) {
+        return productRepository.findByActiveTrue(PageRequest.of(page, size));
+    }
+
+    public Page<Product> getVisiblePaginatedProductsByCategorySlug(String categorySlug, int page, int size) {
+        return productRepository.findByCategory_SlugAndActiveTrue(categorySlug, PageRequest.of(page, size));
+    }
+
+    public Optional<Product> getVisibleProductById(Long id) {
+        return productRepository.findById(id).filter(ProductService::isVisibleOnStorefront);
+    }
+
+    public List<Product> searchVisibleByName(String keyword) {
+        return searchByName(keyword).stream().filter(ProductService::isVisibleOnStorefront).toList();
+    }
+
+    public List<Product> getVisibleProductsByBrandId(Long brandId) {
+        return productRepository.findByBrand_IdAndActiveTrue(brandId);
+    }
+
     /** Tổng tồn kho toàn hệ thống */
     public long sumTotalStock() {
         return productRepository.sumTotalStock();
@@ -172,12 +204,15 @@ public class ProductService {
         String colorValue = (color != null && !color.isBlank()) ? color.trim() : null;
         String storageValue = (storage != null && !storage.isBlank()) ? storage.trim() : null;
 
-        return productRepository.searchAdvanced(keyword, brandName, catSlug, ramValue, cpuValue, colorValue, storageValue, minPrice, maxPrice);
+        // [DEMO-4A] advancedSearch chỉ phục vụ storefront -> loại sản phẩm ẩn
+        return productRepository.searchAdvanced(keyword, brandName, catSlug, ramValue, cpuValue, colorValue, storageValue, minPrice, maxPrice)
+                .stream().filter(ProductService::isVisibleOnStorefront).toList();
     }
 
     @Transactional(readOnly = true)
     public List<Product> sortProducts(String sort) {
-        List<Product> products = productRepository.findAll();
+        // [DEMO-4A] chỉ dùng ở storefront (fragment sắp xếp) -> chỉ sản phẩm đang bán
+        List<Product> products = new java.util.ArrayList<>(productRepository.findByActiveTrue());
 
         if (sort == null || sort.equals("default")) {
             return products;

@@ -42,7 +42,7 @@ public class CompareController {
             for (String sId : idArr) {
                 try {
                     Long pId = Long.parseLong(sId.trim());
-                    productRepository.findById(pId).ifPresent(p -> {
+                    productRepository.findById(pId).filter(Product::isStorefrontVisible).ifPresent(p -> {
                         products.add(p);
                         productIds.add(p.getId());
                     });
@@ -83,7 +83,7 @@ public class CompareController {
             for (String sId : idArr) {
                 try {
                     Long pId = Long.parseLong(sId.trim());
-                    productRepository.findById(pId).ifPresent(products::add);
+                    productRepository.findById(pId).filter(Product::isStorefrontVisible).ifPresent(products::add);
                 } catch (NumberFormatException ignored) {}
             }
         } else {

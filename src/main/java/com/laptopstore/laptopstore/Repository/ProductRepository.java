@@ -24,6 +24,15 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
     List<Product> findByBrand_Id(Long id);
 
+    // ── [DEMO-4A] Truy vấn cho STOREFRONT: chỉ sản phẩm đang bán (active = true; is_deleted đã lọc bởi @SQLRestriction) ──
+    Page<Product> findByActiveTrue(Pageable pageable);
+
+    Page<Product> findByCategory_SlugAndActiveTrue(String categorySlug, Pageable pageable);
+
+    List<Product> findByActiveTrue();
+
+    List<Product> findByBrand_IdAndActiveTrue(Long brandId);
+
     List<Product> findByBrand_NameContainingIgnoreCase(String brandName);
 
     long countByCategory_Id(Long categoryId);

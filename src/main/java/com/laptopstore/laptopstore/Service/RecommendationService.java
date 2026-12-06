@@ -56,7 +56,7 @@ public class RecommendationService {
         Set<Long> categoryIds = viewedProducts.stream().filter(p -> p.getCategory() != null).map(p -> p.getCategory().getId()).collect(Collectors.toSet());
         Set<Long> brandIds = viewedProducts.stream().filter(p -> p.getBrand() != null).map(p -> p.getBrand().getId()).collect(Collectors.toSet());
 
-        List<Product> candidates = productRepository.findAll().stream()
+        List<Product> candidates = productRepository.findByActiveTrue().stream()
                 .filter(p -> !viewedProductIds.contains(p.getId())) // Loại bỏ SP đã xem
                 .filter(p -> (p.getCategory() != null && categoryIds.contains(p.getCategory().getId()))
                           || (p.getBrand() != null && brandIds.contains(p.getBrand().getId())))
@@ -85,7 +85,7 @@ public class RecommendationService {
         Long categoryId = current.getCategory() != null ? current.getCategory().getId() : null;
         Long brandId = current.getBrand() != null ? current.getBrand().getId() : null;
 
-        return productRepository.findAll().stream()
+        return productRepository.findByActiveTrue().stream()
                 .filter(p -> !p.getId().equals(productId))
                 .filter(p -> (categoryId != null && p.getCategory() != null && categoryId.equals(p.getCategory().getId()))
                           || (brandId != null && p.getBrand() != null && brandId.equals(p.getBrand().getId())))
@@ -95,7 +95,7 @@ public class RecommendationService {
     }
 
     private List<Product> getFallbackTopProducts(int limit) {
-        return productRepository.findAll().stream()
+        return productRepository.findByActiveTrue().stream()
                 .sorted(Comparator.comparing(Product::getSoldQuantity, Comparator.nullsLast(Comparator.reverseOrder())))
                 .limit(limit)
                 .collect(Collectors.toList());

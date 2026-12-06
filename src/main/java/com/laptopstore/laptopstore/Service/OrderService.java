@@ -42,6 +42,7 @@ public class OrderService {
     @Autowired private StockLogService stockLogService;
     @Autowired private OrderStatusHistoryRepository orderStatusHistoryRepository;
     @Autowired private VoucherService voucherService;
+    @Autowired private StockLogRepository stockLogRepository;
 
 
     @Value("${order.return-window-days:7}")
@@ -306,10 +307,11 @@ public class OrderService {
         String actor = (performedBy != null && !performedBy.isBlank()) ? performedBy : "System";
         if (order.getOrderItems() != null) {
             for (OrderItem item : order.getOrderItems()) {
-                Product product = item.getProduct();
-                ProductVariant variant = item.getVariant();
+                if (item.getProduct() == null) continue;
+                // [DEMO-4A] Khóa dòng tồn kho khi hoàn kho (trước đây chỉ khóa khi trừ kho)
+                Product product = lockProduct(item.getProduct());
+                ProductVariant variant = item.getVariant() != null ? lockVariant(item.getVariant()) : null;
                 int qty = item.getQuantity();
-                if (product == null) continue;
 
                 if (variant != null) {
                     int oldVariantStock = variant.getStock() != null ? variant.getStock() : 0;
@@ -364,10 +366,24 @@ public class OrderService {
     /**
      * Chuyển trạng thái đơn hàng có kiểm tra luồng hợp lệ, xử lý trừ/hoàn kho nguyên tử và ghi log đầy đủ.
      */
+    /**
+     * [DEMO-4A] Đọc đơn hàng kèm khóa ghi (SELECT ... FOR UPDATE).
+     * Fallback findById chỉ phục vụ unit test Mockito (repository giả không có truy vấn khóa).
+     */
+    private Order loadOrderForUpdate(Long id) {
+        return orderRepository.findByIdForUpdate(id)
+                .or(() -> orderRepository.findById(id))
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy đơn hàng #" + id));
+    }
+
+    private static boolean isOnlinePayment(Order order) {
+        return order.getPayment() != null && order.getPayment().getMethod() != null
+                && order.getPayment().getMethod() != PaymentMethod.COD;
+    }
+
     @Transactional(rollbackFor = Exception.class)
     public Order updateOrderStatus(Long id, OrderStatus newStatus, String performedBy, String customNote) {
-        Order order = orderRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy đơn hàng #" + id));
+        Order order = loadOrderForUpdate(id);
 
         if (newStatus == null) {
             throw new IllegalArgumentException("Trạng thái đích không hợp lệ.");
@@ -382,6 +398,14 @@ public class OrderService {
 
         // Validate bước chuyển trạng thái hợp lệ (không nhảy bước, không chuyển lùi)
         validateStatusTransition(oldStatus, newStatus);
+
+        // [DEMO-4A] Đơn thanh toán trực tuyến chưa nhận tiền không được đẩy sang "Chờ xác nhận" thủ công
+        if (oldStatus == OrderStatus.CHO_THANH_TOAN && newStatus == OrderStatus.CHO_XAC_NHAN
+                && isOnlinePayment(order)
+                && (order.getPayment().getStatus() == null || !order.getPayment().getStatus().isPaid())) {
+            throw new IllegalStateException("Đơn " + order.getOrderCode()
+                    + " thanh toán trực tuyến nhưng chưa nhận được tiền, không thể chuyển sang Chờ xác nhận.");
+        }
 
         String actor = (performedBy != null && !performedBy.isBlank()) ? performedBy : "Admin";
         log.info("[Order][STATUS] Chuyển trạng thái đơn {}: {} -> {} (bởi {})",
@@ -401,7 +425,11 @@ public class OrderService {
             case DA_GIAO_HANG:
             case HOAN_THANH:
                 // Không trừ kho khi hoàn thành; cập nhật thanh toán COD sang PAID nếu đang PENDING
-                if (order.getPayment() != null && order.getPayment().getStatus() == PaymentStatus.PENDING) {
+                if (order.getPayment() != null
+                        && (order.getPayment().getStatus() == PaymentStatus.PENDING
+                            || order.getPayment().getStatus() == PaymentStatus.UNPAID)
+                        && !isOnlinePayment(order)) {
+                    // COD: tiền được thu khi giao hàng
                     order.getPayment().setStatus(PaymentStatus.PAID);
                 }
                 break;
@@ -421,6 +449,17 @@ public class OrderService {
                     );
                 }
                 refundVoucherIfApplied(order);
+                // [DEMO-4A] Đồng bộ thanh toán: đã thu tiền -> chờ hoàn tiền; chưa thu -> đóng giao dịch
+                if (order.getPayment() != null && order.getPayment().getStatus() != null) {
+                    PaymentStatus ps = order.getPayment().getStatus();
+                    if (ps.isPaid()) {
+                        order.getPayment().setStatus(PaymentStatus.REFUND_PENDING);
+                        order.getPayment().setReconciliationNote(
+                                "Đơn bị hủy sau khi đã thanh toán – cần hoàn tiền cho khách.");
+                    } else if (ps == PaymentStatus.PENDING || ps == PaymentStatus.UNPAID) {
+                        order.getPayment().setStatus(PaymentStatus.FAILED);
+                    }
+                }
                 break;
 
             case YEU_CAU_HOAN_TRA:
@@ -430,12 +469,14 @@ public class OrderService {
 
             case DA_HOAN_TRA:
                 if (order.isInventoryDeducted()) {
+                    // [DEMO-4A] Hàng hoàn trả ghi CANCEL_RESTORE (không tính vào "nhập kho" từ nhà cung cấp)
                     restoreInventoryForOrder(
-                            order, actor, StockLogType.IMPORT,
-                            "Nhập hoàn kho tự động từ đơn hoàn trả " + order.getOrderCode()
+                            order, actor, StockLogType.CANCEL_RESTORE,
+                            "Hoàn kho từ đơn hoàn trả " + order.getOrderCode()
                     );
                 }
-                if (order.getPayment() != null && order.getPayment().getStatus() != PaymentStatus.REFUNDED) {
+                if (order.getPayment() != null && order.getPayment().getStatus() != null
+                        && order.getPayment().getStatus().isPaid()) {
                     order.getPayment().setStatus(PaymentStatus.REFUND_PENDING);
                 }
                 log.info("[Order][RETURNED] Đã hoàn trả đơn {} thành công (inventoryDeducted={})",
@@ -443,7 +484,9 @@ public class OrderService {
                 break;
 
             case DA_HOAN_TIEN:
-                if (order.getPayment() != null) {
+                if (order.getPayment() != null && order.getPayment().getStatus() != null
+                        && (order.getPayment().getStatus() == PaymentStatus.REFUND_PENDING
+                            || order.getPayment().getStatus().isPaid())) {
                     order.getPayment().setStatus(PaymentStatus.REFUNDED);
                 }
                 log.info("[Order][REFUND] Đã hoàn tiền cho đơn {} | Số tiền={} | Thực hiện bởi={}",
@@ -495,23 +538,8 @@ public class OrderService {
         return !deliveredAt.plusDays(returnWindowDays).isBefore(LocalDateTime.now());
     }
 
-    @Transactional(rollbackFor = Exception.class)
-    public void requestReturnOrder(Long orderId) {
-        Order order = orderRepository.findById(orderId)
-                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy đơn hàng"));
-
-        OrderStatus st = order.getOrderStatus();
-        if (st != OrderStatus.DA_GIAO_HANG && st != OrderStatus.HOAN_THANH) {
-            throw new IllegalStateException("Chỉ đơn hàng đã giao hoặc hoàn thành mới có thể yêu cầu hoàn trả.");
-        }
-
-        if (!isOrderEligibleForReturn(order)) {
-            throw new IllegalStateException(
-                    "Chỉ có thể yêu cầu hoàn trả trong vòng " + returnWindowDays + " ngày sau khi nhận hàng");
-        }
-
-        updateOrderStatus(orderId, OrderStatus.YEU_CAU_HOAN_TRA, "Customer", "Khách hàng gửi yêu cầu hoàn trả đơn hàng");
-    }
+    // [DEMO-4A] requestReturnOrder(...) đã bị loại bỏ: chỉ đổi trạng thái đơn mà KHÔNG tạo ReturnRequest
+    // nên Admin không thấy yêu cầu ở /admin/returns. Dùng ReturnRequestService.createReturnRequest.
 
     @Transactional(rollbackFor = Exception.class)
     public void updateAdminNote(Long id, String adminNote) {
@@ -541,20 +569,61 @@ public class OrderService {
      */
     @Transactional(rollbackFor = Exception.class)
     public Order updateOrderItemQuantity(Long orderId, Long orderItemId, int newQuantity) {
-        Order order = orderRepository.findById(orderId)
-                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy đơn hàng #" + orderId));
+        Order order = loadOrderForUpdate(orderId);
         validateOrderEditable(order);
         if (order.isInventoryDeducted()) {
             throw new IllegalStateException("Đơn hàng đã trừ kho, không thể thay đổi số lượng sản phẩm.");
+        }
+        // [DEMO-4A] Chỉ sửa số lượng khi đơn COD còn chờ xác nhận, chưa thu tiền, không dùng voucher:
+        // QR/SePay đã phát hành số tiền cố định; voucher có điều kiện đơn tối thiểu/tỷ lệ giảm.
+        if (order.getOrderStatus() != OrderStatus.CHO_XAC_NHAN) {
+            throw new IllegalStateException("Chỉ được sửa số lượng khi đơn đang Chờ xác nhận.");
+        }
+        if (isOnlinePayment(order) || (order.getPayment() != null && order.getPayment().getStatus() != null
+                && order.getPayment().getStatus().isPaid())) {
+            throw new IllegalStateException("Đơn thanh toán trực tuyến/đã thanh toán không được sửa số lượng.");
+        }
+        if (order.getVoucher() != null) {
+            throw new IllegalStateException("Đơn có áp dụng mã giảm giá không được sửa số lượng; hãy hủy và đặt lại.");
+        }
+        if (newQuantity < 1) {
+            throw new IllegalArgumentException("Số lượng phải lớn hơn 0.");
         }
         OrderItem target = order.getOrderItems().stream()
                 .filter(i -> orderItemId.equals(i.getId()))
                 .findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy sản phẩm trong đơn hàng."));
-        target.setQuantity(Math.max(1, newQuantity));
+        int delta = newQuantity - target.getQuantity();
+        if (delta != 0 && order.isInventoryReserved() && target.getProduct() != null) {
+            // Điều chỉnh tồn giữ tương ứng (trước đây đổi số lượng nhưng reservedStock giữ nguyên)
+            Product product = lockProduct(target.getProduct());
+            ProductVariant variant = target.getVariant() != null ? lockVariant(target.getVariant()) : null;
+            if (variant != null) {
+                if (delta > 0 && variant.getAvailableStock() < delta) {
+                    throw new IllegalStateException("Không đủ tồn kho khả dụng để tăng số lượng (còn "
+                            + variant.getAvailableStock() + ").");
+                }
+                variant.setReservedStock(Math.max(0, variant.getReservedStock() + delta));
+                productVariantRepository.save(variant);
+                if (product.getVariants() != null && !product.getVariants().isEmpty()) {
+                    product.updateTotalReservedStock();
+                } else {
+                    product.setReservedStock(Math.max(0, product.getReservedStock() + delta));
+                }
+            } else {
+                if (delta > 0 && product.getAvailableStock() < delta) {
+                    throw new IllegalStateException("Không đủ tồn kho khả dụng để tăng số lượng (còn "
+                            + product.getAvailableStock() + ").");
+                }
+                product.setReservedStock(Math.max(0, product.getReservedStock() + delta));
+            }
+            productRepository.save(product);
+        }
+        target.setQuantity(newQuantity);
+        target.recalc();
         order.recalcTotal();
-        if (order.getDiscount() != null && order.getDiscount().compareTo(BigDecimal.ZERO) > 0) {
-            order.setTotalAmount(order.getTotalAmount().subtract(order.getDiscount()).max(BigDecimal.ZERO));
+        if (order.getPayment() != null) {
+            order.getPayment().setAmount(order.getTotalAmount());
         }
         return orderRepository.save(order);
     }
@@ -964,8 +1033,7 @@ public class OrderService {
 
     @Transactional(rollbackFor = Exception.class)
     public void cancelOrder(Long orderId) {
-        Order order = orderRepository.findById(orderId)
-                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy đơn hàng #" + orderId));
+        Order order = loadOrderForUpdate(orderId);
 
         if (order.getOrderStatus() == null || !order.getOrderStatus().isCancellable()) {
             throw new IllegalStateException("Không thể hủy đơn hàng ở trạng thái '"
@@ -976,12 +1044,99 @@ public class OrderService {
     }
 
     /**
+     * [DEMO-4A] Khách hàng tự hủy đơn: chỉ đơn của chính mình và chỉ khi CHƯA được cửa hàng xác nhận
+     * (CHO_THANH_TOAN / CHO_XAC_NHAN). Sau khi xác nhận, chỉ Admin/Sale mới hủy được (hoàn kho tự động).
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void cancelOrderByCustomer(Long orderId, String username) {
+        Order order = loadOrderForUpdate(orderId);
+        if (order.getUser() == null || username == null || !username.equals(order.getUser().getUsername())) {
+            throw new SecurityException("Bạn không có quyền hủy đơn hàng này.");
+        }
+        OrderStatus st = order.getOrderStatus();
+        if (st == OrderStatus.DA_HUY) {
+            return; // idempotent: bấm hủy 2 lần / refresh
+        }
+        if (st == null || !st.isPendingPayment()) {
+            throw new IllegalStateException("Đơn hàng đã được cửa hàng xác nhận ("
+                    + (st != null ? st.getDisplayName() : "") + "), vui lòng liên hệ cửa hàng để hủy.");
+        }
+        updateOrderStatus(orderId, OrderStatus.DA_HUY, "Khách hàng: " + username, "Khách hàng tự hủy đơn");
+    }
+
+    /**
+     * [DEMO-4A] Từ chối yêu cầu hoàn trả: đưa đơn về ĐÚNG trạng thái trước khi khách gửi yêu cầu
+     * (Đã giao hàng hoặc Hoàn thành), không đổi kho/thanh toán. Không đi qua state machine thông thường
+     * vì đây là thao tác "hoàn tác" có kiểm soát.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Order revertReturnRequest(Long orderId, String performedBy, String note) {
+        Order order = loadOrderForUpdate(orderId);
+        if (order.getOrderStatus() != OrderStatus.YEU_CAU_HOAN_TRA) {
+            throw new IllegalStateException("Đơn " + order.getOrderCode() + " không ở trạng thái Yêu cầu hoàn trả (hiện tại: "
+                    + (order.getOrderStatus() != null ? order.getOrderStatus().getDisplayName() : "?") + ").");
+        }
+        OrderStatus previous = orderStatusHistoryRepository
+                .findFirstByOrderIdAndNewStatusOrderByCreatedAtDesc(orderId, OrderStatus.YEU_CAU_HOAN_TRA.name())
+                .map(h -> OrderStatus.fromString(h.getOldStatus()))
+                .filter(s -> s == OrderStatus.DA_GIAO_HANG || s == OrderStatus.HOAN_THANH)
+                .orElse(OrderStatus.DA_GIAO_HANG);
+        order.setOrderStatus(previous);
+        Order saved = orderRepository.save(order);
+
+        OrderStatusHistory history = new OrderStatusHistory();
+        history.setOrder(saved);
+        history.setOldStatus(OrderStatus.YEU_CAU_HOAN_TRA.name());
+        history.setStatus(previous);
+        history.setChangedAt(LocalDateTime.now());
+        history.setUpdatedBy(performedBy != null && !performedBy.isBlank() ? performedBy : "Admin");
+        history.setNote("Từ chối yêu cầu hoàn trả" + (note != null && !note.isBlank() ? ": " + note : ""));
+        orderStatusHistoryRepository.save(history);
+        return saved;
+    }
+
+    /**
+     * [DEMO-4A] Xóa đơn hàng: chỉ cho phép đơn ĐÃ HỦY, không còn giữ/trừ kho và chưa thu tiền.
+     * Đơn hợp lệ phải được giữ lại làm lịch sử kinh doanh (doanh thu, kho, đối soát).
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteOrderSafely(Long id) {
+        Order order = loadOrderForUpdate(id);
+        if (order.getOrderStatus() != OrderStatus.DA_HUY) {
+            throw new IllegalStateException("Chỉ được xóa đơn đã hủy. Đơn " + order.getOrderCode()
+                    + " đang ở trạng thái '" + (order.getOrderStatus() != null ? order.getOrderStatus().getDisplayName() : "?") + "'.");
+        }
+        if (order.isInventoryReserved() || order.isInventoryDeducted()) {
+            throw new IllegalStateException("Đơn " + order.getOrderCode() + " vẫn còn giữ/trừ kho, không thể xóa.");
+        }
+        if (order.getPayment() != null && order.getPayment().getStatus() != null
+                && (order.getPayment().getStatus().isPaid() || order.getPayment().getStatus() == PaymentStatus.REFUND_PENDING)) {
+            throw new IllegalStateException("Đơn " + order.getOrderCode() + " có giao dịch đã thu tiền/chờ hoàn tiền, không thể xóa.");
+        }
+        // Gỡ các bản ghi phụ thuộc có khóa ngoại tới orders (MySQL/H2 đều chặn xóa nếu còn):
+        //  - Nhật ký kho: GIỮ LẠI để kiểm toán (ghi chú đã chứa mã đơn), chỉ gỡ liên kết order_id.
+        //  - Lịch sử trạng thái, VoucherUsage: thuộc riêng đơn này -> xóa cùng đơn.
+        if (stockLogRepository != null) {
+            for (StockLog l : stockLogRepository.findByOrder_Id(order.getId())) {
+                l.setOrder(null);
+                stockLogRepository.save(l);
+            }
+        }
+        if (orderStatusHistoryRepository != null) {
+            orderStatusHistoryRepository.deleteAll(orderStatusHistoryRepository.findByOrderIdOrderByCreatedAtAsc(order.getId()));
+        }
+        if (voucherUsageRepository != null) {
+            voucherUsageRepository.findByOrder_Id(order.getId()).ifPresent(voucherUsageRepository::delete);
+        }
+        orderRepository.delete(order);
+    }
+
+    /**
      * ✅ Xác nhận thanh toán QR thành công → chuyển sang CHO_XAC_NHAN để Admin duyệt và trừ kho
      */
     @Transactional(rollbackFor = Exception.class)
     public void confirmQrPayment(Long orderId, String performedBy) {
-        Order order = orderRepository.findById(orderId)
-                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy đơn hàng #" + orderId));
+        Order order = loadOrderForUpdate(orderId);
 
         if (!OrderStatus.CHO_THANH_TOAN.equals(order.getOrderStatus())) {
             log.debug("[Order][QR-SKIP] Đơn {} hiện đang ở trạng thái {}, bỏ qua confirmQrPayment.",

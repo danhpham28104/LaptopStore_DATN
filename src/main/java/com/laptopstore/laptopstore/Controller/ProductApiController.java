@@ -30,7 +30,9 @@ public class ProductApiController {
             return ResponseEntity.ok(List.of());
         }
         int safeLimit = Math.max(1, Math.min(limit, 15));
-        List<Product> matches = productService.searchByName(q.trim());
+        // [DEMO-4A] Gợi ý tìm kiếm của storefront: loại sản phẩm ẩn/đã xóa
+        List<Product> matches = productService.searchByName(q.trim()).stream()
+                .filter(Product::isStorefrontVisible).toList();
 
         List<Map<String, Object>> results = new ArrayList<>();
         for (int i = 0; i < Math.min(matches.size(), safeLimit); i++) {
@@ -65,7 +67,7 @@ public class ProductApiController {
      */
     @GetMapping("/{id}")
     public ResponseEntity<Map<String, Object>> getProductDetailsApi(@PathVariable Long id) {
-        Optional<Product> opt = productService.getProductById(id);
+        Optional<Product> opt = productService.getVisibleProductById(id);
         if (opt.isEmpty()) {
             return ResponseEntity.notFound().build();
         }

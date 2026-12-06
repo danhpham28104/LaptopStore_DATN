@@ -40,6 +40,8 @@ public class ReturnRequestApiController {
                     "message", "Đã gửi yêu cầu trả hàng thành công. Chúng tôi sẽ phản hồi sớm nhất!",
                     "requestId", req.getId()
             ));
+        } catch (SecurityException e) {
+            return ResponseEntity.status(403).body(Map.of("success", false, "message", e.getMessage()));
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of(
                     "success", false,

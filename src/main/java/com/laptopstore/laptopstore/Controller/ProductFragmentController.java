@@ -19,7 +19,7 @@ public class ProductFragmentController {
     /** loc theo thuong hieu*/
     @GetMapping("/products/by-brand/{brandId}")
     public String getProductsByBrandFragment(@PathVariable Long brandId, Model model) {
-        model.addAttribute("products", productService.getProductsByBrandId(brandId));
+        model.addAttribute("products", productService.getVisibleProductsByBrandId(brandId));
         return "fragments/product_list :: productList";
     }
 
@@ -45,8 +45,8 @@ public class ProductFragmentController {
     @GetMapping("/products/search")
     public String searchProductsFragment(@RequestParam(required = false) String q, Model model) {
         List<Product> products = (q == null || q.isBlank())
-                ? productService.getAllProducts()
-                : productService.searchByName(q.trim());
+                ? productService.getVisibleProducts()
+                : productService.searchVisibleByName(q.trim());
         model.addAttribute("products", products);
         model.addAttribute("searchQuery", q);
         return "fragments/product_list :: productList";
