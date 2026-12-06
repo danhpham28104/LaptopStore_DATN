@@ -113,9 +113,20 @@ class Demo2Group2CTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.demoMode").value(false))
+                .andExpect(jsonPath("$.alreadyActive").value(false))
                 .andExpect(jsonPath("$.demoOtpCode").doesNotExist());
 
-        // Gửi lại ngay lập tức bị chặn bởi resend cooldown
+        // Mở lại trang OTP trong vòng 60s (POST /otp/send lần 2) -> trả 200 OK alreadyActive=true, KHÔNG lỗi 400
+        mockMvc.perform(post("/otp/send")
+                        .with(user(buyerWithoutPhone.getUsername()).roles("USER"))
+                        .param("orderId", order.getId().toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.alreadyActive").value(true))
+                .andExpect(jsonPath("$.waitSeconds").isNumber())
+                .andExpect(jsonPath("$.demoOtpCode").doesNotExist());
+
+        // Gửi lại chủ động (/otp/resend) ngay lập tức vẫn bị chặn bởi resend cooldown (400)
         mockMvc.perform(post("/otp/resend")
                         .with(user(buyerWithoutPhone.getUsername()).roles("USER"))
                         .param("orderId", order.getId().toString()))

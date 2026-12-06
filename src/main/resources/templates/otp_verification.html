@@ -377,18 +377,19 @@
   }
 
   // ========== Timer cho Resend ==========
-  function startResendTimer() {
+  function startResendTimer(seconds) {
     if (resendInterval) {
       clearInterval(resendInterval);
     }
-    resendTimer = 60;
+    resendTimer = (typeof seconds === 'number' && seconds > 0) ? seconds : 60;
     resendAllowed = false;
     resendBtn.disabled = true;
     const resendTimerElement = document.getElementById('resendTimer');
+    resendTimerElement.textContent = resendTimer;
 
     resendInterval = setInterval(() => {
       resendTimer--;
-      resendTimerElement.textContent = resendTimer;
+      resendTimerElement.textContent = Math.max(0, resendTimer);
 
       if (resendTimer <= 0) {
         clearInterval(resendInterval);
@@ -431,9 +432,10 @@
         updateDemoOtpDisplay(data);
         showAlert('✓ ' + (data.message || 'OTP đã được gửi'), 'success');
         startOtpTimer();
-        startResendTimer();
+        startResendTimer(data.waitSeconds || 60);
       } else {
         showAlert('❌ ' + data.message, 'error');
+        startResendTimer(data.waitSeconds || 10);
       }
     } catch (error) {
       showAlert('❌ Lỗi: ' + error.message, 'error');

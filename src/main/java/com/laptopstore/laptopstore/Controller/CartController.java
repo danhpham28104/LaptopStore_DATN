@@ -49,16 +49,15 @@ public class CartController {
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy user"));
         Cart cart = cartService.getOrCreateCart(user);
 
-        cart.setItems(cartItemRepository.findByCart_Id(cart.getId()));
-
-        // Đồng bộ giá mới nhất từ Backend & thông báo nếu giá sản phẩm đã thay đổi
+        // Đồng bộ giá mới nhất từ Backend (không thay thế PersistentBag của Hibernate!)
         java.util.List<String> priceChanges = cartService.syncCartPrices(cart);
         if (!priceChanges.isEmpty()) {
             model.addAttribute("warning", String.join(" ", priceChanges));
             model.addAttribute("priceChanges", priceChanges);
         }
 
-        //  Tính lại tổng tiền
+        // Reload bản mới nhất đã đồng bộ để hiển thị
+        cart = cartService.getOrCreateCart(user);
         cart.recalcTotals();
 
         //  Truyền dữ liệu sang view

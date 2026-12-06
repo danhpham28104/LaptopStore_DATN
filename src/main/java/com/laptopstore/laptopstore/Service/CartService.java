@@ -107,14 +107,19 @@ public class CartService {
     @Transactional
     public List<String> syncCartPrices(Cart cart) {
         List<String> priceChanges = new ArrayList<>();
-        if (cart == null || cart.getItems() == null || cart.getItems().isEmpty()) {
+        if (cart == null || cart.getId() == null) {
+            return priceChanges;
+        }
+
+        Cart managedCart = cartRepository.findById(cart.getId()).orElse(cart);
+        if (managedCart.getItems() == null || managedCart.getItems().isEmpty()) {
             return priceChanges;
         }
 
         NumberFormat nf = NumberFormat.getNumberInstance(new Locale("vi", "VN"));
         boolean modified = false;
 
-        for (CartItem item : cart.getItems()) {
+        for (CartItem item : managedCart.getItems()) {
             Product product = item.getProduct();
             if (product == null) continue;
             BigDecimal currentPrice = product.getFinalPrice();
@@ -133,8 +138,8 @@ public class CartService {
         }
 
         if (modified) {
-            cart.recalcTotals();
-            cartRepository.save(cart);
+            managedCart.recalcTotals();
+            cartRepository.save(managedCart);
         }
         return priceChanges;
     }

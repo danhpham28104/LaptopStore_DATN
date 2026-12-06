@@ -21,9 +21,11 @@ import java.util.UUID;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -278,5 +280,33 @@ class Demo2Group2ATest {
         ProductVariant afterComplete = variantRepository.findById(v.getId()).orElseThrow();
         assertEquals(1, afterComplete.getStock(), "Không được trừ kho trùng ở các bước tiếp theo");
         assertEquals(0, afterComplete.getReservedStock());
+    }
+
+    @Test
+    void cartPageWithItemsRenders200AndSyncsPriceChangeWithoutOrphanRemovalError() throws Exception {
+        Product p = createProduct("CARTVIEW", new BigDecimal("20000000"), 0, 5, true);
+        ProductVariant v = createVariant(p, "Silver", "512GB", 5);
+
+        Cart cart = cartService.getOrCreateCart(buyer1);
+        cartService.addToCart(cart, p, v, 1);
+
+        // 1. Mở GET /cart khi có sản phẩm -> không lỗi HTTP 500 Hibernate orphanRemoval
+        mockMvc.perform(get("/cart").with(user(buyer1.getUsername()).roles("USER")))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Laptop CARTVIEW")));
+
+        // 2. Admin đổi giá 20tr -> 22.5tr rồi khách mở lại GET /cart -> tự đồng bộ giá & trả về 200 OK
+        p.setPrice(new BigDecimal("22500000"));
+        productRepository.save(p);
+
+        mockMvc.perform(get("/cart").with(user(buyer1.getUsername()).roles("USER")))
+                .andExpect(status().isOk())
+                .andExpect(model().attributeExists("warning"))
+                .andExpect(model().attributeExists("priceChanges"))
+                .andExpect(content().string(containsString("Laptop CARTVIEW")));
+
+        CartItem synced = cartItemRepository.findByCart_Id(cart.getId()).get(0);
+        assertEquals(0, new BigDecimal("22500000").compareTo(synced.getUnitPriceAtAdd()),
+                "unitPriceAtAdd trong DB phải được đồng bộ sang giá mới 22.500.000");
     }
 }

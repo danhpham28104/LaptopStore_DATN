@@ -49,7 +49,7 @@ public class Payment {
     private String qrCodeData;
 
     // 🔹 Đánh dấu giao dịch mô phỏng DEMO (tách biệt hoàn toàn với giao dịch ngân hàng thật)
-    @Column(name = "simulated_demo", nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
+    @Column(name = "simulated_demo")
     private Boolean simulatedDemo = false;
 
     // 🔹 Số tiền thực nhận từ webhook / đối soát (phát hiện thanh toán thiếu hoặc thừa)

@@ -47,7 +47,7 @@ public class OtpService {
     @Value("${app.demo.otp.enabled:false}")
     private boolean demoOtpEnabled = false;
 
-    public record OtpSendResult(boolean demoMode, String demoOtpCode, String normalizedPhone) {}
+    public record OtpSendResult(boolean demoMode, String demoOtpCode, String normalizedPhone, boolean alreadyActive, long waitSeconds) {}
 
     public boolean isDemoModeEnabled() {
         return demoOtpEnabled;
@@ -78,12 +78,18 @@ public class OtpService {
         sendOtpForOrder(phone, null);
     }
 
-    /**
-     * Tạo và gửi OTP một lần gắn chặt với (normalizedPhone, orderId).
-     * Chỉ trả về mã demoOtpCode khi app.demo.otp.enabled = true.
-     */
     @Transactional
     public OtpSendResult sendOtpForOrder(String rawPhone, Long orderId) {
+        return sendOtpForOrder(rawPhone, orderId, true);
+    }
+
+    /**
+     * Tạo và gửi OTP một lần gắn chặt với (normalizedPhone, orderId).
+     * Khi strictCooldown=false (tự động mở lại trang /otp/verify), nếu đã có OTP còn hạn trong cooldown thì
+     * trả alreadyActive=true + waitSeconds thay vì lỗi 400 làm kẹt đồng hồ đếm ngược.
+     */
+    @Transactional
+    public OtpSendResult sendOtpForOrder(String rawPhone, Long orderId, boolean strictCooldown) {
         String phone = normalizePhone(rawPhone);
         if (!isValidVietnamPhone(phone)) {
             throw new OtpValidationException("Số điện thoại người nhận không hợp lệ (cần đúng 10 chữ số bắt đầu bằng 0).");
@@ -100,7 +106,10 @@ public class OtpService {
                 LocalDateTime now = LocalDateTime.now();
                 if (lastResend != null && now.isBefore(lastResend.plusSeconds(otpResendWaitSeconds))) {
                     long secondsWait = Math.max(1, otpResendWaitSeconds - ChronoUnit.SECONDS.between(lastResend, now));
-                    throw new OtpValidationException("Vui lòng chờ " + secondsWait + " giây trước khi gửi lại OTP.");
+                    if (strictCooldown) {
+                        throw new OtpValidationException("Vui lòng chờ " + secondsWait + " giây trước khi gửi lại OTP.");
+                    }
+                    return new OtpSendResult(demoOtpEnabled, null, phone, true, secondsWait);
                 }
             }
         }
@@ -124,7 +133,7 @@ public class OtpService {
         smsService.sendOtpSms(phone, otp);
         logger.info("OTP generated for orderId={} | phone={} | demoMode={}", orderId, phone, demoOtpEnabled);
 
-        return new OtpSendResult(demoOtpEnabled, demoOtpEnabled ? otp : null, phone);
+        return new OtpSendResult(demoOtpEnabled, demoOtpEnabled ? otp : null, phone, false, otpResendWaitSeconds);
     }
 
     @Transactional(noRollbackFor = OtpValidationException.class)

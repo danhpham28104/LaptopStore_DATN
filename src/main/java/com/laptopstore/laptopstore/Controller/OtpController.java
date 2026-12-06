@@ -133,13 +133,18 @@ public class OtpController {
                         .body(Map.of("success", false, "message", "Số điện thoại người nhận không hợp lệ (cần 10 chữ số bắt đầu bằng 0)."));
             }
 
-            OtpService.OtpSendResult sendResult = otpService.sendOtpForOrder(targetPhone, orderId);
+            OtpService.OtpSendResult sendResult = otpService.sendOtpForOrder(targetPhone, orderId, isResend);
 
             Map<String, Object> body = new HashMap<>();
             body.put("success", true);
             body.put("phone", sendResult.normalizedPhone());
             body.put("demoMode", sendResult.demoMode());
-            if (sendResult.demoMode()) {
+            body.put("alreadyActive", sendResult.alreadyActive());
+            body.put("waitSeconds", sendResult.waitSeconds());
+            if (sendResult.alreadyActive()) {
+                body.put("message", "Mã OTP trước đó vẫn còn hiệu lực. Vui lòng nhập mã đã nhận hoặc chờ "
+                        + sendResult.waitSeconds() + " giây để gửi lại mã mới.");
+            } else if (sendResult.demoMode()) {
                 body.put("demoOtpCode", sendResult.demoOtpCode());
                 body.put("message", (isResend ? "Đã tạo lại mã OTP (CHẾ ĐỘ DEMO – KHÔNG GỬI SMS THẬT)." : "Đã tạo mã OTP (CHẾ ĐỘ DEMO – KHÔNG GỬI SMS THẬT)."));
             } else {

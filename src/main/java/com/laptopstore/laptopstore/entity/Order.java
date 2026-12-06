@@ -59,11 +59,11 @@ public class Order {
     private Boolean inventoryDeducted = false;
 
     // 🔹 Cờ đánh dấu đơn hàng đang giữ tồn kho tạm (reservedStock) trong khi chờ thanh toán / chờ xác nhận
-    @Column(name = "inventory_reserved", nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
+    @Column(name = "inventory_reserved")
     private Boolean inventoryReserved = false;
 
     // 🔹 Cờ đánh dấu voucher của đơn hàng đã được hoàn lượt khi hủy hay chưa (idempotent)
-    @Column(name = "voucher_refunded", nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
+    @Column(name = "voucher_refunded")
     private Boolean voucherRefunded = false;
 
     @CreationTimestamp
