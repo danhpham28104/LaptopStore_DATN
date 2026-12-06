@@ -66,9 +66,11 @@ public class AdminOrderController {
         java.util.Map<Long, String> returnStatusMap = new java.util.HashMap<>();
         for (Order o : orders) {
             if (o == null || o.getId() == null) continue;
-            com.laptopstore.laptopstore.enums.ReturnStatus retStatus = returnRequestService.findByOrderId(o.getId())
-                    .map(com.laptopstore.laptopstore.entity.ReturnRequest::getStatus)
-                    .orElse(null);
+            com.laptopstore.laptopstore.enums.ReturnStatus retStatus = (returnRequestService != null)
+                    ? returnRequestService.findByOrderId(o.getId())
+                            .map(com.laptopstore.laptopstore.entity.ReturnRequest::getStatus)
+                            .orElse(null)
+                    : null;
             if (retStatus != null) {
                 returnStatusMap.put(o.getId(), retStatus.name());
             }
@@ -211,7 +213,9 @@ public class AdminOrderController {
         Order order = orderService.getOrderById(id).orElse(null);
         if (order == null) return "redirect:/admin/orders?error=notfound";
 
-        com.laptopstore.laptopstore.entity.ReturnRequest returnReq = returnRequestService.findByOrderId(order.getId()).orElse(null);
+        com.laptopstore.laptopstore.entity.ReturnRequest returnReq = (returnRequestService != null)
+                ? returnRequestService.findByOrderId(order.getId()).orElse(null)
+                : null;
         com.laptopstore.laptopstore.enums.ReturnStatus retStatus = returnReq != null ? returnReq.getStatus() : null;
         model.addAttribute("order", order);
         model.addAttribute("items", order.getOrderItems());
