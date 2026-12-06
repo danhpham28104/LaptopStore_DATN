@@ -48,6 +48,18 @@ public class Payment {
     @Column(columnDefinition = "LONGTEXT")
     private String qrCodeData;
 
+    // 🔹 Đánh dấu giao dịch mô phỏng DEMO (tách biệt hoàn toàn với giao dịch ngân hàng thật)
+    @Column(name = "simulated_demo", nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
+    private Boolean simulatedDemo = false;
+
+    // 🔹 Số tiền thực nhận từ webhook / đối soát (phát hiện thanh toán thiếu hoặc thừa)
+    @Column(name = "received_amount", precision = 19, scale = 2)
+    private BigDecimal receivedAmount;
+
+    // 🔹 Ghi chú đối soát (thanh toán thiếu/thừa, giao dịch đến muộn sau khi hủy đơn, hoặc mô phỏng DEMO)
+    @Column(name = "reconciliation_note", length = 500)
+    private String reconciliationNote;
+
     @CreationTimestamp
     private LocalDateTime createdAt;
 
@@ -77,6 +89,16 @@ public class Payment {
 
     public String getQrCodeData() { return qrCodeData; }
     public void setQrCodeData(String qrCodeData) { this.qrCodeData = qrCodeData; }
+
+    public boolean isSimulatedDemo() { return Boolean.TRUE.equals(simulatedDemo); }
+    public Boolean getSimulatedDemo() { return simulatedDemo != null ? simulatedDemo : false; }
+    public void setSimulatedDemo(Boolean simulatedDemo) { this.simulatedDemo = Boolean.TRUE.equals(simulatedDemo); }
+
+    public BigDecimal getReceivedAmount() { return receivedAmount; }
+    public void setReceivedAmount(BigDecimal receivedAmount) { this.receivedAmount = receivedAmount; }
+
+    public String getReconciliationNote() { return reconciliationNote; }
+    public void setReconciliationNote(String reconciliationNote) { this.reconciliationNote = reconciliationNote; }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public LocalDateTime getUpdatedAt() { return updatedAt; }

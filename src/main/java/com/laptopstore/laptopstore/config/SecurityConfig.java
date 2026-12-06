@@ -92,7 +92,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/cart-items/**").hasRole("ADMIN")
                 .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/brand", "/api/brand/**").permitAll()
                 .requestMatchers("/api/brand", "/api/brand/**").hasAnyRole("ADMIN", "WAREHOUSE")
-                .requestMatchers("/payment/check").authenticated()
+                .requestMatchers("/payment/check", "/payment/demo/**").authenticated()
 
                 // ─── CUSTOMER ROUTES (Bắt buộc đăng nhập) ───
                 .requestMatchers("/cart/**", "/checkout/**", "/orders/**", "/user/**", "/account/**", "/wishlist/**").authenticated()

@@ -287,27 +287,53 @@ public class CheckoutController {
             return "redirect:/otp/verify?orderId=" + orderId;
         }
 
-        // 🔹 Tạo QR code thanh toán
+        // Nếu đơn đã thanh toán xong -> chuyển thẳng tới chi tiết đơn hàng
+        if (order.getPayment() != null && order.getPayment().getStatus() != null && order.getPayment().getStatus().isPaid()) {
+            return "redirect:/orders/" + orderId;
+        }
+
+        // Nếu đơn đã hủy -> chuyển về chi tiết đơn hàng
+        if (order.getOrderStatus() == com.laptopstore.laptopstore.enums.OrderStatus.DA_HUY) {
+            return "redirect:/orders/" + orderId;
+        }
+
+        // 🔹 Tạo QR code thanh toán đọc từ cấu hình payment.sepay.*
         String orderCode = order.getOrderCode();
         String qrUrl = paymentService.generatePaymentQR(
                 order.getTotalAmount().longValue(),
                 orderCode
         );
 
-        // 🔹 Lưu QR code vào Payment
-        if (order.getPayment() != null) {
+        // 🔹 CHỈ khởi tạo paymentDeadline lần đầu khi còn null (KHÔNG gia hạn lại mỗi lần refresh/polling!)
+        boolean needSave = false;
+        if (order.getPaymentDeadline() == null) {
+            order.setPaymentDeadline(java.time.LocalDateTime.now().plusMinutes(paymentService.getPaymentDeadlineMinutes()));
+            needSave = true;
+        }
+        if (order.getPayment() != null && (order.getPayment().getQrCodeUrl() == null || order.getPayment().getQrCodeUrl().isBlank())) {
             order.getPayment().setQrCodeUrl(qrUrl);
             order.getPayment().setQrCodeData(paymentService.generateQrData(
                     order.getTotalAmount().longValue(),
                     orderCode
             ));
-            // Set payment deadline (15 phút)
-            order.setPaymentDeadline(java.time.LocalDateTime.now().plusMinutes(15));
+            needSave = true;
+        }
+        if (needSave) {
             orderService.saveOrder(order);
+        }
+
+        long remainingSeconds = 0;
+        if (order.getPaymentDeadline() != null) {
+            remainingSeconds = Math.max(0L, java.time.Duration.between(java.time.LocalDateTime.now(), order.getPaymentDeadline()).getSeconds());
         }
 
         model.addAttribute("order", order);
         model.addAttribute("qrUrl", qrUrl);
+        model.addAttribute("remainingSeconds", remainingSeconds);
+        model.addAttribute("paymentExpired", remainingSeconds <= 0);
+        model.addAttribute("demoPaymentEnabled", paymentService.isDemoPaymentEnabled());
+        model.addAttribute("bankCode", paymentService.getBankCode());
+        model.addAttribute("vaAccount", paymentService.getVaAccount());
         model.addAttribute("pageTitle", "Thanh toán SePay – " + orderCode);
 
         return "payment_sepay";

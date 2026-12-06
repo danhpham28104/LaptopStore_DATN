@@ -93,6 +93,17 @@
     <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
   </div>
 
+  <!-- Thông báo đối soát thanh toán (nếu thiếu/thừa tiền, giao dịch muộn hoặc mô phỏng DEMO) -->
+  <div th:if="${order.payment != null and order.payment.reconciliationNote != null and !order.payment.reconciliationNote.isBlank()}"
+       class="alert d-flex align-items-center mb-4"
+       th:classappend="${order.payment.simulatedDemo ? 'alert-warning' : 'alert-info'}" role="alert">
+    <i class="bi bi-credit-card-2-front-fill me-2 fs-5"></i>
+    <div>
+      <strong th:text="${order.payment.simulatedDemo ? 'GIAO DỊCH MÔ PHỎNG (DEMO): ' : 'Thông tin đối soát thanh toán: '}"></strong>
+      <span th:text="${order.payment.reconciliationNote}"></span>
+    </div>
+  </div>
+
   <!-- Khóa dữ liệu sau khi Hoàn thành / Kết thúc -->
   <div th:if="${order.lockedForEdit}" class="alert alert-warning d-flex align-items-center mb-4" role="alert">
     <i class="bi bi-lock-fill me-2 fs-5"></i>
@@ -127,6 +138,15 @@
         <span class="badge" th:classappend="${order.orderStatus.badgeClass}" th:text="${order.orderStatus.displayName}"></span>
         <span th:if="${order.inventoryDeducted}" class="badge bg-light text-success border border-success">
           <i class="bi bi-box-seam me-1"></i>Đã giữ/trừ tồn kho
+        </span>
+        <span th:if="${order.inventoryReserved and !order.inventoryDeducted}" class="badge bg-info-subtle text-info-emphasis border border-info">
+          <i class="bi bi-hourglass-split me-1"></i>Đang giữ kho tạm
+        </span>
+        <span th:if="${order.payment != null and order.payment.simulatedDemo}" class="badge bg-warning text-dark border border-warning">
+          ⚠️ GIAO DỊCH MÔ PHỎNG (DEMO)
+        </span>
+        <span th:if="${!order.otpVerified}" class="badge bg-secondary-subtle text-secondary-emphasis border">
+          Chưa xác thực OTP
         </span>
       </div>
 

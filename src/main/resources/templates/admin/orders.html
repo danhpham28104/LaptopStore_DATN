@@ -175,6 +175,16 @@
                       title="Đã trừ tồn kho và giữ hàng cho đơn này">
                   <i class="bi bi-box-seam"></i> Đã giữ kho
                 </span>
+                <span th:if="${o.payment != null and o.payment.simulatedDemo}"
+                      class="badge bg-warning text-dark border border-warning"
+                      title="Giao dịch giả lập trong chế độ DEMO, không phải chuyển khoản ngân hàng thật">
+                  ⚠️ GIAO DỊCH MÔ PHỎNG (DEMO)
+                </span>
+                <span th:if="${!o.otpVerified}"
+                      class="badge bg-light text-muted border"
+                      title="Khách hàng chưa hoàn tất bước xác thực OTP">
+                  Chưa OTP
+                </span>
                 <span th:if="${o.lockedForEdit}"
                       class="badge bg-light text-secondary border"
                       title="Dữ liệu đơn hàng đã khóa">

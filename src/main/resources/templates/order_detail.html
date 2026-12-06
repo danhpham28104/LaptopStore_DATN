@@ -193,9 +193,27 @@
         <strong>Địa chỉ nhận hàng:</strong>
         <span th:text="${order.shippingAddress}"></span>
       </div>
-      <div class="col-12" th:if="${order.voucher != null}">
+      <div class="col-12 mb-2" th:if="${order.voucher != null}">
         <strong>Mã giảm giá đã áp dụng:</strong>
         <span class="badge bg-outline-primary text-primary" th:text="${order.voucher.code}"></span>
+      </div>
+      <div class="col-12 mb-2" th:if="${order.payment != null}">
+        <strong>Thanh toán:</strong>
+        <span class="badge bg-light text-dark border me-1" th:text="${order.payment.method}">SEPAY</span>
+        <span class="badge"
+              th:classappend="${order.payment.status != null and order.payment.status.paid ? 'bg-success' : (order.payment.status != null and order.payment.status.name() == 'FAILED' ? 'bg-danger' : 'bg-warning text-dark')}"
+              th:text="${order.payment.status != null and order.payment.status.paid ? 'Đã thanh toán' : (order.payment.status != null ? order.payment.status.name() : 'PENDING')}"></span>
+        <span th:if="${order.payment.simulatedDemo}" class="badge bg-warning text-dark border border-warning ms-1">
+          ⚠️ GIAO DỊCH MÔ PHỎNG (DEMO)
+        </span>
+        <div th:if="${order.payment.reconciliationNote != null and !order.payment.reconciliationNote.isBlank()}"
+             class="small text-muted mt-1" th:text="${order.payment.reconciliationNote}"></div>
+      </div>
+      <div class="col-12 mt-2" th:if="${!order.otpVerified and order.orderStatus.name() != 'DA_HUY'}">
+        <div class="alert alert-warning py-2 px-3 mb-0 d-flex justify-content-between align-items-center">
+          <span><i class="bi bi-shield-exclamation me-1"></i>Đơn hàng <strong>chưa hoàn tất xác thực OTP</strong>.</span>
+          <a th:href="@{/otp/verify(orderId=${order.id})}" class="btn btn-sm btn-warning fw-semibold">Xác thực OTP ngay</a>
+        </div>
       </div>
     </div>
   </div>

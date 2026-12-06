@@ -4,25 +4,38 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.laptopstore.laptopstore.Repository.OrderRepository;
 import com.laptopstore.laptopstore.Repository.PaymentRepository;
+import com.laptopstore.laptopstore.Service.OrderService;
 import com.laptopstore.laptopstore.Service.PaymentService;
 import com.laptopstore.laptopstore.Service.PaymentStatusCheckService;
 import com.laptopstore.laptopstore.entity.Order;
+import com.laptopstore.laptopstore.entity.Payment;
+import com.laptopstore.laptopstore.enums.OrderStatus;
+import com.laptopstore.laptopstore.enums.PaymentStatus;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.security.Principal;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.Map;
+import java.util.UUID;
 
 /**
- * Payment Webhook Controller - Nhận callback từ payment provider
- * 
- * Được gọi từ SEPAY, VNPay, Momo... khi thanh toán thành công/thất bại
+ * Payment Webhook & Status Controller:
+ * - POST /payment/webhook/sepay: xác thực chữ ký HMAC-SHA256, kiểm tra đối soát số tiền/mã đơn/idempotency/đơn hủy.
+ * - POST /payment/webhook/vnpay, /momo: đóng (403) do chưa cấu hình xác thực chữ ký riêng.
+ * - GET /payment/check: chỉ đọc trạng thái thực tế của đơn (bắt buộc đăng nhập & đúng chủ đơn hoặc ADMIN/SALE).
+ * - POST /payment/demo/simulate: CHỈ hoạt động khi app.demo.payment.enabled=true, có CSRF, yêu cầu chủ đơn hoặc ADMIN/SALE,
+ *   gắn cờ simulatedDemo=true và nhãn "GIAO DỊCH MÔ PHỎNG (DEMO)" tách biệt hoàn toàn với thanh toán thật.
  */
 @Controller
 @RequestMapping("/payment")
@@ -30,25 +43,16 @@ public class PaymentWebhookController {
 
     private static final Logger logger = LoggerFactory.getLogger(PaymentWebhookController.class);
 
-    @Autowired
-    private PaymentStatusCheckService paymentStatusCheckService;
-
-    @Autowired
-    private PaymentService paymentService;
-
-    @Autowired
-    private PaymentRepository paymentRepository;
-
-    @Autowired
-    private OrderRepository orderRepository;
-
-    @Autowired
-    private ObjectMapper objectMapper;
+    @Autowired private PaymentStatusCheckService paymentStatusCheckService;
+    @Autowired private PaymentService paymentService;
+    @Autowired private PaymentRepository paymentRepository;
+    @Autowired private OrderRepository orderRepository;
+    @Autowired private OrderService orderService;
+    @Autowired private ObjectMapper objectMapper;
 
     /**
-     * Webhook từ SEPAY
+     * Webhook từ SEPAY (xác thực HMAC-SHA256 + đối soát chặt chẽ)
      * POST /payment/webhook/sepay
-     * Body: { orderCode, transactionId, status, amount }
      */
     @PostMapping("/webhook/sepay")
     @ResponseBody
@@ -56,49 +60,56 @@ public class PaymentWebhookController {
             @RequestHeader(value = "X-SePay-Signature", required = false) String signature,
             @RequestBody String rawBody
     ) {
-        logger.info("🪝 SEPAY Webhook received: signature={}, rawBody={}", signature, rawBody);
+        logger.info("🪝 SEPAY Webhook received (length={})", rawBody != null ? rawBody.length() : 0);
 
-        // 🔹 1. Verify HMAC-SHA256 signature
+        // 1. Xác thực chữ ký HMAC-SHA256 (constant-time)
         if (!paymentService.validateWebhookSignature(rawBody, signature)) {
             logger.warn("⚠️ Unauthorized SEPAY Webhook attempt: Invalid signature!");
-            return ResponseEntity.status(401).body(Map.of("error", "Invalid signature"));
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("success", false, "error", "Invalid signature"));
         }
 
         try {
             Map<String, Object> payload = objectMapper.readValue(rawBody, new TypeReference<Map<String, Object>>() {});
 
-            String transactionId = payload.get("transactionId") != null ? payload.get("transactionId").toString()
-                    : (payload.get("id") != null ? payload.get("id").toString() : null);
-
-            // 🔹 2. Idempotency check
-            if (transactionId != null && !transactionId.isBlank() && paymentRepository.existsByTransactionId(transactionId)) {
-                logger.info("ℹ️ Transaction {} already processed", transactionId);
-                return ResponseEntity.ok("Already processed");
+            String transactionId = extractString(payload, "transactionId", "id", "referenceCode");
+            if (transactionId == null || transactionId.isBlank()) {
+                return ResponseEntity.badRequest()
+                        .body(Map.of("success", false, "outcome", "MISSING_TRANSACTION_ID",
+                                "message", "Thiếu mã giao dịch (transactionId)"));
             }
 
-            String orderCode = payload.get("orderCode") != null ? payload.get("orderCode").toString() : null;
-            String status = payload.get("status") != null ? payload.get("status").toString() : "SUCCESS";
-            Long amount = payload.get("amount") != null ? ((Number) payload.get("amount")).longValue() : 0L;
+            String orderCode = extractString(payload, "orderCode", "code", "content");
+            String status = extractString(payload, "status");
+            if (status == null || status.isBlank()) {
+                status = "SUCCESS";
+            }
 
-            // 🔹 Xử lý webhook
-            paymentStatusCheckService.handlePaymentWebhook(orderCode, transactionId, status, amount);
+            long amount = extractAmount(payload);
 
-            return ResponseEntity.ok(Map.of(
-                    "success", true,
-                    "message", "Webhook processed"
-            ));
+            PaymentStatusCheckService.WebhookProcessResult result =
+                    paymentStatusCheckService.handlePaymentWebhook(orderCode, transactionId, status, amount);
+
+            Map<String, Object> resp = new HashMap<>();
+            resp.put("success", result.accepted());
+            resp.put("outcome", result.outcome());
+            resp.put("message", result.message());
+
+            if ("ORDER_NOT_FOUND".equals(result.outcome()) || "PAYMENT_NOT_FOUND".equals(result.outcome())) {
+                return ResponseEntity.status(HttpStatus.NOT_FOUND).body(resp);
+            }
+            if ("INVALID_ORDER_CODE".equals(result.outcome()) || "UNSUPPORTED_STATUS".equals(result.outcome())) {
+                return ResponseEntity.badRequest().body(resp);
+            }
+            return ResponseEntity.ok(resp);
 
         } catch (Exception e) {
             logger.error("❌ Error processing SEPAY webhook: {}", e.getMessage(), e);
             return ResponseEntity.badRequest()
-                    .body(Map.of("success", false, "message", "Error: " + e.getMessage()));
+                    .body(Map.of("success", false, "message", "Lỗi phân tích dữ liệu webhook."));
         }
     }
 
-    /**
-     * Webhook từ VNPay (Đóng mặc định vì chưa cấu hình xác thực chữ ký HMAC VNPay)
-     * POST /payment/webhook/vnpay
-     */
     @PostMapping("/webhook/vnpay")
     @ResponseBody
     public ResponseEntity<?> vnpayWebhook(@RequestBody(required = false) Map<String, Object> payload) {
@@ -110,10 +121,6 @@ public class PaymentWebhookController {
                 ));
     }
 
-    /**
-     * Webhook từ Momo (Đóng mặc định vì chưa cấu hình xác thực chữ ký HMAC Momo)
-     * POST /payment/webhook/momo
-     */
     @PostMapping("/webhook/momo")
     @ResponseBody
     public ResponseEntity<?> momoWebhook(@RequestBody(required = false) Map<String, Object> payload) {
@@ -126,7 +133,7 @@ public class PaymentWebhookController {
     }
 
     /**
-     * API: Check payment status manually (yêu cầu đăng nhập và đúng chủ đơn hoặc ADMIN/SALE)
+     * API: Kiểm tra trạng thái thanh toán thực tế (KHÔNG reload trang, KHÔNG gia hạn deadline).
      * GET /payment/check?orderId=1
      */
     @GetMapping("/check")
@@ -156,17 +163,145 @@ public class PaymentWebhookController {
                     .body(Map.of("success", false, "message", "Bạn không có quyền kiểm tra đơn hàng này"));
         }
 
-        try {
-            paymentStatusCheckService.checkPaymentStatusForOrder(orderId);
+        paymentStatusCheckService.checkPaymentStatusForOrder(orderId);
+        Order fresh = orderRepository.findById(orderId).orElse(order);
+        Payment payment = fresh.getPayment();
 
-            return ResponseEntity.ok(Map.of(
-                    "success", true,
-                    "message", "Payment status checked"
-            ));
-
-        } catch (Exception e) {
-            return ResponseEntity.badRequest()
-                    .body(Map.of("success", false, "message", e.getMessage()));
+        boolean paid = payment != null && payment.getStatus() != null && payment.getStatus().isPaid();
+        long remainingSeconds = 0;
+        if (fresh.getPaymentDeadline() != null) {
+            remainingSeconds = Math.max(0L, Duration.between(LocalDateTime.now(), fresh.getPaymentDeadline()).getSeconds());
         }
+        boolean expired = !paid && (fresh.getOrderStatus() == OrderStatus.DA_HUY
+                || (fresh.getPaymentDeadline() != null && remainingSeconds <= 0));
+
+        Map<String, Object> body = new HashMap<>();
+        body.put("success", true);
+        body.put("orderId", fresh.getId());
+        body.put("orderStatus", fresh.getOrderStatus() != null ? fresh.getOrderStatus().name() : "");
+        body.put("paymentStatus", payment != null && payment.getStatus() != null ? payment.getStatus().name() : "PENDING");
+        body.put("paid", paid);
+        body.put("expired", expired);
+        body.put("remainingSeconds", remainingSeconds);
+        body.put("simulatedDemo", payment != null && payment.isSimulatedDemo());
+        body.put("reconciliationNote", payment != null && payment.getReconciliationNote() != null ? payment.getReconciliationNote() : "");
+        return ResponseEntity.ok(body);
+    }
+
+    /**
+     * Endpoint mô phỏng thanh toán SePay (CHẾ ĐỘ DEMO) — có bảo vệ CSRF, chỉ chạy khi app.demo.payment.enabled=true.
+     * Chỉ cho phép chủ sở hữu đơn hàng hoặc ADMIN/SALE thực hiện.
+     */
+    @PostMapping("/demo/simulate")
+    @Transactional
+    public Object simulateDemoPayment(
+            @RequestParam Long orderId,
+            @RequestParam(defaultValue = "SUCCESS") String outcome,
+            Principal principal,
+            Authentication authentication,
+            RedirectAttributes redirectAttributes
+    ) {
+        // 1. Cổng khóa cứng: cấm tuyệt đối ngoài môi trường demo-test
+        if (!paymentService.isDemoPaymentEnabled()) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("success", false,
+                            "message", "Chức năng mô phỏng thanh toán chỉ được bật trong môi trường demo-test cục bộ."));
+        }
+
+        if (principal == null || authentication == null) {
+            return "redirect:/login";
+        }
+
+        Order order = orderRepository.findById(orderId).orElse(null);
+        if (order == null) {
+            redirectAttributes.addFlashAttribute("errorMessage", "Không tìm thấy đơn hàng.");
+            return "redirect:/orders";
+        }
+
+        boolean isPrivileged = authentication.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()) || "ROLE_SALE".equals(a.getAuthority()));
+        boolean isOwner = order.getUser() != null && principal.getName().equals(order.getUser().getUsername());
+        if (!isPrivileged && !isOwner) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("success", false, "message", "Bạn không có quyền mô phỏng thanh toán cho đơn hàng này."));
+        }
+
+        if (!Boolean.TRUE.equals(order.getOtpVerified())) {
+            return "redirect:/otp/verify?orderId=" + orderId;
+        }
+
+        Payment payment = order.getPayment();
+        if (payment == null) {
+            redirectAttributes.addFlashAttribute("errorMessage", "Đơn hàng không có thông tin thanh toán.");
+            return "redirect:/orders/" + orderId;
+        }
+
+        if (payment.getStatus() != null && payment.getStatus().isPaid()) {
+            return "redirect:/orders/" + orderId;
+        }
+
+        if (order.getOrderStatus() != OrderStatus.CHO_THANH_TOAN) {
+            redirectAttributes.addFlashAttribute("errorMessage",
+                    "Chỉ có thể mô phỏng thanh toán cho đơn đang ở trạng thái Chờ thanh toán.");
+            return "redirect:/orders/" + orderId;
+        }
+
+        if (order.getPaymentDeadline() != null && LocalDateTime.now().isAfter(order.getPaymentDeadline())) {
+            paymentStatusCheckService.checkPaymentStatusForOrder(orderId);
+            redirectAttributes.addFlashAttribute("errorMessage",
+                    "Đơn hàng đã quá thời hạn thanh toán 15 phút và đã bị hủy.");
+            return "redirect:/orders/" + orderId;
+        }
+
+        if ("FAIL".equalsIgnoreCase(outcome)) {
+            payment.setSimulatedDemo(true);
+            payment.setStatus(PaymentStatus.FAILED);
+            payment.setTransactionId("DEMO_FAIL_" + order.getOrderCode() + "_" + UUID.randomUUID().toString().substring(0, 6));
+            payment.setReconciliationNote("GIAO DỊCH MÔ PHỎNG (DEMO) – Thất bại theo kịch bản kiểm thử (không phải giao dịch ngân hàng thật).");
+            paymentRepository.save(payment);
+            orderService.cancelOrder(order.getId());
+
+            redirectAttributes.addFlashAttribute("errorMessage",
+                    "Đã mô phỏng thanh toán thất bại (GIAO DỊCH MÔ PHỎNG DEMO). Đơn hàng đã được hủy và hoàn lại tồn kho/voucher.");
+            return "redirect:/orders/" + orderId;
+        }
+
+        // Thành công (DEMO): tách biệt rõ bằng simulatedDemo = true và prefix DEMO_SEPAY_
+        payment.setSimulatedDemo(true);
+        payment.setStatus(PaymentStatus.PAID);
+        payment.setReceivedAmount(order.getTotalAmount());
+        payment.setTransactionId("DEMO_SEPAY_" + order.getOrderCode() + "_" + UUID.randomUUID().toString().substring(0, 6));
+        payment.setReconciliationNote("GIAO DỊCH MÔ PHỎNG (DEMO) – Xác nhận giả lập bởi " + principal.getName() + " (không có chuyển khoản ngân hàng thật).");
+        paymentRepository.save(payment);
+
+        orderService.confirmQrPayment(order.getId(), "DEMO Payment Simulator (" + principal.getName() + ")");
+
+        redirectAttributes.addFlashAttribute("successMessage",
+                "✅ Thanh toán thành công (GIAO DỊCH MÔ PHỎNG DEMO – không phải giao dịch ngân hàng thật). Đơn hàng đang chờ nhân viên xác nhận.");
+        return "redirect:/orders/" + orderId;
+    }
+
+    private String extractString(Map<String, Object> payload, String... keys) {
+        for (String key : keys) {
+            Object val = payload.get(key);
+            if (val != null && !val.toString().isBlank()) {
+                return val.toString().trim();
+            }
+        }
+        return null;
+    }
+
+    private long extractAmount(Map<String, Object> payload) {
+        Object val = payload.get("amount");
+        if (val == null) val = payload.get("transferAmount");
+        if (val instanceof Number num) {
+            return num.longValue();
+        }
+        if (val != null) {
+            try {
+                return Long.parseLong(val.toString().trim());
+            } catch (NumberFormatException ignored) {}
+        }
+        return 0L;
     }
 }
