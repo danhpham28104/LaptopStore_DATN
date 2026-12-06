@@ -90,45 +90,77 @@
                         <th>Khách Hàng</th>
                         <th>Lý Do Trả Hàng</th>
                         <th>Số Tiền Hoàn</th>
-                        <th>Trạng Thái</th>
+                        <th>Trạng Thái Yêu Cầu</th>
+                        <th>Đơn & Thanh Toán</th>
                         <th>Ngày Gửi</th>
                         <th class="text-end">Hành Động</th>
                     </tr>
                 </thead>
                 <tbody>
                     <tr th:if="${#lists.isEmpty(returnRequests)}">
-                        <td colspan="8" class="text-center py-4 text-muted">Chưa có yêu cầu trả hàng nào</td>
+                        <td colspan="9" class="text-center py-4 text-muted">Chưa có yêu cầu trả hàng nào</td>
                     </tr>
                     <tr th:each="req : ${returnRequests}">
                         <td class="fw-bold">#<span th:text="${req.id}"></span></td>
                         <td>
-                            <a th:href="@{'/admin/orders/' + ${req.order.id}}" class="fw-bold text-decoration-none">
-                                Đơn #<span th:text="${req.order.id}"></span>
+                            <a th:href="@{'/admin/orders/' + ${req.order.id}}" class="fw-bold text-decoration-none"
+                               th:text="${req.order.orderCode != null ? req.order.orderCode : 'Đơn #' + req.order.id}">
+                                Đơn #1
                             </a>
                         </td>
                         <td th:text="${req.user != null ? req.user.fullName : 'N/A'}">Khách hàng</td>
-                        <td th:text="${req.reason}">Lý do</td>
+                        <td>
+                            <div th:text="${req.reason}" style="max-width: 240px; white-space: normal;">Lý do</div>
+                            <div th:if="${req.adminNote != null and !req.adminNote.isBlank()}" class="text-muted fst-italic mt-1">
+                                <small><i class="bi bi-chat-left-text me-1"></i>Ghi chú: <span th:text="${req.adminNote}"></span></small>
+                            </div>
+                        </td>
                         <td class="fw-bold text-danger" th:text="${#numbers.formatDecimal(req.refundAmount, 0, 'COMMA', 0, 'POINT')} + ' ₫'">0 ₫</td>
                         <td>
                             <span class="badge" th:classappend="${req.status.badgeClass}" th:text="${req.status.displayName}">PENDING</span>
                         </td>
+                        <td>
+                            <div class="d-flex flex-column gap-1">
+                                <span class="badge" th:classappend="${req.order.orderStatus.badgeClass}" th:text="${req.order.orderStatus.displayName}"></span>
+                                <span th:if="${req.order.payment != null and req.order.payment.status != null}"
+                                      class="badge border"
+                                      th:classappend="${req.order.payment.status.name() == 'REFUNDED' ? 'bg-success-subtle text-success border-success' : (req.order.payment.status.name() == 'REFUND_PENDING' ? 'bg-warning-subtle text-warning-emphasis border-warning' : 'bg-light text-dark')}"
+                                      th:text="'TT: ' + ${req.order.payment.status.name()}"></span>
+                            </div>
+                        </td>
                         <td th:text="${#temporals.format(req.createdAt, 'dd/MM/yyyy HH:mm')}">01/01/2026</td>
-                        <td class="text-end">
+                        <td class="text-end text-nowrap">
                             <div th:if="${req.status.name() == 'PENDING'}" class="d-inline-flex gap-1">
                                 <!-- Approve Form -->
-                                <form th:action="@{'/admin/returns/' + ${req.id} + '/approve'}" method="post">
-                                    <button type="submit" class="btn btn-sm btn-success" onclick="return confirm('Bạn có chắc chắn muốn phê duyệt trả hàng & hoàn lại tồn kho?')">
+                                <form th:action="@{'/admin/returns/' + ${req.id} + '/approve'}" method="post"
+                                      onsubmit="return handleReturnActionSubmit(this, 'Bạn có chắc chắn muốn phê duyệt trả hàng và hoàn lại tồn kho (CANCEL_RESTORE)?')">
+                                    <button type="submit" class="btn btn-sm btn-success">
                                         <i class="bi bi-check-lg"></i> Duyệt
                                     </button>
                                 </form>
                                 <!-- Reject Form -->
-                                <form th:action="@{'/admin/returns/' + ${req.id} + '/reject'}" method="post">
-                                    <button type="submit" class="btn btn-sm btn-outline-danger" onclick="return confirm('Từ chối yêu cầu này?')">
+                                <form th:action="@{'/admin/returns/' + ${req.id} + '/reject'}" method="post"
+                                      onsubmit="return handleReturnActionSubmit(this, 'Từ chối yêu cầu này? Đơn hàng sẽ quay về trạng thái trước đó.')">
+                                    <button type="submit" class="btn btn-sm btn-outline-danger">
                                         <i class="bi bi-x-lg"></i> Từ chối
                                     </button>
                                 </form>
                             </div>
-                            <span th:if="${req.status.name() != 'PENDING'}" class="text-muted small">Đã xử lý</span>
+                            <div th:if="${req.status.name() == 'APPROVED'}" class="d-inline-flex gap-1">
+                                <!-- Mark Refunded Form -->
+                                <form th:action="@{'/admin/returns/' + ${req.id} + '/refund'}" method="post"
+                                      onsubmit="return handleReturnActionSubmit(this, 'Xác nhận đã hoàn tiền cho khách? Đơn hàng sẽ chuyển sang Đã hoàn tiền và thanh toán sang REFUNDED.')">
+                                    <button type="submit" class="btn btn-sm btn-primary fw-semibold">
+                                        <i class="bi bi-cash-coin me-1"></i> Đã hoàn tiền
+                                    </button>
+                                </form>
+                            </div>
+                            <span th:if="${req.status.name() == 'COMPLETED'}" class="badge bg-success-subtle text-success border border-success">
+                                <i class="bi bi-patch-check-fill me-1"></i>Hoàn tất hoàn tiền
+                            </span>
+                            <span th:if="${req.status.name() == 'REJECTED'}" class="badge bg-secondary-subtle text-secondary border">
+                                <i class="bi bi-slash-circle me-1"></i>Đã từ chối
+                            </span>
                         </td>
                     </tr>
                 </tbody>
@@ -138,5 +170,22 @@
 </div> <!-- End .content -->
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+    function handleReturnActionSubmit(form, confirmText) {
+        if (form.dataset.submitting === 'true') {
+            return false;
+        }
+        if (!confirm(confirmText)) {
+            return false;
+        }
+        form.dataset.submitting = 'true';
+        const btn = form.querySelector('button[type="submit"]');
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Đang xử lý...';
+        }
+        return true;
+    }
+</script>
 </body>
 </html>

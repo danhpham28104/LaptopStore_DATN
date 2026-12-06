@@ -1196,8 +1196,14 @@ public class OrderService {
 
     private String generateOrderCode() {
         String date = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyyMMdd"));
-        int random = (int)(Math.random() * 9000) + 1000;
-        return "DH" + date + "-" + random;
+        for (int attempt = 0; attempt < 25; attempt++) {
+            int random = java.util.concurrent.ThreadLocalRandom.current().nextInt(1000, 10000);
+            String candidate = "DH" + date + "-" + random;
+            if (orderRepository == null || orderRepository.findByOrderCode(candidate).isEmpty()) {
+                return candidate;
+            }
+        }
+        return "DH" + date + "-" + (1000 + (int) (System.nanoTime() % 9000));
     }
 
     /** [DEMO-4B] Doanh thu thuần của 1 ngày (theo ngày đặt đơn) – chỉ đơn thuộc RevenuePolicy.REVENUE_STATUSES. */

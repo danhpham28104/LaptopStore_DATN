@@ -55,6 +55,19 @@
         <span th:text="${param.error[0] == 'unauthorized' ? 'Bạn không có quyền truy cập hoặc thao tác trên đơn hàng này!' : param.error}"></span>
         <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
     </div>
+    <div th:if="${param.cancelError != null and !#strings.isEmpty(param.cancelError[0])}" class="alert alert-danger alert-dismissible fade show" role="alert">
+        <i class="bi bi-x-circle-fill me-2"></i>
+        <strong>Không thể hủy đơn: </strong><span th:text="${param.cancelError[0]}"></span>
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    </div>
+    <div th:if="${successMessage}" class="alert alert-success alert-dismissible fade show" role="alert">
+        <i class="bi bi-check-circle-fill me-2"></i><span th:text="${successMessage}"></span>
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    </div>
+    <div th:if="${errorMessage}" class="alert alert-danger alert-dismissible fade show" role="alert">
+        <i class="bi bi-exclamation-triangle-fill me-2"></i><span th:text="${errorMessage}"></span>
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    </div>
 
     <!-- Tabs navigation lọc trạng thái đơn hàng -->
     <ul class="nav nav-tabs mb-4" id="orderTabs">
@@ -150,8 +163,8 @@
                         <i class="bi bi-eye"></i> Xem chi tiết
                     </a>
 
-                    <!-- Nút mở modal hủy đơn (chỉ hiện với các trạng thái cho phép hủy) -->
-                    <button th:if="${order.orderStatus.cancellable}"
+                    <!-- Nút mở modal hủy đơn (chỉ hiện khi CHO_THANH_TOAN hoặc CHO_XAC_NHAN theo nghiệp vụ DEMO-4A) -->
+                    <button th:if="${order.orderStatus.name() == 'CHO_THANH_TOAN' or order.orderStatus.name() == 'CHO_XAC_NHAN'}"
                             type="button"
                             class="btn btn-danger btn-sm"
                             data-bs-toggle="modal"
@@ -188,7 +201,8 @@
                                 Không
                             </button>
 
-                            <form th:action="@{'/orders/cancel/' + ${order.id}}" method="post">
+                            <form th:action="@{'/orders/cancel/' + ${order.id}}" method="post"
+                                  onsubmit="if (this.dataset.submitting === 'true') return false; this.dataset.submitting = 'true'; const b = this.querySelector('button[type=submit]'); if (b) b.disabled = true; return true;">
                                 <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
                                 <button type="submit" class="btn btn-danger">Hủy đơn</button>
                             </form>

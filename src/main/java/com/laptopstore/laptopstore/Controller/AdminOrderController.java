@@ -23,6 +23,65 @@ public class AdminOrderController {
     @Autowired
     private com.laptopstore.laptopstore.Service.AdminOrderWorkflowService workflowService;
 
+    @Autowired
+    private com.laptopstore.laptopstore.Service.ReturnRequestService returnRequestService;
+
+    private List<OrderStatus> computeAdminAllowedNextStatuses(Order o, com.laptopstore.laptopstore.enums.ReturnStatus retStatus) {
+        if (o == null || o.getOrderStatus() == null) return List.of();
+        List<OrderStatus> raw = o.getOrderStatus().getAllowedNextStatuses();
+        List<OrderStatus> allowed = new java.util.ArrayList<>();
+        for (OrderStatus st : raw) {
+            // Admin/Sale không được tự đặt YEU_CAU_HOAN_TRA (chỉ khách hàng gửi qua ReturnRequest)
+            if (st == OrderStatus.YEU_CAU_HOAN_TRA) continue;
+            // Chỉ cho phép DA_HOAN_TRA khi có ReturnRequest PENDING
+            if (st == OrderStatus.DA_HOAN_TRA && retStatus != com.laptopstore.laptopstore.enums.ReturnStatus.PENDING) continue;
+            // Chỉ cho phép DA_HOAN_TIEN khi có ReturnRequest APPROVED
+            if (st == OrderStatus.DA_HOAN_TIEN && retStatus != com.laptopstore.laptopstore.enums.ReturnStatus.APPROVED) continue;
+            // Đơn online chưa thanh toán không thể chuyển CHO_THANH_TOAN -> CHO_XAC_NHAN thủ công
+            if (o.getOrderStatus() == OrderStatus.CHO_THANH_TOAN && st == OrderStatus.CHO_XAC_NHAN) {
+                var pay = o.getPayment();
+                boolean isOnline = pay != null && (pay.getMethod() == com.laptopstore.laptopstore.enums.PaymentMethod.SEPAY
+                        || pay.getMethod() == com.laptopstore.laptopstore.enums.PaymentMethod.QR_CODE);
+                boolean isPaid = pay != null && pay.getStatus() != null && pay.getStatus().isPaid();
+                if (isOnline && !isPaid) continue;
+            }
+            allowed.add(st);
+        }
+        return allowed;
+    }
+
+    private boolean isOrderSafelyDeletable(Order o) {
+        if (o == null || o.getOrderStatus() != OrderStatus.DA_HUY) return false;
+        if (o.isInventoryReserved() || o.isInventoryDeducted()) return false;
+        if (o.getPayment() != null && o.getPayment().getStatus() != null) {
+            var ps = o.getPayment().getStatus();
+            if (ps.isPaid() || ps == com.laptopstore.laptopstore.enums.PaymentStatus.REFUND_PENDING) return false;
+        }
+        return true;
+    }
+
+    private void populateOrderWorkflowMeta(List<Order> orders, Model model) {
+        java.util.Map<Long, List<OrderStatus>> nextMap = new java.util.HashMap<>();
+        java.util.Set<Long> deletableIds = new java.util.HashSet<>();
+        java.util.Map<Long, String> returnStatusMap = new java.util.HashMap<>();
+        for (Order o : orders) {
+            if (o == null || o.getId() == null) continue;
+            com.laptopstore.laptopstore.enums.ReturnStatus retStatus = returnRequestService.findByOrderId(o.getId())
+                    .map(com.laptopstore.laptopstore.entity.ReturnRequest::getStatus)
+                    .orElse(null);
+            if (retStatus != null) {
+                returnStatusMap.put(o.getId(), retStatus.name());
+            }
+            nextMap.put(o.getId(), computeAdminAllowedNextStatuses(o, retStatus));
+            if (isOrderSafelyDeletable(o)) {
+                deletableIds.add(o.getId());
+            }
+        }
+        model.addAttribute("adminNextStatusesMap", nextMap);
+        model.addAttribute("deletableOrderIds", deletableIds);
+        model.addAttribute("returnStatusByOrderId", returnStatusMap);
+    }
+
     /** 🔹 Danh sách tất cả đơn hàng (Hỗ trợ Lọc theo Trạng thái & Ngày từ Dashboard Cards) */
     @GetMapping
     public String listOrders(
@@ -33,8 +92,10 @@ public class AdminOrderController {
             @RequestParam(defaultValue = "10") int size,
             Model model
     ) {
+        List<Order> displayOrders;
         if ((status != null && !status.isBlank()) || startDate != null || endDate != null) {
             List<Order> filteredOrders = orderService.filterOrders(status, startDate, endDate);
+            displayOrders = filteredOrders;
             model.addAttribute("orders", filteredOrders);
             model.addAttribute("searchMode", true); // Tắt phân trang khi ở chế độ filter
             model.addAttribute("filterStatus", status);
@@ -42,13 +103,15 @@ public class AdminOrderController {
             model.addAttribute("endDate", endDate != null ? endDate.toString() : "");
         } else {
             Page<Order> pageData = orderService.getPagedOrders(page, size);
-            model.addAttribute("orders", pageData.getContent());
+            displayOrders = pageData.getContent();
+            model.addAttribute("orders", displayOrders);
             model.addAttribute("currentPage", page);
             model.addAttribute("totalPages", pageData.getTotalPages());
             model.addAttribute("pageSize", size);
             model.addAttribute("searchMode", false);  // 👈 chế độ phân trang
         }
 
+        populateOrderWorkflowMeta(displayOrders, model);
         model.addAttribute("active", "orders");
         return "admin/orders";
     }
@@ -148,15 +211,21 @@ public class AdminOrderController {
         Order order = orderService.getOrderById(id).orElse(null);
         if (order == null) return "redirect:/admin/orders?error=notfound";
 
+        com.laptopstore.laptopstore.entity.ReturnRequest returnReq = returnRequestService.findByOrderId(order.getId()).orElse(null);
+        com.laptopstore.laptopstore.enums.ReturnStatus retStatus = returnReq != null ? returnReq.getStatus() : null;
         model.addAttribute("order", order);
         model.addAttribute("items", order.getOrderItems());
+        model.addAttribute("returnRequest", returnReq);
+        model.addAttribute("adminNextStatuses", computeAdminAllowedNextStatuses(order, retStatus));
+        model.addAttribute("canDeleteOrder", isOrderSafelyDeletable(order));
         model.addAttribute("pageTitle", "Chi tiết đơn hàng #" + id);
         return "admin/order_detail";
     }
 
     /** 🔹 Xóa đơn hàng */
-    /** [DEMO-4A] Chỉ xóa được đơn đã hủy, không còn giữ/trừ kho, chưa thu tiền (giữ lịch sử kinh doanh). */
+    /** [DEMO-4A] Chỉ ADMIN được xóa và chỉ xóa được đơn đã hủy, không còn giữ/trừ kho, chưa thu tiền (giữ lịch sử kinh doanh). */
     @PostMapping("/delete/{id}")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
     public String deleteOrder(@PathVariable Long id,
                               org.springframework.web.servlet.mvc.support.RedirectAttributes redirectAttributes) {
         try {
@@ -177,6 +246,7 @@ public class AdminOrderController {
         model.addAttribute("orders", results);
         model.addAttribute("q", q);
         model.addAttribute("searchMode", true); // 👈 tắt phân trang
+        populateOrderWorkflowMeta(results, model);
         model.addAttribute("active", "orders");
 
         return "admin/orders";

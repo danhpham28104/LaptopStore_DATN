@@ -1,5 +1,5 @@
   <!DOCTYPE html>
-  <html lang="vi" xmlns:th="http://www.thymeleaf.org">
+  <html lang="vi" xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
   <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -130,7 +130,7 @@
         <select id="bulkStatus" class="form-select form-select-sm d-inline-block w-auto ms-2">
           <option value="">-- Chuyển sang trạng thái --</option>
           <option th:each="st : ${T(com.laptopstore.laptopstore.enums.OrderStatus).values()}"
-                  th:if="${st.name() != 'CHO_THANH_TOAN'}"
+                  th:if="${st.name() != 'CHO_THANH_TOAN' and st.name() != 'YEU_CAU_HOAN_TRA' and st.name() != 'DA_HOAN_TRA' and st.name() != 'DA_HOAN_TIEN'}"
                   th:value="${st.name()}"
                   th:text="${st.displayName}">
           </option>
@@ -181,9 +181,9 @@
                   ⚠️ GIAO DỊCH MÔ PHỎNG (DEMO)
                 </span>
                 <span th:if="${!o.otpVerified}"
-                      class="badge bg-light text-muted border"
-                      title="Khách hàng chưa hoàn tất bước xác thực OTP">
-                  Chưa OTP
+                      class="badge bg-warning-subtle text-warning-emphasis border border-warning"
+                      title="Khách hàng chưa hoàn tất bước xác thực OTP – không thể xác nhận đơn">
+                  <i class="bi bi-shield-exclamation"></i> Chưa xác thực OTP
                 </span>
                 <span th:if="${o.lockedForEdit}"
                       class="badge bg-light text-secondary border"
@@ -192,30 +192,50 @@
                 </span>
               </div>
 
-              <!-- Chỉ hiện các trạng thái tiếp theo hợp lệ, có hộp thoại xác nhận -->
-              <form th:if="${!#lists.isEmpty(o.orderStatus.allowedNextStatuses)}"
+              <!-- Chỉ hiện các trạng thái tiếp theo hợp lệ với Admin (không có YEU_CAU_HOAN_TRA; DA_HOAN_TRA/DA_HOAN_TIEN theo ReturnRequest) -->
+              <form th:with="nextList=${adminNextStatusesMap != null ? adminNextStatusesMap[o.id] : null}"
+                    th:if="${nextList != null and !#lists.isEmpty(nextList)}"
                     th:action="@{'/admin/orders/update-status/' + ${o.id}}"
                     method="post"
-                    th:attr="data-order-code=${o.orderCode != null ? o.orderCode : '#' + o.id}"
+                    th:attr="data-order-code=${o.orderCode != null ? o.orderCode : '#' + o.id},data-otp-verified=${o.otpVerified}"
                     onsubmit="return confirmOrderStatusChange(this)"
-                    class="d-flex align-items-center mt-2">
+                    class="d-flex align-items-center mt-2 order-status-form">
 
-                <select name="status" class="form-select form-select-sm me-2" required>
+                <select name="status" class="form-select form-select-sm me-2 order-status-select" required
+                        onchange="syncOrderStatusSubmitBtn(this)">
                   <option value="" disabled selected>-- Chuyển sang --</option>
-                  <option th:each="st : ${o.orderStatus.allowedNextStatuses}"
+                  <option th:each="st : ${nextList}"
                           th:value="${st.name()}"
-                          th:text="${st.displayName}">
+                          th:disabled="${!o.otpVerified and st.name() == 'DA_XAC_NHAN'}"
+                          th:text="${(!o.otpVerified and st.name() == 'DA_XAC_NHAN') ? (st.displayName + ' (cần xác thực OTP)') : st.displayName}">
                   </option>
                 </select>
 
-                <button type="submit" class="btn btn-outline-primary btn-sm" title="Xác nhận chuyển trạng thái">
+                <button type="submit" class="btn btn-outline-primary btn-sm order-status-submit" title="Xác nhận chuyển trạng thái">
                   <i class="bi bi-check2"></i>
                 </button>
               </form>
+              <div th:if="${!o.otpVerified and o.orderStatus.name() == 'CHO_XAC_NHAN'}" class="small text-warning-emphasis mt-1">
+                <i class="bi bi-info-circle me-1"></i>Cần OTP để xác nhận đơn
+              </div>
             </td>
 
-            <td class="text-center">
-              <a th:href="@{'/admin/orders/' + ${o.id}}" class="btn btn-info btn-sm"><i class="bi bi-eye"></i></a>
+            <td class="text-center text-nowrap">
+              <div class="d-inline-flex align-items-center gap-1">
+                <a th:href="@{'/admin/orders/' + ${o.id}}" class="btn btn-info btn-sm text-white" title="Xem chi tiết">
+                  <i class="bi bi-eye"></i>
+                </a>
+                <form sec:authorize="hasRole('ADMIN')"
+                      th:if="${deletableOrderIds != null and deletableOrderIds.contains(o.id)}"
+                      th:action="@{'/admin/orders/delete/' + ${o.id}}"
+                      method="post"
+                      class="d-inline"
+                      onsubmit="return confirmDeleteOrder(this)">
+                  <button type="submit" class="btn btn-outline-danger btn-sm" title="Xóa đơn đã hủy (giữ lại StockLog đối soát)">
+                    <i class="bi bi-trash"></i>
+                  </button>
+                </form>
+              </div>
             </td>
           </tr>
           <tr th:if="${#lists.isEmpty(orders)}">
@@ -278,15 +298,48 @@
       }
     }
 
+    function syncOrderStatusSubmitBtn(select) {
+      const form = select.closest('form');
+      if (!form) return;
+      const btn = form.querySelector('.order-status-submit');
+      const otpVerified = form.getAttribute('data-otp-verified') === 'true';
+      if (btn) {
+        btn.disabled = (!otpVerified && select.value === 'DA_XAC_NHAN');
+      }
+    }
+
     function confirmOrderStatusChange(form) {
+      if (form.dataset.submitting === 'true') return false;
       const select = form.querySelector('select[name="status"]');
       if (!select || !select.value) {
         alert('Vui lòng chọn trạng thái hợp lệ tiếp theo.');
         return false;
       }
+      const otpVerified = form.getAttribute('data-otp-verified') === 'true';
+      if (!otpVerified && select.value === 'DA_XAC_NHAN') {
+        alert('Đơn hàng chưa được khách xác thực OTP, không thể xác nhận.');
+        return false;
+      }
       const nextLabel = select.options[select.selectedIndex].text;
       const orderLabel = form.getAttribute('data-order-code') || 'này';
-      return confirm(`Xác nhận chuyển đơn hàng ${orderLabel} sang trạng thái "${nextLabel}"?`);
+      if (!confirm(`Xác nhận chuyển đơn hàng ${orderLabel} sang trạng thái "${nextLabel}"?`)) {
+        return false;
+      }
+      form.dataset.submitting = 'true';
+      const btn = form.querySelector('button[type="submit"]');
+      if (btn) btn.disabled = true;
+      return true;
+    }
+
+    function confirmDeleteOrder(form) {
+      if (form.dataset.submitting === 'true') return false;
+      if (!confirm('Xóa vĩnh viễn đơn hàng đã hủy này? Lịch sử nhật ký kho (StockLog) vẫn được giữ lại để đối soát.')) {
+        return false;
+      }
+      form.dataset.submitting = 'true';
+      const btn = form.querySelector('button[type="submit"]');
+      if (btn) btn.disabled = true;
+      return true;
     }
 
     function applyBulkStatus() {
