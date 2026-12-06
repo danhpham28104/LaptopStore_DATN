@@ -1,9 +1,10 @@
 package com.laptopstore.laptopstore.dto;
 
-import lombok.AllArgsConstructor;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -12,7 +13,7 @@ import java.util.List;
  */
 @Data
 @NoArgsConstructor
-@AllArgsConstructor
+@JsonIgnoreProperties(ignoreUnknown = true)
 public class ChatResponseDto {
 
     /** Câu trả lời của AI */
@@ -32,4 +33,25 @@ public class ChatResponseDto {
 
     /** Danh sách sản phẩm được AI gợi ý */
     private List<RecommendedProductDto> recommendedProducts;
+
+    /** [DEMO-3] recommendation | comparison | fallback | out_of_scope */
+    private String mode;
+
+    /** [DEMO-3B] Bảng so sánh có cấu trúc (khi mode = comparison) */
+    private List<RecommendedProductDto> comparisonProducts = new ArrayList<>();
+
+    /** [DEMO-3D] true khi dịch vụ AI không phản hồi được và đây là câu trả lời dự phòng */
+    private boolean fallback;
+
+    /** [DEMO-3D] Thời gian xử lý phía Spring Boot (ms) */
+    private Long elapsedMs;
+
+    public ChatResponseDto(String answer, Double confidenceScore, List<String> citations,
+                           List<String> missingInformation, List<RecommendedProductDto> recommendedProducts) {
+        this.answer = answer;
+        this.confidenceScore = confidenceScore;
+        this.citations = citations;
+        this.missingInformation = missingInformation;
+        this.recommendedProducts = recommendedProducts;
+    }
 }

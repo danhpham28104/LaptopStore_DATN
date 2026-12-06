@@ -42,17 +42,20 @@ public class RagChatController {
     private final UserService userService;
     private final ObjectMapper objectMapper;
     private final com.laptopstore.laptopstore.Service.AnalyticsEventService analyticsEventService;
+    private final com.laptopstore.laptopstore.Service.RagGroundingService ragGroundingService;
 
     public RagChatController(RagIntegrationService ragIntegrationService,
                               AiChatHistoryService aiChatHistoryService,
                               UserService userService,
                               ObjectMapper objectMapper,
-                              com.laptopstore.laptopstore.Service.AnalyticsEventService analyticsEventService) {
+                              com.laptopstore.laptopstore.Service.AnalyticsEventService analyticsEventService,
+                              com.laptopstore.laptopstore.Service.RagGroundingService ragGroundingService) {
         this.ragIntegrationService = ragIntegrationService;
         this.aiChatHistoryService = aiChatHistoryService;
         this.userService = userService;
         this.objectMapper = objectMapper;
         this.analyticsEventService = analyticsEventService;
+        this.ragGroundingService = ragGroundingService;
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -112,6 +115,8 @@ public class RagChatController {
 
         // Gọi RAG service
         ChatResponseDto response = ragIntegrationService.chat(request);
+        // [DEMO-3A] Xác minh lại sản phẩm/giá/tồn kho với DB hiện hành (không tin vector cũ)
+        response = ragGroundingService.ground(response);
 
         // Lưu response assistant vào DB
         String responseJson = null;

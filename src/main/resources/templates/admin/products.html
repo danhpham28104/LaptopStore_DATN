@@ -293,9 +293,15 @@
         <i class="bi bi-x-circle me-1"></i> Xem tất cả
       </a>
       <!-- Sync all RAG -->
-      <a th:href="@{/admin/products/sync-rag}" class="btn btn-warning btn-sm ms-2"
-         onclick="return confirm('Đồng bộ toàn bộ sản phẩm sang AI RAG?');">
-        <i class="bi bi-arrow-repeat"></i> Đồng bộ AI RAG
+      <form th:action="@{/admin/products/sync-rag}" method="post" class="d-inline"
+            onsubmit="return confirm('Đồng bộ toàn bộ sản phẩm sang AI RAG? Sản phẩm bị ẩn/đã xóa sẽ được gỡ khỏi AI.');">
+        <button type="submit" class="btn btn-warning btn-sm ms-2">
+          <i class="bi bi-arrow-repeat"></i> Đồng bộ AI RAG
+        </button>
+      </form>
+      <a th:href="@{/admin/products/rag-sync-status}" target="_blank" class="btn btn-outline-secondary btn-sm ms-1"
+         title="Đối chiếu dữ liệu AI với cơ sở dữ liệu (chỉ đọc)">
+        <i class="bi bi-clipboard-check"></i> Kiểm tra đồng bộ AI
       </a>
     </div>
 

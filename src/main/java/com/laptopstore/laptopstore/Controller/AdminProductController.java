@@ -256,7 +256,10 @@ public class AdminProductController {
 
         // Đồng bộ sang RAG
         Product freshProduct = productService.getProductById(p.getId()).orElse(p);
-        ragIntegrationService.syncProduct(freshProduct);
+        if (!ragIntegrationService.syncProduct(freshProduct)) {
+            redirectAttributes.addFlashAttribute("warningMessage",
+                    "Sản phẩm đã lưu nhưng CHƯA đồng bộ được sang AI RAG (dịch vụ AI không phản hồi). Hãy bấm 'Đồng bộ AI RAG' sau khi dịch vụ chạy.");
+        }
 
         redirectAttributes.addFlashAttribute("successMessage",
                 "Đã thêm sản phẩm '" + p.getName() + "' (ID: " + cleanCode + ") thành công!");
@@ -471,7 +474,10 @@ public class AdminProductController {
 
         // Đồng bộ sang RAG
         Product freshProduct = productService.getProductById(p.getId()).orElse(p);
-        ragIntegrationService.syncProduct(freshProduct);
+        if (!ragIntegrationService.syncProduct(freshProduct)) {
+            redirectAttributes.addFlashAttribute("warningMessage",
+                    "Sản phẩm đã lưu nhưng CHƯA đồng bộ được sang AI RAG (dịch vụ AI không phản hồi). Hãy bấm 'Đồng bộ AI RAG' sau khi dịch vụ chạy.");
+        }
 
         redirectAttributes.addFlashAttribute("successMessage", "Đã cập nhật sản phẩm ID=" + cleanCode + " thành công!");
 
@@ -538,17 +544,34 @@ public class AdminProductController {
     }
 
     /** 🔹 Đồng bộ toàn bộ sản phẩm sang RAG AI */
-    @GetMapping("/sync-rag")
+    /**
+     * [DEMO-3A] Đồng bộ toàn phần có kiểm chứng (POST + CSRF). Chỉ báo thành công khi dịch vụ RAG xác nhận
+     * không thiếu/lỗi sản phẩm nào; sản phẩm ẩn/đã xóa bị gỡ khỏi chỉ mục vector.
+     */
+    @PostMapping("/sync-rag")
     public String syncAllProductsToRag(RedirectAttributes redirectAttributes) {
-        try {
-            List<Product> products = productService.getAllProducts();
-            ragIntegrationService.syncAllProducts(products);
-            redirectAttributes.addFlashAttribute("successMessage", "Đồng bộ toàn bộ " + products.size() + " sản phẩm sang AI RAG thành công!");
+        List<Product> products = productService.getAllProducts();
+        com.laptopstore.laptopstore.dto.RagSyncReport report = ragIntegrationService.reconcileAll(products);
+        if (report.isSuccess()) {
+            redirectAttributes.addFlashAttribute("successMessage", report.toSummary());
             return "redirect:/admin/products?syncSuccess=true";
-        } catch (Exception e) {
-            redirectAttributes.addFlashAttribute("errorMessage", "Đồng bộ thất bại: " + e.getMessage());
-            return "redirect:/admin/products?syncError=true";
         }
+        redirectAttributes.addFlashAttribute("errorMessage", report.toSummary());
+        return "redirect:/admin/products?syncError=true";
+    }
+
+    /** Giữ đường dẫn GET cũ: không còn thực hiện ghi, chỉ hướng dẫn dùng nút (POST). */
+    @GetMapping("/sync-rag")
+    public String syncAllProductsToRagGet(RedirectAttributes redirectAttributes) {
+        redirectAttributes.addFlashAttribute("warningMessage", "Vui lòng dùng nút 'Đồng bộ AI RAG' trên trang quản lý sản phẩm.");
+        return "redirect:/admin/products";
+    }
+
+    /** [DEMO-3A] Đối chiếu chỉ mục vector với DB (chỉ đọc): thiếu / mồ côi / lệch giá / lệch tồn. */
+    @GetMapping("/rag-sync-status")
+    @ResponseBody
+    public java.util.Map<String, Object> ragSyncStatus() {
+        return ragIntegrationService.verifyIndex(productService.getAllProducts());
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -569,16 +592,17 @@ public class AdminProductController {
         List<Product> toSync = productService.getProductsByIds(productIds);
 
         for (Product p : toSync) {
-            try {
-                ragIntegrationService.syncProduct(p);
+            if (ragIntegrationService.syncProduct(p)) {
                 success++;
                 log.info("[Admin] Đồng bộ sản phẩm ID={} ({}) sang RAG thành công.", p.getId(), p.getName());
-            } catch (Exception e) {
+            } else {
                 failed++;
-                log.error("[Admin] Lỗi sync sản phẩm ID={}: {}", p.getId(), e.getMessage());
+                log.error("[Admin] Lỗi sync sản phẩm ID={} sang RAG.", p.getId());
             }
         }
 
+        int notFound = productIds.size() - toSync.size();
+        failed += notFound;
         if (failed == 0) {
             redirectAttributes.addFlashAttribute("successMessage",
                     "Đã đồng bộ thành công " + success + "/" + productIds.size() + " sản phẩm sang AI RAG!");
@@ -723,15 +747,14 @@ public class AdminProductController {
 
         // Đồng bộ bất đồng bộ sang RAG hàng loạt để tránh treo UI
         if (!newlyAddedProducts.isEmpty()) {
-            List<Product> finalProductsToSync = new ArrayList<>(newlyAddedProducts);
+            // Map trong luồng request (tránh LazyInitialization), gửi ở luồng nền để không treo UI
+            List<com.laptopstore.laptopstore.dto.ProductSyncRequest> toPush = newlyAddedProducts.stream()
+                    .filter(com.laptopstore.laptopstore.Service.RagIntegrationService::isEligibleForRag)
+                    .map(ragIntegrationService::mapToSyncRequest)
+                    .collect(java.util.stream.Collectors.toList());
             new Thread(() -> {
-                try {
-                    log.info("[CSV Import] Bắt đầu đồng bộ bất đồng bộ {} sản phẩm mới lên RAG...", finalProductsToSync.size());
-                    ragIntegrationService.syncAllProducts(finalProductsToSync);
-                    log.info("[CSV Import] Đồng bộ bất đồng bộ thành công {} sản phẩm mới lên RAG.", finalProductsToSync.size());
-                } catch (Exception e) {
-                    log.error("[CSV Import] Lỗi đồng bộ bất đồng bộ lên RAG: {}", e.getMessage());
-                }
+                long ok = toPush.stream().filter(ragIntegrationService::pushSyncRequest).count();
+                log.info("[CSV Import] Đồng bộ RAG nền: {}/{} sản phẩm thành công.", ok, toPush.size());
             }).start();
         }
 
@@ -795,15 +818,20 @@ public class AdminProductController {
         List<Long> ids = ((List<?>) body.get("ids")).stream()
                 .map(o -> Long.parseLong(o.toString())).collect(java.util.stream.Collectors.toList());
         int updated = 0;
+        int ragFailed = 0;
         for (Long id : ids) {
             try {
                 productService.toggleActive(id);
                 updated++;
+                // [DEMO-3A] Ẩn -> xóa khỏi RAG; Hiện lại -> đồng bộ lại vào RAG
+                Product fresh = productService.getProductById(id).orElse(null);
+                if (fresh != null && !ragIntegrationService.syncProduct(fresh)) ragFailed++;
             } catch (Exception ignored) {}
         }
         java.util.Map<String, Object> result = new java.util.HashMap<>();
         result.put("updated", updated);
         result.put("total", ids.size());
+        result.put("ragSyncFailed", ragFailed);
         return result;
     }
 
