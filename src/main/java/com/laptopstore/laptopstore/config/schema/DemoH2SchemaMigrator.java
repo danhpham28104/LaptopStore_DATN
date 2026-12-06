@@ -176,7 +176,8 @@ public class DemoH2SchemaMigrator {
         String ts = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"));
         Path file = backupDir.resolve("demo_before_4E_" + ts + ".zip").toAbsolutePath();
         try (Statement st = c.createStatement()) {
-            st.execute("BACKUP TO '" + file.toString().replace("'", "''") + "'");
+            // Dấu '/' cho mọi hệ điều hành: tránh '\\' của đường dẫn Windows bị hiểu là ký tự thoát trong chuỗi SQL
+            st.execute("BACKUP TO '" + file.toString().replace('\\', '/').replace("'", "''") + "'");
         }
         log.warn("[SchemaMigration] Đã sao lưu H2 demo trước khi đổi schema: {}", file);
         return file;
