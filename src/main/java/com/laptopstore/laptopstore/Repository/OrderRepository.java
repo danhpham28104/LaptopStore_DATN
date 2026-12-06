@@ -28,6 +28,13 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     Optional<Order> findByOrderCode(String orderCode);
 
+    /**
+     * [DEMO-4E-A] Toàn bộ mã đơn đã dùng có tiền tố cho trước (ví dụ {@code DH20261207-}).
+     * Chỉ dùng khi sinh mã ngẫu nhiên trùng liên tiếp (ngày rất đông đơn) để quét chỗ trống.
+     */
+    @Query("SELECT o.orderCode FROM Order o WHERE o.orderCode LIKE CONCAT(:prefix, '%')")
+    List<String> findOrderCodesByPrefix(@Param("prefix") String prefix);
+
     List<Order> findByUser_IdOrderByCreatedAtDesc(Long userId);
 
     // Lấy chi tiết 1 đơn: kèm items + product để render Thymeleaf không bị lazy

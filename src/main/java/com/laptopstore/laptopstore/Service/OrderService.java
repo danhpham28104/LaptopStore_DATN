@@ -43,6 +43,8 @@ public class OrderService {
     @Autowired private OrderStatusHistoryRepository orderStatusHistoryRepository;
     @Autowired private VoucherService voucherService;
     @Autowired private StockLogRepository stockLogRepository;
+    /** [DEMO-4E-A] Bộ sinh mã đơn (bắt buộc). Unit test thuần Mockito phải tự gán – không có fallback im lặng. */
+    @Autowired private OrderCodeGenerator orderCodeGenerator;
 
 
     @Value("${order.return-window-days:7}")
@@ -658,15 +660,36 @@ public class OrderService {
             PaymentMethod paymentMethod,
             String voucherCode
     ) {
-        Cart cart = cartRepository.findByUser_Id(user.getId())
-                .orElseThrow(() -> new RuntimeException("Không tìm thấy giỏ hàng"));
+        return createOrderFromCart(user, receiverName, shippingAddress, receiverPhone, paymentMethod, voucherCode, null);
+    }
+
+    /**
+     * [DEMO-4E-A] Như trên nhưng nhận mã đơn đã sinh sẵn ({@code orderCode != null}) để
+     * {@link OrderPlacementService} có thể thử lại với mã khác khi insert vi phạm unique constraint.
+     * Toàn bộ giữ kho, trừ voucher, tạo Payment, xóa giỏ nằm trong CÙNG giao dịch này: nếu insert lỗi thì tất cả
+     * cùng rollback, lần thử sau bắt đầu lại từ trạng thái sạch.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Order createOrderFromCart(
+            User user,
+            String receiverName,
+            String shippingAddress,
+            String receiverPhone,
+            PaymentMethod paymentMethod,
+            String voucherCode,
+            String orderCode
+    ) {
+        // [DEMO-4E-A] Khóa giỏ hàng: hai request đặt hàng trùng nhau (double-click/F5) chạy tuần tự,
+        // request sau thấy giỏ đã trống -> không tạo đơn thứ hai, không giữ kho/trừ voucher lần hai.
+        Cart cart = cartRepository.findByUserIdForUpdate(user.getId())
+                .orElseThrow(() -> new IllegalStateException("Không tìm thấy giỏ hàng"));
 
         if (cart.getItems() == null || cart.getItems().isEmpty()) {
-            throw new RuntimeException("Giỏ hàng trống");
+            throw new IllegalStateException("Giỏ hàng trống hoặc đơn hàng vừa được tạo. Vui lòng kiểm tra mục Đơn hàng của tôi.");
         }
 
         Order order = new Order();
-        order.setOrderCode(generateOrderCode());
+        order.setOrderCode(resolveOrderCode(orderCode));
         order.setUser(user);
         order.setReceiverName(receiverName);
         order.setShippingAddress(shippingAddress);
@@ -815,6 +838,24 @@ public class OrderService {
             PaymentMethod paymentMethod,
             String voucherCode
     ) {
+        return createOrderInstant(user, product, variant, quantity, receiverName, shippingAddress, receiverPhone,
+                paymentMethod, voucherCode, null);
+    }
+
+    /** [DEMO-4E-A] Biến thể nhận mã đơn sinh sẵn – xem {@link #createOrderFromCart(User, String, String, String, PaymentMethod, String, String)}. */
+    @Transactional(rollbackFor = Exception.class)
+    public Order createOrderInstant(
+            User user,
+            Product product,
+            ProductVariant variant,
+            int quantity,
+            String receiverName,
+            String shippingAddress,
+            String receiverPhone,
+            PaymentMethod paymentMethod,
+            String voucherCode,
+            String orderCode
+    ) {
         if (user == null) throw new RuntimeException("Người dùng không hợp lệ");
         if (product == null) throw new RuntimeException("Sản phẩm không tồn tại");
         if (quantity < 1) throw new IllegalArgumentException("Số lượng đặt hàng phải lớn hơn hoặc bằng 1!");
@@ -859,7 +900,7 @@ public class OrderService {
         }
 
         Order order = new Order();
-        order.setOrderCode(generateOrderCode());
+        order.setOrderCode(resolveOrderCode(orderCode));
         order.setUser(user);
         order.setReceiverName(receiverName);
         order.setShippingAddress(shippingAddress);
@@ -1194,16 +1235,22 @@ public class OrderService {
         return orderRepository.findByOrderCode(code).orElse(null);
     }
 
-    private String generateOrderCode() {
-        String date = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyyMMdd"));
-        for (int attempt = 0; attempt < 25; attempt++) {
-            int random = java.util.concurrent.ThreadLocalRandom.current().nextInt(1000, 10000);
-            String candidate = "DH" + date + "-" + random;
-            if (orderRepository == null || orderRepository.findByOrderCode(candidate).isEmpty()) {
-                return candidate;
+    /**
+     * [DEMO-4E-A] Lấy mã đơn: dùng mã được truyền vào (đã kiểm tra định dạng) hoặc sinh mới.
+     * Việc kiểm tra tồn kho trước khi insert chỉ giảm xác suất trùng; bảo đảm cuối cùng là unique constraint
+     * {@code orders.order_code} + cơ chế thử lại trong {@link OrderPlacementService}.
+     */
+    private String resolveOrderCode(String preassigned) {
+        if (preassigned != null) {
+            if (!OrderCodeGenerator.isValidFormat(preassigned)) {
+                throw new IllegalArgumentException("Mã đơn hàng không đúng định dạng DHyyyyMMdd-NNNN: " + preassigned);
             }
+            return preassigned;
         }
-        return "DH" + date + "-" + (1000 + (int) (System.nanoTime() % 9000));
+        if (orderCodeGenerator == null) {
+            throw new IllegalStateException("OrderCodeGenerator chưa được cấu hình cho OrderService");
+        }
+        return orderCodeGenerator.generate();
     }
 
     /** [DEMO-4B] Doanh thu thuần của 1 ngày (theo ngày đặt đơn) – chỉ đơn thuộc RevenuePolicy.REVENUE_STATUSES. */

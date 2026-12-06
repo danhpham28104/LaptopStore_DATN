@@ -22,6 +22,8 @@ public class CheckoutController {
 
     @Autowired private CartService cartService;
     @Autowired private OrderService orderService;
+    /** [DEMO-4E-A] Tạo đơn qua facade có thử lại an toàn khi trùng order_code. */
+    @Autowired private com.laptopstore.laptopstore.Service.OrderPlacementService orderPlacementService;
     @Autowired private ProductService productService;
     @Autowired private UserRepository userRepository;
     @Autowired private AddressService addressService;
@@ -225,7 +227,7 @@ public class CheckoutController {
                     }
                 }
 
-                order = orderService.createOrderInstant(user, product, variant, quantity,
+                order = orderPlacementService.placeInstant(user, product, variant, quantity,
                         receiverName, fullAddress, receiverPhone, paymentMethod, voucherCode);
             }
             // Giỏ hàng
@@ -243,7 +245,7 @@ public class CheckoutController {
                     return "redirect:/checkout";
                 }
 
-                order = orderService.createOrderFromCart(user,
+                order = orderPlacementService.placeFromCart(user,
                         receiverName, fullAddress, receiverPhone, paymentMethod, voucherCode);
             }
         } catch (IllegalStateException ex) {

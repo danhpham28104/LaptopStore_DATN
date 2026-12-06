@@ -70,6 +70,10 @@ class OrderServiceTest {
         cart.setId(1L);
         cart.setUser(user);
         cart.setItems(new ArrayList<>());
+
+        // [DEMO-4E-A] OrderService bắt buộc có OrderCodeGenerator (không còn fallback im lặng) – unit test tự gán.
+        org.springframework.test.util.ReflectionTestUtils.setField(orderService, "orderCodeGenerator",
+                new com.laptopstore.laptopstore.Service.OrderCodeGenerator(orderRepository));
     }
 
     @Test
@@ -82,7 +86,7 @@ class OrderServiceTest {
         cartItem.setUnitPriceAtAdd(BigDecimal.valueOf(20000000));
         cart.getItems().add(cartItem);
 
-        when(cartRepository.findByUser_Id(1L)).thenReturn(Optional.of(cart));
+        when(cartRepository.findByUserIdForUpdate(1L)).thenReturn(Optional.of(cart));
         when(orderRepository.save(any(Order.class))).thenAnswer(i -> i.getArgument(0));
 
         Order order = orderService.createOrderFromCart(
