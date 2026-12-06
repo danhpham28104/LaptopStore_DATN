@@ -84,14 +84,9 @@
     historyLoaded = true;
     setLoading(true);
 
-    // Render từ localStorage trước (UX nhanh)
-    const cached = loadFromLocalStorage();
-    if (cached.length > 0) {
-      historyBox.innerHTML = '';
-      cached.forEach(item => renderHistoryItem(item));
-      welcome.style.display = 'none';
-      scrollToBottom();
-    }
+    // [DEMO-3C] Không hiển thị bộ đệm localStorage nữa: bộ đệm dùng chung trên một trình duyệt nên
+    // khách B có thể thấy lịch sử của khách A (đăng xuất/đăng nhập tài khoản khác). Chỉ tin server.
+    clearLocalStorage();
 
     try {
       const res = await fetch('/api/ai/history', {
@@ -124,9 +119,10 @@
           }
         });
 
-        // Lưu vào localStorage
-        saveToLocalStorage(data);
         scrollToBottom();
+      } else {
+        historyBox.innerHTML = '';
+        welcome.style.display = '';
       }
     } catch (err) {
       console.warn('[AiChat] Không load được lịch sử từ server:', err.message);
@@ -180,7 +176,7 @@
 
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || 'Lỗi kết nối server (HTTP ' + res.status + ')');
+        throw new Error(typeof err.error === 'string' ? err.error : 'Không gửi được câu hỏi. Vui lòng thử lại sau ít phút.');
       }
 
       const data = await res.json();
@@ -188,7 +184,9 @@
       scrollToBottom();
 
     } catch (err) {
-      showError(err.message || 'Có lỗi xảy ra, vui lòng thử lại!');
+      // Lỗi mạng (TypeError) không hiển thị chi tiết kỹ thuật cho khách
+      showError(err instanceof TypeError ? 'Mất kết nối tới máy chủ. Vui lòng kiểm tra mạng và thử lại.'
+                                         : (err.message || 'Có lỗi xảy ra, vui lòng thử lại!'));
     } finally {
       setLoading(false);
     }
@@ -726,12 +724,7 @@
     }, 3000);
   }
 
-  // ─── Init: show dot khi có lịch sử localStorage ──────────────
-  if (loadFromLocalStorage().length > 0) {
-    if (fabBadge) {
-      fabBadge.textContent = '';
-      fabBadge.classList.add('has-notification');
-    }
-  }
+  // [DEMO-3C] Xóa bộ đệm lịch sử cũ (phiên bản trước lưu chung trên trình duyệt)
+  clearLocalStorage();
 
 })();
