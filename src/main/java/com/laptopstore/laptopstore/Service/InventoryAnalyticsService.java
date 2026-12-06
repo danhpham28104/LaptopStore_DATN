@@ -1,143 +1,103 @@
 package com.laptopstore.laptopstore.Service;
 
-import com.laptopstore.laptopstore.Repository.OrderItemRepository;
-import com.laptopstore.laptopstore.Repository.ProductRepository;
 import com.laptopstore.laptopstore.dto.DeadStockDto;
 import com.laptopstore.laptopstore.dto.InventoryAnalyticsDto;
+import com.laptopstore.laptopstore.dto.InventorySummaryDto;
+import com.laptopstore.laptopstore.dto.InventorySummaryDto.ProductStock;
+import com.laptopstore.laptopstore.dto.InventorySummaryDto.StockStatus;
 import com.laptopstore.laptopstore.dto.LowStockIntelligenceDto;
-import com.laptopstore.laptopstore.entity.Product;
-import com.laptopstore.laptopstore.enums.OrderStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.math.BigDecimal;
-import java.math.RoundingMode;
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
+/**
+ * Phân tích tồn kho cho trang /admin/analytics/inventory.
+ * [DEMO-4C] Toàn bộ số liệu lấy từ InventoryMetricsService (doanh số THỰC theo từng sản phẩm, tồn khả dụng,
+ * không còn giá trị giả 999 ngày; "Chưa đủ dữ liệu" được trả về dưới dạng null).
+ */
 @Service
 @Transactional(readOnly = true)
 public class InventoryAnalyticsService {
 
-    private static final List<OrderStatus> VALID_STATUSES = OrderStatus.SUCCESS_STATUSES;
+    private final InventoryMetricsService inventoryMetricsService;
 
-    private final ProductRepository productRepository;
-    private final OrderItemRepository orderItemRepository;
-
-    public InventoryAnalyticsService(ProductRepository productRepository, OrderItemRepository orderItemRepository) {
-        this.productRepository = productRepository;
-        this.orderItemRepository = orderItemRepository;
+    public InventoryAnalyticsService(InventoryMetricsService inventoryMetricsService) {
+        this.inventoryMetricsService = inventoryMetricsService;
     }
 
-    /** Danh sách phân tích kho của tất cả sản phẩm. */
+    /** Danh sách phân tích kho của tất cả sản phẩm (sắp theo số ngày còn bán được tăng dần, chưa đủ dữ liệu ở cuối). */
     public List<InventoryAnalyticsDto> getAllInventoryMetrics() {
-        LocalDateTime now = LocalDateTime.now();
-        LocalDateTime days7Ago = now.minusDays(7);
-        LocalDateTime days30Ago = now.minusDays(30);
-        LocalDateTime days90Ago = now.minusDays(90);
-
-        List<Product> products = productRepository.findAll();
+        InventorySummaryDto s = inventoryMetricsService.summarize();
         List<InventoryAnalyticsDto> list = new ArrayList<>();
-
-        for (Product p : products) {
-            Long sold7d = orderItemRepository.sumTotalItemsSold(days7Ago, now, VALID_STATUSES);
-            Long sold30d = orderItemRepository.sumTotalItemsSold(days30Ago, now, VALID_STATUSES);
-            Long sold90d = orderItemRepository.sumTotalItemsSold(days90Ago, now, VALID_STATUSES);
-
-            if (sold7d == null) sold7d = 0L;
-            if (sold30d == null) sold30d = 0L;
-            if (sold90d == null) sold90d = 0L;
-
-            int currentStock = p.getStock() != null ? p.getStock() : 0;
-            int reservedStock = p.getReservedStock() != null ? p.getReservedStock() : 0;
-
-            double avgDailySales = (double) sold30d / 30.0;
-            double daysOfInventory = avgDailySales > 0 ? (double) currentStock / avgDailySales : 999.0;
-            double sellThroughRate = (sold30d + currentStock) > 0 ? (double) sold30d / (sold30d + currentStock) * 100.0 : 0.0;
-
-            String statusLabel = "Bình thường";
-            if (currentStock <= 5 || daysOfInventory < 7) {
-                statusLabel = "⚠ Nguy cơ hết hàng";
-            } else if (sold90d <= 1 && currentStock >= 10) {
-                statusLabel = "❄ Hàng tồn đọng (Dead stock)";
-            }
-
-            list.add(new InventoryAnalyticsDto(
-                    p.getId(),
-                    p.getName(),
-                    p.getBrand() != null ? p.getBrand().getName() : "N/A",
-                    currentStock,
-                    reservedStock,
-                    sold7d,
-                    sold30d,
-                    sold90d,
-                    Math.round(avgDailySales * 100.0) / 100.0,
-                    Math.round(daysOfInventory * 10.0) / 10.0,
-                    Math.round(sellThroughRate * 100.0) / 100.0,
-                    statusLabel
-            ));
+        for (ProductStock r : s.getProducts()) {
+            InventoryAnalyticsDto d = new InventoryAnalyticsDto(
+                    r.getProductId(),
+                    r.getProductName(),
+                    r.getBrandName() != null ? r.getBrandName() : "N/A",
+                    (int) r.getPhysical(),
+                    (int) r.getReserved(),
+                    r.getSold7d(),
+                    r.getSold30d(),
+                    r.getSold90d(),
+                    r.getAvgDailySales30d(),
+                    r.getDaysOfCover(),
+                    r.getSellThrough30dPercent(),
+                    r.getStatusLabel()
+            );
+            d.setAvailableStock((int) r.getAvailable());
+            d.setStatus(r.getStatus().name());
+            list.add(d);
         }
-
-        list.sort(Comparator.comparing(InventoryAnalyticsDto::getDaysOfInventory));
+        list.sort(Comparator.comparing(InventoryAnalyticsDto::getDaysOfInventory, Comparator.nullsLast(Comparator.naturalOrder())));
         return list;
     }
 
-    /** Danh sách cảnh báo rủi ro hết hàng (Stockout Risk). */
+    /** Cảnh báo rủi ro hết hàng: sản phẩm ĐANG BÁN hết hàng/sắp hết/còn bán được dưới 7 ngày. */
     public List<LowStockIntelligenceDto> getLowStockIntelligence() {
-        LocalDateTime now = LocalDateTime.now();
-        LocalDateTime days30Ago = now.minusDays(30);
-
-        List<Product> products = productRepository.findAll();
+        InventorySummaryDto s = inventoryMetricsService.summarize();
         List<LowStockIntelligenceDto> list = new ArrayList<>();
-
-        for (Product p : products) {
-            Long sold30d = orderItemRepository.sumTotalItemsSold(days30Ago, now, VALID_STATUSES);
-            if (sold30d == null) sold30d = 0L;
-
-            int currentStock = p.getStock() != null ? p.getStock() : 0;
-            double avgDailySales = (double) sold30d / 30.0;
-            double estimatedDays = avgDailySales > 0 ? (double) currentStock / avgDailySales : 999.0;
-
-            if (currentStock <= 5 || estimatedDays < 7) {
-                int recommendedOrderQty = Math.max(10, (int) Math.ceil(avgDailySales * 30) - currentStock);
-                String rec = String.format("Nên nhập thêm khoảng %d máy để đảm bảo kinh doanh trong 30 ngày tới.", recommendedOrderQty);
-
-                list.add(new LowStockIntelligenceDto(
-                        p.getId(), p.getName(), currentStock,
-                        Math.round(avgDailySales * 100.0) / 100.0,
-                        Math.round(estimatedDays * 10.0) / 10.0,
-                        rec
-                ));
+        for (ProductStock r : s.getProducts()) {
+            if (!r.isActive()) continue;
+            if (r.getStatus() != StockStatus.OUT_OF_STOCK && r.getStatus() != StockStatus.LOW_STOCK
+                    && r.getStatus() != StockStatus.AT_RISK) continue;
+            String rec;
+            if (r.getSold30d() > 0) {
+                // Đủ hàng bán 30 ngày theo tốc độ 30 ngày qua
+                long need = Math.max(0, (long) Math.ceil(r.getAvgDailySales30d() * 30) - r.getAvailable());
+                rec = need > 0
+                        ? String.format("Nên nhập thêm khoảng %d máy để đủ bán 30 ngày theo tốc độ 30 ngày qua.", need)
+                        : "Tồn khả dụng đủ bán 30 ngày theo tốc độ hiện tại.";
+            } else {
+                rec = "Chưa có bán hàng trong 30 ngày qua – chưa đủ dữ liệu để đề xuất số lượng nhập.";
             }
+            list.add(new LowStockIntelligenceDto(r.getProductId(), r.getProductName(), (int) r.getAvailable(),
+                    r.getAvgDailySales30d(), r.getDaysOfCover(), rec));
         }
-
-        list.sort(Comparator.comparing(LowStockIntelligenceDto::getEstimatedDaysRemaining));
+        list.sort(Comparator.comparing(LowStockIntelligenceDto::getEstimatedDaysRemaining, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(LowStockIntelligenceDto::getCurrentStock));
         return list;
     }
 
-    /** Danh sách Hàng Tồn Đọng (Dead Stock: bán <= 1 máy trong 90 ngày nhưng tồn kho >= 10). */
+    /**
+     * Hàng tồn đọng: sản phẩm đang bán, bán ≤ 1 máy/90 ngày, tồn vật lý ≥ 10.
+     * Chỉ trả về khi cửa hàng đã có ≥ 90 ngày lịch sử bán hàng. Vốn đọng tính theo GIÁ NHẬP (null nếu chưa có giá nhập).
+     */
     public List<DeadStockDto> getDeadStock() {
-        LocalDateTime now = LocalDateTime.now();
-        LocalDateTime days90Ago = now.minusDays(90);
-
-        List<Product> products = productRepository.findAll();
+        InventorySummaryDto s = inventoryMetricsService.summarize();
         List<DeadStockDto> list = new ArrayList<>();
-
-        for (Product p : products) {
-            Long sold90d = orderItemRepository.sumTotalItemsSold(days90Ago, now, VALID_STATUSES);
-            if (sold90d == null) sold90d = 0L;
-
-            int currentStock = p.getStock() != null ? p.getStock() : 0;
-
-            if (sold90d <= 1 && currentStock >= 10) {
-                BigDecimal tiedCapital = p.getFinalPrice().multiply(BigDecimal.valueOf(currentStock));
-                list.add(new DeadStockDto(p.getId(), p.getName(), currentStock, sold90d, tiedCapital));
+        if (!s.isHasSalesHistory90d()) {
+            return list;
+        }
+        for (ProductStock r : s.getProducts()) {
+            if (r.isActive() && r.getSold90d() <= 1 && r.getPhysical() >= 10) {
+                list.add(new DeadStockDto(r.getProductId(), r.getProductName(), (int) r.getPhysical(),
+                        r.getSold90d(), r.getStockValueAtCost()));
             }
         }
-
-        list.sort(Comparator.comparing(DeadStockDto::getTiedUpCapital).reversed());
+        list.sort(Comparator.comparing(DeadStockDto::getTiedUpCapital, Comparator.nullsLast(Comparator.reverseOrder())));
         return list;
     }
 }

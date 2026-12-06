@@ -26,6 +26,8 @@ public class AdminAnalyticsApiController {
     private final com.laptopstore.laptopstore.Service.AiAnalyticsService aiAnalyticsService;
     @org.springframework.beans.factory.annotation.Autowired
     private com.laptopstore.laptopstore.Service.SalesMetricsService salesMetricsService;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.laptopstore.laptopstore.Service.InventoryMetricsService inventoryMetricsService;
 
     public AdminAnalyticsApiController(AnalyticsService analyticsService,
                                       com.laptopstore.laptopstore.Service.InventoryAnalyticsService inventoryAnalyticsService,
@@ -153,6 +155,27 @@ public class AdminAnalyticsApiController {
     @PreAuthorize("hasAnyRole('ADMIN', 'WAREHOUSE')")
     public ResponseEntity<List<InventoryAnalyticsDto>> getInventoryAnalytics() {
         return ResponseEntity.ok(inventoryAnalyticsService.getAllInventoryMetrics());
+    }
+
+    /**
+     * [DEMO-4C] GET /admin/api/analytics/inventory/summary?threshold=5
+     * Tồn vật lý/đang giữ/khả dụng, giá trị tồn theo giá vốn, KPI theo từng sản phẩm, bán chạy/bán chậm.
+     */
+    @GetMapping("/inventory/summary")
+    @PreAuthorize("hasAnyRole('ADMIN', 'WAREHOUSE')")
+    public ResponseEntity<java.util.Map<String, Object>> getInventorySummary(
+            @RequestParam(defaultValue = "5") int threshold,
+            @RequestParam(defaultValue = "30") int windowDays,
+            @RequestParam(defaultValue = "5") int limit) {
+        int safeThreshold = Math.max(0, Math.min(threshold, 1000));
+        int safeLimit = Math.max(1, Math.min(limit, 50));
+        InventorySummaryDto s = inventoryMetricsService.summarize(java.time.LocalDateTime.now(), safeThreshold);
+        java.util.Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("summary", s);
+        body.put("windowDays", windowDays <= 7 ? 7 : (windowDays <= 30 ? 30 : 90));
+        body.put("bestSellers", inventoryMetricsService.bestSellers(s, windowDays, safeLimit));
+        body.put("slowMovers", inventoryMetricsService.slowMovers(s, windowDays, safeLimit));
+        return ResponseEntity.ok(body);
     }
 
     /** GET /admin/api/analytics/inventory/low-stock */

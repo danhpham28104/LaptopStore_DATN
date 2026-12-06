@@ -102,4 +102,26 @@ public interface OrderItemRepository extends JpaRepository<OrderItem, Long> {
     """)
     List<OrderItem> findItemsForAnalytics(@Param("start") java.time.LocalDateTime start,
                                           @Param("end") java.time.LocalDateTime end);
+
+    /**
+     * [DEMO-4C] Số lượng bán THỰC theo từng sản phẩm trong cửa sổ thời gian (chỉ đơn tính doanh thu).
+     * Trả về [productId, SUM(quantity)].
+     */
+    @Query("""
+        SELECT oi.product.id, COALESCE(SUM(oi.quantity), 0)
+        FROM OrderItem oi
+        WHERE oi.order.createdAt >= :start AND oi.order.createdAt <= :end
+          AND oi.order.orderStatus IN :statuses
+        GROUP BY oi.product.id
+    """)
+    List<Object[]> sumUnitsSoldByProduct(@Param("start") java.time.LocalDateTime start,
+                                         @Param("end") java.time.LocalDateTime end,
+                                         @Param("statuses") List<com.laptopstore.laptopstore.enums.OrderStatus> statuses);
+
+    /** [DEMO-4C] Thời điểm đơn tính doanh thu sớm nhất (để biết đã đủ lịch sử bán hàng cho KPI tồn kho hay chưa). */
+    @Query("""
+        SELECT MIN(oi.order.createdAt) FROM OrderItem oi
+        WHERE oi.order.orderStatus IN :statuses
+    """)
+    java.time.LocalDateTime findEarliestSaleAt(@Param("statuses") List<com.laptopstore.laptopstore.enums.OrderStatus> statuses);
 }

@@ -14,6 +14,15 @@ public class InventoryAnalyticsDto {
     private Double daysOfInventory;
     private Double sellThroughRate;
     private String statusLabel;
+    /** [DEMO-4C] Tồn khả dụng = currentStock (vật lý) − reservedStock. */
+    private Integer availableStock;
+    /** [DEMO-4C] Mã trạng thái chuẩn (OUT_OF_STOCK, LOW_STOCK, AT_RISK, SLOW_MOVING, NORMAL, INSUFFICIENT_DATA). */
+    private String status;
+
+    public Integer getAvailableStock() { return availableStock; }
+    public void setAvailableStock(Integer availableStock) { this.availableStock = availableStock; }
+    public String getStatus() { return status; }
+    public void setStatus(String status) { this.status = status; }
 
     public InventoryAnalyticsDto() {}
 

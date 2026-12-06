@@ -37,6 +37,7 @@ public class AdminDashboardController {
     private final com.laptopstore.laptopstore.Repository.OrderRepository orderRepository;
     private final com.laptopstore.laptopstore.Repository.ProductRepository productRepository;
     private final com.laptopstore.laptopstore.Service.SalesMetricsService salesMetricsService;
+    private final com.laptopstore.laptopstore.Service.InventoryMetricsService inventoryMetricsService;
 
     // ===================== DASHBOARD =====================
     @GetMapping
@@ -89,10 +90,18 @@ public class AdminDashboardController {
         long returnedOrders = summary.getReturnedOrders();
         BigDecimal aov = summary.getAverageOrderValue() != null ? summary.getAverageOrderValue() : BigDecimal.ZERO;
 
-        // 🔵 2. Tổng số người dùng & tồn kho
+        // 🔵 2. [DEMO-4C] Người dùng & tồn kho chuẩn hóa (vật lý / đang giữ / khả dụng) từ InventoryMetricsService
         long userCount = userService.countUsers();
-        long stockCount = productService.sumTotalStock();
-        long lowStockCount = productRepository.countLowStockProducts(5);
+        com.laptopstore.laptopstore.dto.InventorySummaryDto inventory = inventoryMetricsService.summarize();
+        long stockCount = inventory.getPhysicalStock();
+        // Sắp hết = sản phẩm ĐANG BÁN có tồn KHẢ DỤNG ≤ 5 (kể cả đã hết) – cùng định nghĩa với trang Phân tích tồn kho
+        long lowStockCount = inventory.getLowStockCount() + inventory.getOutOfStockCount();
+        List<com.laptopstore.laptopstore.dto.InventorySummaryDto.ProductStock> lowStockRows = inventory.getProducts().stream()
+                .filter(r -> r.isActive() && (r.getStatus() == com.laptopstore.laptopstore.dto.InventorySummaryDto.StockStatus.LOW_STOCK
+                        || r.getStatus() == com.laptopstore.laptopstore.dto.InventorySummaryDto.StockStatus.OUT_OF_STOCK))
+                .sorted(java.util.Comparator.comparingLong(com.laptopstore.laptopstore.dto.InventorySummaryDto.ProductStock::getAvailable))
+                .limit(5)
+                .toList();
 
         // 🔵 3. Doanh thu hôm nay (cùng định nghĩa doanh thu thuần) & số đơn mới hôm nay
         BigDecimal todayRevenue = salesMetricsService.summarize(now, now).getNetRevenue();
@@ -113,10 +122,13 @@ public class AdminDashboardController {
                 .map(ps -> new BestSellerDTO(ps.getProductName(), ps.getUnitsSold()))
                 .toList();
         List<Order> recentOrders = orderService.getRecentOrders(5);
-        List<com.laptopstore.laptopstore.entity.Product> lowStockProducts = productService.getLowStockProducts(3);
-        if (lowStockProducts.size() > 5) {
-            lowStockProducts = lowStockProducts.subList(0, 5);
-        }
+        // Giữ thuộc tính cũ (List<Product>) cho template hiện tại; dữ liệu chuẩn nằm ở lowStockRows
+        java.util.Map<Long, com.laptopstore.laptopstore.entity.Product> byId = new java.util.HashMap<>();
+        productRepository.findAllById(lowStockRows.stream()
+                .map(com.laptopstore.laptopstore.dto.InventorySummaryDto.ProductStock::getProductId).toList())
+                .forEach(p -> byId.put(p.getId(), p));
+        List<com.laptopstore.laptopstore.entity.Product> lowStockProducts = lowStockRows.stream()
+                .map(r -> byId.get(r.getProductId())).filter(java.util.Objects::nonNull).toList();
 
         // 🟢 6. Lợi nhuận gộp: chỉ trên phần có giá vốn, KHÔNG trừ voucher lần 2 (doanh thu thuần đã trừ voucher).
         //      null = chưa đủ dữ liệu giá vốn -> giao diện hiển thị "Chưa đủ dữ liệu", không hiển thị 0.
@@ -149,6 +161,11 @@ public class AdminDashboardController {
         model.addAttribute("bestSellers", bestSellers);
         model.addAttribute("recentOrders", recentOrders);
         model.addAttribute("lowStockProducts", lowStockProducts);
+        model.addAttribute("lowStockRows", lowStockRows);
+        model.addAttribute("availableStock", inventory.getAvailableStock());
+        model.addAttribute("reservedStock", inventory.getReservedStock());
+        model.addAttribute("outOfStockCount", inventory.getOutOfStockCount());
+        model.addAttribute("inventorySummary", inventory);
 
         // 🟢 Gross Profit
         model.addAttribute("grossProfit", grossProfit);
