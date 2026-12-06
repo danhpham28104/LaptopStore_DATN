@@ -93,17 +93,17 @@ class OrderServiceTest {
         assertNotNull(order);
         assertEquals(OrderStatus.CHO_XAC_NHAN, order.getOrderStatus());
         assertFalse(order.isInventoryDeducted());
+        assertTrue(order.isInventoryReserved());
         assertEquals("Nguyen Van A", order.getReceiverName());
         assertEquals(BigDecimal.valueOf(40000000), order.getTotalAmount());
-        assertEquals(5, variant.getStock()); // Tồn kho chưa bị trừ khi vừa tạo đơn
+        assertEquals(5, variant.getStock()); // Tồn kho vật lý chưa bị trừ khi vừa tạo đơn
+        assertEquals(2, variant.getReservedStock()); // Đã giữ kho tạm 2 máy để chống đặt vượt tồn đồng thời
         assertEquals(10, product.getStock());
-        verify(productVariantRepository, never()).save(any());
-        verify(productRepository, never()).save(any());
         verify(orderRepository, times(1)).save(any(Order.class));
     }
 
     @Test
-    @DisplayName("Tạo đơn hàng Mua Ngay với QR Code -> CHO_THANH_TOAN, CHƯA trừ kho")
+    @DisplayName("Tạo đơn hàng Mua Ngay với QR Code -> CHO_THANH_TOAN, CHƯA trừ kho vật lý, có giữ kho tạm")
     void testCreateOrderInstant_QR_SetsPendingPaymentWithoutDeductingStock() {
         when(orderRepository.save(any(Order.class))).thenAnswer(i -> i.getArgument(0));
 
@@ -116,10 +116,10 @@ class OrderServiceTest {
         assertNotNull(order);
         assertEquals(OrderStatus.CHO_THANH_TOAN, order.getOrderStatus());
         assertFalse(order.isInventoryDeducted());
+        assertTrue(order.isInventoryReserved());
         assertNotNull(order.getPaymentDeadline());
-        assertEquals(0, variant.getReservedStock());
+        assertEquals(1, variant.getReservedStock());
         assertEquals(5, variant.getStock());
-        verify(productVariantRepository, never()).save(any());
     }
 
     @Test

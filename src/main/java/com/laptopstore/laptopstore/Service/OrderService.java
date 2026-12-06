@@ -128,8 +128,10 @@ public class OrderService {
             throw new IllegalStateException("Đơn hàng " + order.getOrderCode() + " không có sản phẩm nào để xác nhận.");
         }
 
-        // Bước 1: Kiểm tra tồn kho tất cả sản phẩm trước khi trừ
+        // Bước 1: Khóa hàng tồn kho & kiểm tra đủ hàng trước khi trừ
         List<String> insufficientItems = new ArrayList<>();
+        boolean wasReserved = order.isInventoryReserved();
+
         for (OrderItem item : items) {
             Product product = item.getProduct();
             ProductVariant variant = item.getVariant();
@@ -141,16 +143,20 @@ public class OrderService {
             }
 
             if (variant != null) {
-                int available = variant.getStock() != null ? variant.getStock() : 0;
-                if (available < reqQty) {
+                ProductVariant lockedVariant = lockVariant(variant);
+                int physicalStock = lockedVariant.getStock() != null ? lockedVariant.getStock() : 0;
+                int checkStock = wasReserved ? physicalStock : lockedVariant.getAvailableStock();
+                if (checkStock < reqQty) {
                     insufficientItems.add(String.format("%s (%s - %s): cần %d, còn %d",
-                            product.getName(), variant.getColor(), variant.getStorage(), reqQty, available));
+                            product.getName(), lockedVariant.getColor(), lockedVariant.getStorage(), reqQty, checkStock));
                 }
             } else {
-                int available = product.getStock() != null ? product.getStock() : 0;
-                if (available < reqQty) {
+                Product lockedProduct = lockProduct(product);
+                int physicalStock = lockedProduct.getStock() != null ? lockedProduct.getStock() : 0;
+                int checkStock = wasReserved ? physicalStock : lockedProduct.getAvailableStock();
+                if (checkStock < reqQty) {
                     insufficientItems.add(String.format("%s: cần %d, còn %d",
-                            product.getName(), reqQty, available));
+                            lockedProduct.getName(), reqQty, checkStock));
                 }
             }
         }
@@ -162,24 +168,31 @@ public class OrderService {
             throw new IllegalStateException(message);
         }
 
-        // Bước 2: Trừ kho cho toàn bộ sản phẩm trong đơn và ghi lịch sử xuất kho
+        // Bước 2: Trừ kho vật lý (và giải phóng phần reservedStock tương ứng nếu đơn đã giữ kho)
         String actor = (performedBy != null && !performedBy.isBlank()) ? performedBy : "Admin";
         for (OrderItem item : items) {
-            Product product = item.getProduct();
-            ProductVariant variant = item.getVariant();
+            Product product = lockProduct(item.getProduct());
+            ProductVariant variant = item.getVariant() != null ? lockVariant(item.getVariant()) : null;
             int qty = item.getQuantity();
 
             if (variant != null) {
                 int oldVariantStock = variant.getStock() != null ? variant.getStock() : 0;
                 int newVariantStock = oldVariantStock - qty;
                 variant.setStock(newVariantStock);
+                if (wasReserved) {
+                    variant.setReservedStock(Math.max(0, variant.getReservedStock() - qty));
+                }
                 productVariantRepository.save(variant);
 
                 if (product.getVariants() != null && !product.getVariants().isEmpty()) {
                     product.updateTotalStock();
+                    product.updateTotalReservedStock();
                 } else {
                     int oldProdStock = product.getStock() != null ? product.getStock() : 0;
                     product.setStock(Math.max(0, oldProdStock - qty));
+                    if (wasReserved) {
+                        product.setReservedStock(Math.max(0, product.getReservedStock() - qty));
+                    }
                 }
                 productRepository.save(product);
 
@@ -188,13 +201,16 @@ public class OrderService {
                         -qty, newVariantStock, actor,
                         "Xuất kho khi xác nhận đơn hàng " + order.getOrderCode()
                 );
-                log.info("[Inventory][DEDUCT] Đơn={} | SP={} | Biến thể={} - {} | -{} | Tồn biến thể: {} -> {}",
+                log.info("[Inventory][DEDUCT] Đơn={} | SP={} | Biến thể={} - {} | -{} | Tồn biến thể: {} -> {} | Reserved={}",
                         order.getOrderCode(), product.getName(), variant.getColor(), variant.getStorage(),
-                        qty, oldVariantStock, newVariantStock);
+                        qty, oldVariantStock, newVariantStock, variant.getReservedStock());
             } else {
                 int oldStock = product.getStock() != null ? product.getStock() : 0;
                 int newStock = oldStock - qty;
                 product.setStock(newStock);
+                if (wasReserved) {
+                    product.setReservedStock(Math.max(0, product.getReservedStock() - qty));
+                }
                 productRepository.save(product);
 
                 stockLogService.log(
@@ -202,13 +218,75 @@ public class OrderService {
                         -qty, newStock, actor,
                         "Xuất kho khi xác nhận đơn hàng " + order.getOrderCode()
                 );
-                log.info("[Inventory][DEDUCT] Đơn={} | SP={} | -{} | Tồn: {} -> {}",
-                        order.getOrderCode(), product.getName(), qty, oldStock, newStock);
+                log.info("[Inventory][DEDUCT] Đơn={} | SP={} | -{} | Tồn: {} -> {} | Reserved={}",
+                        order.getOrderCode(), product.getName(), qty, oldStock, newStock, product.getReservedStock());
             }
         }
 
+        order.setInventoryReserved(false);
         order.setInventoryDeducted(true);
         log.info("[Inventory][DEDUCT-DONE] Đã trừ kho thành công và đánh dấu inventoryDeducted=true cho đơn {}", order.getOrderCode());
+    }
+
+    /**
+     * Giải phóng tồn kho tạm (reservedStock) khi hủy đơn ở trạng thái chưa trừ kho vật lý.
+     * Idempotent: chỉ chạy khi inventoryReserved == true.
+     */
+    private void releaseReservedInventoryForOrder(Order order, String performedBy, String reasonNote) {
+        if (!order.isInventoryReserved()) {
+            return;
+        }
+        String actor = (performedBy != null && !performedBy.isBlank()) ? performedBy : "System";
+        if (order.getOrderItems() != null) {
+            for (OrderItem item : order.getOrderItems()) {
+                if (item.getProduct() == null) continue;
+                Product product = lockProduct(item.getProduct());
+                ProductVariant variant = item.getVariant() != null ? lockVariant(item.getVariant()) : null;
+                int qty = item.getQuantity();
+
+                if (variant != null) {
+                    int oldReserved = variant.getReservedStock();
+                    int newReserved = Math.max(0, oldReserved - qty);
+                    variant.setReservedStock(newReserved);
+                    productVariantRepository.save(variant);
+                    if (product.getVariants() != null && !product.getVariants().isEmpty()) {
+                        product.updateTotalReservedStock();
+                    } else {
+                        product.setReservedStock(Math.max(0, product.getReservedStock() - qty));
+                    }
+                    productRepository.save(product);
+
+                    stockLogService.logVariant(
+                            product, variant, order, StockLogType.CANCEL_RESTORE,
+                            0, variant.getStock() != null ? variant.getStock() : 0, actor,
+                            reasonNote + " (Giải phóng giữ kho -" + qty + ", tồn khả dụng tăng lại)"
+                    );
+                } else {
+                    int oldReserved = product.getReservedStock();
+                    int newReserved = Math.max(0, oldReserved - qty);
+                    product.setReservedStock(newReserved);
+                    productRepository.save(product);
+
+                    stockLogService.log(
+                            product, order, StockLogType.CANCEL_RESTORE,
+                            0, product.getStock() != null ? product.getStock() : 0, actor,
+                            reasonNote + " (Giải phóng giữ kho -" + qty + ", tồn khả dụng tăng lại)"
+                    );
+                }
+            }
+        }
+        order.setInventoryReserved(false);
+        log.info("[Inventory][RELEASE-RESERVE] Đã giải phóng tồn giữ tạm cho đơn {}", order.getOrderCode());
+    }
+
+    private Product lockProduct(Product product) {
+        if (product == null || product.getId() == null) return product;
+        return productRepository.findByIdForUpdate(product.getId()).orElse(product);
+    }
+
+    private ProductVariant lockVariant(ProductVariant variant) {
+        if (variant == null || variant.getId() == null) return variant;
+        return productVariantRepository.findByIdForUpdate(variant.getId()).orElse(variant);
     }
 
     /**
@@ -334,6 +412,11 @@ public class OrderService {
                     restoreInventoryForOrder(
                             order, actor, StockLogType.CANCEL_RESTORE,
                             "Hoàn kho tự động khi hủy đơn " + order.getOrderCode()
+                    );
+                } else if (order.isInventoryReserved()) {
+                    releaseReservedInventoryForOrder(
+                            order, actor,
+                            "Hủy đơn " + order.getOrderCode()
                     );
                 }
                 break;
@@ -514,36 +597,71 @@ public class OrderService {
 
         BigDecimal total = BigDecimal.ZERO;
 
-        for (CartItem ci : cart.getItems()) {
-            Product p = ci.getProduct();
-            ProductVariant variant = ci.getVariant();
+        // Sắp xếp item theo productId, variantId trước khi khóa bi quan (PESSIMISTIC_WRITE) để tránh deadlock
+        List<CartItem> sortedItems = new ArrayList<>(cart.getItems());
+        sortedItems.sort(java.util.Comparator
+                .comparing((CartItem ci) -> ci.getProduct() != null && ci.getProduct().getId() != null ? ci.getProduct().getId() : 0L)
+                .thenComparing(ci -> ci.getVariant() != null && ci.getVariant().getId() != null ? ci.getVariant().getId() : 0L));
+
+        for (CartItem ci : sortedItems) {
+            Product p = lockProduct(ci.getProduct());
+            if (p == null || p.isDeleted() || !p.isActive()) {
+                throw new IllegalStateException("Sản phẩm '" + (p != null ? p.getName() : "N/A") + "' hiện đang ngừng kinh doanh!");
+            }
             int reqQty = ci.getQuantity();
+            if (reqQty < 1) {
+                throw new IllegalArgumentException("Số lượng đặt hàng không hợp lệ!");
+            }
+
+            ProductVariant variant = ci.getVariant() != null ? lockVariant(ci.getVariant()) : null;
+            if (variant != null && variant.getProduct() != null && !variant.getProduct().getId().equals(p.getId())) {
+                throw new IllegalArgumentException("Biến thể đã chọn không thuộc sản phẩm '" + p.getName() + "'!");
+            }
+            if (variant == null && p.getVariants() != null && !p.getVariants().isEmpty()) {
+                throw new IllegalArgumentException("Vui lòng chọn biến thể cho sản phẩm '" + p.getName() + "'!");
+            }
 
             if (variant != null) {
-                int available = variant.getStock() != null ? variant.getStock() : 0;
+                int available = variant.getAvailableStock();
                 if (available < reqQty) {
                     throw new IllegalStateException("Biến thể '" + p.getName()
                             + " - " + variant.getColor() + " " + variant.getStorage()
-                            + "' không đủ tồn kho (cần " + reqQty + ", còn " + available + ")");
+                            + "' không đủ tồn kho khả dụng (cần " + reqQty + ", còn " + available + ")");
                 }
+                // Giữ kho tạm (chưa trừ tồn kho vật lý) để chặn 2 đơn đồng thời đặt vượt tồn
+                variant.setReservedStock(variant.getReservedStock() + reqQty);
+                productVariantRepository.save(variant);
+                if (p.getVariants() != null && !p.getVariants().isEmpty()) {
+                    p.updateTotalReservedStock();
+                } else {
+                    p.setReservedStock(p.getReservedStock() + reqQty);
+                }
+                productRepository.save(p);
             } else {
-                int available = p.getStock() != null ? p.getStock() : 0;
+                int available = p.getAvailableStock();
                 if (available < reqQty) {
                     throw new IllegalStateException("Sản phẩm '" + p.getName()
-                            + "' không đủ tồn kho (cần " + reqQty + ", còn " + available + ")");
+                            + "' không đủ tồn kho khả dụng (cần " + reqQty + ", còn " + available + ")");
                 }
+                p.setReservedStock(p.getReservedStock() + reqQty);
+                productRepository.save(p);
             }
+
+            // Luôn tính lại giá bán hiện tại từ Backend (không tin unitPriceAtAdd cũ hay frontend)
+            BigDecimal currentUnitPrice = p.getFinalPrice();
 
             OrderItem oi = new OrderItem();
             oi.setProduct(p);
             oi.setVariant(variant);
             oi.setQuantity(reqQty);
-            oi.setPrice(ci.getUnitPriceAtAdd());
+            oi.setPrice(currentUnitPrice);
             oi.recalc();
 
             order.addItem(oi);
             total = total.add(oi.getLineTotal());
         }
+
+        order.setInventoryReserved(true);
 
         total = applyVoucherIfValid(order, total, voucherCode);
         order.setTotalAmount(total);
@@ -558,6 +676,20 @@ public class OrderService {
 
         Order saved = orderRepository.save(order);
         paymentRepository.save(payment);
+
+        // Ghi nhật ký giữ kho tạm (RESERVE)
+        String actorName = user != null ? user.getUsername() : "Customer";
+        for (OrderItem oi : saved.getOrderItems()) {
+            if (oi.getVariant() != null) {
+                stockLogService.logVariant(oi.getProduct(), oi.getVariant(), saved, StockLogType.RESERVE,
+                        0, oi.getVariant().getStock() != null ? oi.getVariant().getStock() : 0, actorName,
+                        "Giữ kho tạm (" + oi.getQuantity() + " máy) cho đơn hàng " + saved.getOrderCode());
+            } else {
+                stockLogService.log(oi.getProduct(), saved, StockLogType.RESERVE,
+                        0, oi.getProduct().getStock() != null ? oi.getProduct().getStock() : 0, actorName,
+                        "Giữ kho tạm (" + oi.getQuantity() + " máy) cho đơn hàng " + saved.getOrderCode());
+            }
+        }
 
         // 🔹 Ghi VoucherUsage nếu đơn có dùng voucher
         saveVoucherUsageIfApplied(saved);
@@ -598,21 +730,45 @@ public class OrderService {
     ) {
         if (user == null) throw new RuntimeException("Người dùng không hợp lệ");
         if (product == null) throw new RuntimeException("Sản phẩm không tồn tại");
-        if (quantity <= 0) quantity = 1;
+        if (quantity < 1) throw new IllegalArgumentException("Số lượng đặt hàng phải lớn hơn hoặc bằng 1!");
 
-        if (variant != null) {
-            int available = variant.getStock() != null ? variant.getStock() : 0;
+        Product lockedProduct = lockProduct(product);
+        if (lockedProduct.isDeleted() || !lockedProduct.isActive()) {
+            throw new IllegalStateException("Sản phẩm '" + lockedProduct.getName() + "' hiện đang ngừng kinh doanh!");
+        }
+
+        ProductVariant lockedVariant = variant != null ? lockVariant(variant) : null;
+        if (lockedVariant != null && lockedVariant.getProduct() != null
+                && !lockedVariant.getProduct().getId().equals(lockedProduct.getId())) {
+            throw new IllegalArgumentException("Biến thể đã chọn không thuộc sản phẩm '" + lockedProduct.getName() + "'!");
+        }
+        if (lockedVariant == null && lockedProduct.getVariants() != null && !lockedProduct.getVariants().isEmpty()) {
+            throw new IllegalArgumentException("Vui lòng chọn biến thể cho sản phẩm '" + lockedProduct.getName() + "'!");
+        }
+
+        if (lockedVariant != null) {
+            int available = lockedVariant.getAvailableStock();
             if (available < quantity) {
-                throw new IllegalStateException("Biến thể '" + product.getName()
-                        + " - " + variant.getColor() + " " + variant.getStorage()
-                        + "' không đủ tồn kho (cần " + quantity + ", còn " + available + ")");
+                throw new IllegalStateException("Biến thể '" + lockedProduct.getName()
+                        + " - " + lockedVariant.getColor() + " " + lockedVariant.getStorage()
+                        + "' không đủ tồn kho khả dụng (cần " + quantity + ", còn " + available + ")");
             }
+            lockedVariant.setReservedStock(lockedVariant.getReservedStock() + quantity);
+            productVariantRepository.save(lockedVariant);
+            if (lockedProduct.getVariants() != null && !lockedProduct.getVariants().isEmpty()) {
+                lockedProduct.updateTotalReservedStock();
+            } else {
+                lockedProduct.setReservedStock(lockedProduct.getReservedStock() + quantity);
+            }
+            productRepository.save(lockedProduct);
         } else {
-            int available = product.getStock() != null ? product.getStock() : 0;
+            int available = lockedProduct.getAvailableStock();
             if (available < quantity) {
-                throw new IllegalStateException("Sản phẩm '" + product.getName()
-                        + "' không đủ tồn kho (cần " + quantity + ", còn " + available + ")");
+                throw new IllegalStateException("Sản phẩm '" + lockedProduct.getName()
+                        + "' không đủ tồn kho khả dụng (cần " + quantity + ", còn " + available + ")");
             }
+            lockedProduct.setReservedStock(lockedProduct.getReservedStock() + quantity);
+            productRepository.save(lockedProduct);
         }
 
         Order order = new Order();
@@ -622,6 +778,7 @@ public class OrderService {
         order.setShippingAddress(shippingAddress);
         order.setReceiverPhone(receiverPhone);
         order.setInventoryDeducted(false);
+        order.setInventoryReserved(true);
         order.setCreatedAt(LocalDateTime.now());
 
         boolean isOnlinePrepay = (paymentMethod == PaymentMethod.QR_CODE || paymentMethod == PaymentMethod.SEPAY);
@@ -634,10 +791,10 @@ public class OrderService {
 
         OrderItem orderItem = new OrderItem();
         orderItem.setOrder(order);
-        orderItem.setProduct(product);
-        orderItem.setVariant(variant);
+        orderItem.setProduct(lockedProduct);
+        orderItem.setVariant(lockedVariant);
         orderItem.setQuantity(quantity);
-        orderItem.setPrice(product.getFinalPrice());
+        orderItem.setPrice(lockedProduct.getFinalPrice());
         orderItem.recalc();
 
         order.addItem(orderItem);
@@ -656,6 +813,17 @@ public class OrderService {
 
         Order savedOrder = orderRepository.save(order);
         paymentRepository.save(payment);
+
+        String actorName = user.getUsername() != null ? user.getUsername() : "Customer";
+        if (lockedVariant != null) {
+            stockLogService.logVariant(lockedProduct, lockedVariant, savedOrder, StockLogType.RESERVE,
+                    0, lockedVariant.getStock() != null ? lockedVariant.getStock() : 0, actorName,
+                    "Giữ kho tạm (" + quantity + " máy) cho đơn Mua ngay " + savedOrder.getOrderCode());
+        } else {
+            stockLogService.log(lockedProduct, savedOrder, StockLogType.RESERVE,
+                    0, lockedProduct.getStock() != null ? lockedProduct.getStock() : 0, actorName,
+                    "Giữ kho tạm (" + quantity + " máy) cho đơn Mua ngay " + savedOrder.getOrderCode());
+        }
 
         // 🔹 Ghi VoucherUsage nếu đơn có dùng voucher
         saveVoucherUsageIfApplied(savedOrder);

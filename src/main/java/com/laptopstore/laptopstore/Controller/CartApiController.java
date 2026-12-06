@@ -96,12 +96,23 @@ public class CartApiController {
             }
         }
 
-        // Parse quantity (default = 1)
+        // Parse quantity (default = 1, reject <= 0)
         int quantity = 1;
         if (body.get("quantity") != null) {
             try {
-                quantity = Math.max(1, Integer.parseInt(body.get("quantity").toString()));
-            } catch (Exception ignored) {}
+                quantity = Integer.parseInt(body.get("quantity").toString());
+            } catch (Exception e) {
+                return ResponseEntity.badRequest().body(Map.of(
+                        "success", false,
+                        "message", "Số lượng không hợp lệ"
+                ));
+            }
+            if (quantity < 1) {
+                return ResponseEntity.badRequest().body(Map.of(
+                        "success", false,
+                        "message", "Số lượng sản phẩm phải lớn hơn hoặc bằng 1"
+                ));
+            }
         }
 
         try {
@@ -112,28 +123,38 @@ public class CartApiController {
             Product product = productService.getProductById(productId)
                     .orElseThrow(() -> new RuntimeException("Không tìm thấy sản phẩm ID=" + productId));
 
+            if (!product.isActive() || product.isDeleted()) {
+                return ResponseEntity.badRequest().body(Map.of(
+                        "success", false,
+                        "message", "Sản phẩm '" + product.getName() + "' hiện đang ngừng kinh doanh"
+                ));
+            }
+
             Cart cart = cartService.getCartByUserId(user.getId())
                     .orElseGet(() -> cartService.createCartForUser(user));
 
-            // Xác định variant
+            // Xác định variant & kiểm tra thuộc đúng sản phẩm
             ProductVariant variant = null;
             if (variantId != null) {
                 variant = productVariantService.getVariantById(variantId).orElse(null);
+                if (variant == null || variant.getProduct() == null || !variant.getProduct().getId().equals(productId)) {
+                    return ResponseEntity.badRequest().body(Map.of(
+                            "success", false,
+                            "message", "Biến thể đã chọn không thuộc sản phẩm này"
+                    ));
+                }
             }
 
-            // Nếu không có variantId, tự chọn variant còn hàng
+            // Nếu không có variantId, tự chọn variant còn tồn khả dụng > 0
             if (variant == null && product.getVariants() != null && !product.getVariants().isEmpty()) {
-                // Ưu tiên variant có stock > 0
                 variant = product.getVariants().stream()
-                        .filter(v -> v.getStock() != null && v.getStock() > 0)
+                        .filter(v -> v.getAvailableStock() > 0)
                         .findFirst()
                         .orElse(product.getVariants().get(0));
             }
 
-            // Kiểm tra hàng tồn kho
-            int availableStock = (variant != null) ? (variant.getStock() != null ? variant.getStock() : 0) : (product.getStock() != null ? product.getStock() : 0);
-            int reservedStock = (variant != null) ? (variant.getReservedStock() != null ? variant.getReservedStock() : 0) : (product.getReservedStock() != null ? product.getReservedStock() : 0);
-            int realAvailable = availableStock - reservedStock;
+            // Kiểm tra hàng tồn kho khả dụng (stock - reservedStock)
+            int realAvailable = (variant != null) ? variant.getAvailableStock() : product.getAvailableStock();
 
             int currentInCart = 0;
             if (cart.getItems() != null) {

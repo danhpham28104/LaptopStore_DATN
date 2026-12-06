@@ -219,7 +219,22 @@ public class Product {
     public void setStock(Integer stock) { this.stock = (stock != null) ? stock : 0; }
 
     public Integer getReservedStock() { return reservedStock != null ? reservedStock : 0; }
-    public void setReservedStock(Integer reservedStock) { this.reservedStock = (reservedStock != null) ? reservedStock : 0; }
+    public void setReservedStock(Integer reservedStock) { this.reservedStock = (reservedStock != null) ? Math.max(0, reservedStock) : 0; }
+
+    @Transient
+    public int getAvailableStock() {
+        int s = (stock != null) ? stock : 0;
+        int r = (reservedStock != null) ? reservedStock : 0;
+        return Math.max(0, s - r);
+    }
+
+    public void updateTotalReservedStock() {
+        if (variants != null && !variants.isEmpty()) {
+            this.reservedStock = variants.stream()
+                    .mapToInt(v -> v.getReservedStock() != null ? v.getReservedStock() : 0)
+                    .sum();
+        }
+    }
 
     public java.math.BigDecimal getImportPrice() { return importPrice; }
     public void setImportPrice(java.math.BigDecimal importPrice) { this.importPrice = importPrice; }

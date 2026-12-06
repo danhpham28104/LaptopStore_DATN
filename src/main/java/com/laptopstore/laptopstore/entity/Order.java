@@ -54,9 +54,13 @@ public class Order {
     @Column(length = 30, nullable = false)
     private OrderStatus orderStatus = OrderStatus.CHO_XAC_NHAN;
 
-    // 🔹 Cờ đánh dấu đơn hàng đã được trừ tồn kho hay chưa (chống trừ kho hoặc hoàn kho nhiều lần)
+    // 🔹 Cờ đánh dấu đơn hàng đã được trừ tồn kho vật lý hay chưa (chống trừ kho hoặc hoàn kho nhiều lần)
     @Column(name = "inventory_deducted", nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
     private Boolean inventoryDeducted = false;
+
+    // 🔹 Cờ đánh dấu đơn hàng đang giữ tồn kho tạm (reservedStock) trong khi chờ thanh toán / chờ xác nhận
+    @Column(name = "inventory_reserved", nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
+    private Boolean inventoryReserved = false;
 
     @CreationTimestamp
     @Column(nullable = false, updatable = false)
@@ -223,6 +227,18 @@ public class Order {
 
     public void setInventoryDeducted(Boolean inventoryDeducted) {
         this.inventoryDeducted = Boolean.TRUE.equals(inventoryDeducted);
+    }
+
+    public Boolean getInventoryReserved() {
+        return inventoryReserved != null ? inventoryReserved : false;
+    }
+
+    public boolean isInventoryReserved() {
+        return Boolean.TRUE.equals(inventoryReserved);
+    }
+
+    public void setInventoryReserved(Boolean inventoryReserved) {
+        this.inventoryReserved = Boolean.TRUE.equals(inventoryReserved);
     }
 
     public boolean isLockedForEdit() {

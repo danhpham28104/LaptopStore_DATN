@@ -51,8 +51,12 @@ public class CartController {
 
         cart.setItems(cartItemRepository.findByCart_Id(cart.getId()));
 
-        System.out.println("🛒 Cart ID: " + cart.getId() + " có " + cart.getItems().size() + " item(s)");
-
+        // Đồng bộ giá mới nhất từ Backend & thông báo nếu giá sản phẩm đã thay đổi
+        java.util.List<String> priceChanges = cartService.syncCartPrices(cart);
+        if (!priceChanges.isEmpty()) {
+            model.addAttribute("warning", String.join(" ", priceChanges));
+            model.addAttribute("priceChanges", priceChanges);
+        }
 
         //  Tính lại tổng tiền
         cart.recalcTotals();
@@ -82,19 +86,36 @@ public class CartController {
         Cart cart = cartService.getCartByUserId(user.getId())
                 .orElseGet(() -> cartService.createCartForUser(user));
 
+        if (quantity < 1) {
+            redirectAttributes.addFlashAttribute("error", "Số lượng sản phẩm phải lớn hơn hoặc bằng 1!");
+            return "redirect:/product/" + productId;
+        }
+
         Product product = productService.getProductById(productId)
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy sản phẩm"));
 
-        ProductVariant variant = null;
-        if (variantId != null) {
-            variant = productVariantService.getVariantById(variantId)
-                    .orElseThrow(() -> new RuntimeException("Không tìm thấy phiên bản"));
+        if (!product.isActive() || product.isDeleted()) {
+            redirectAttributes.addFlashAttribute("error", "Sản phẩm '" + product.getName() + "' hiện đang ngừng kinh doanh!");
+            return "redirect:/home";
         }
 
-        // Kiểm tra stock
-        int availableStock = (variant != null) ? (variant.getStock() != null ? variant.getStock() : 0) : (product.getStock() != null ? product.getStock() : 0);
-        int reservedStock = (variant != null) ? (variant.getReservedStock() != null ? variant.getReservedStock() : 0) : (product.getReservedStock() != null ? product.getReservedStock() : 0);
-        int realAvailable = availableStock - reservedStock;
+        ProductVariant variant = null;
+        if (variantId != null) {
+            variant = productVariantService.getVariantById(variantId).orElse(null);
+            if (variant == null || variant.getProduct() == null || !variant.getProduct().getId().equals(productId)) {
+                redirectAttributes.addFlashAttribute("error", "Biến thể đã chọn không hợp lệ hoặc không thuộc sản phẩm này!");
+                return "redirect:/product/" + productId;
+            }
+        } else if (product.getVariants() != null && !product.getVariants().isEmpty()) {
+            variant = product.getVariants().stream()
+                    .filter(v -> v.getAvailableStock() > 0)
+                    .findFirst()
+                    .orElse(product.getVariants().get(0));
+            variantId = variant.getId();
+        }
+
+        // Kiểm tra tồn khả dụng thống nhất: stock - reservedStock
+        int realAvailable = (variant != null) ? variant.getAvailableStock() : product.getAvailableStock();
 
         int currentInCart = 0;
         if (cart.getItems() != null) {
@@ -161,17 +182,21 @@ public class CartController {
             Product product = item.getProduct();
             ProductVariant variant = item.getVariant();
 
-            int availableStock = (variant != null) ? (variant.getStock() != null ? variant.getStock() : 0) : (product.getStock() != null ? product.getStock() : 0);
-            int reservedStock = (variant != null) ? (variant.getReservedStock() != null ? variant.getReservedStock() : 0) : (product.getReservedStock() != null ? product.getReservedStock() : 0);
-            int realAvailable = availableStock - reservedStock;
+            if (product == null || product.isDeleted() || !product.isActive()) {
+                redirectAttributes.addFlashAttribute("error", "Sản phẩm này hiện đã ngừng kinh doanh!");
+                return "redirect:/cart";
+            }
+
+            int realAvailable = (variant != null) ? variant.getAvailableStock() : product.getAvailableStock();
 
             if (newQty > realAvailable) {
                 redirectAttributes.addFlashAttribute("error",
-                        "Sản phẩm '" + product.getName() + "' không đủ tồn kho. Còn lại: " + realAvailable);
+                        "Sản phẩm '" + product.getName() + "' không đủ tồn kho khả dụng. Còn lại: " + realAvailable);
                 return "redirect:/cart";
             }
 
             item.setQuantity(newQty);
+            item.setUnitPriceAtAdd(product.getFinalPrice());
             item.recalc();
 
             Cart cart = item.getCart();

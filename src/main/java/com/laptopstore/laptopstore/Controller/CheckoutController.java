@@ -3,15 +3,18 @@ package com.laptopstore.laptopstore.Controller;
 import com.laptopstore.laptopstore.Service.*;
 import com.laptopstore.laptopstore.entity.*;
 import com.laptopstore.laptopstore.Repository.UserRepository;
-import com.laptopstore.laptopstore.enums.PaymentMethod; //  THÊM PaymentMethod
+import com.laptopstore.laptopstore.enums.PaymentMethod;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
+import java.math.BigDecimal;
 import java.security.Principal;
+import java.util.List;
 
 @Controller
 @RequestMapping("/checkout")
@@ -27,7 +30,7 @@ public class CheckoutController {
 
     /**  Trang checkout chính — thanh toán toàn giỏ hàng */
     @GetMapping
-    public String showCheckout(Model model, HttpServletRequest request, Principal principal) {
+    public String showCheckout(Model model, HttpServletRequest request, Principal principal, RedirectAttributes redirectAttributes) {
         if (principal == null) return "redirect:/login";
 
         CsrfToken csrfToken = (CsrfToken) request.getAttribute("_csrf");
@@ -38,14 +41,26 @@ public class CheckoutController {
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy user"));
 
         Cart cart = cartService.getOrCreateCart(user);
+        if (cart.getItems() == null || cart.getItems().isEmpty()) {
+            redirectAttributes.addFlashAttribute("warning", "Giỏ hàng của bạn đang trống.");
+            return "redirect:/cart";
+        }
+
+        // Đồng bộ giá mới nhất từ Backend & cảnh báo nếu giá đã thay đổi
+        List<String> priceChanges = cartService.syncCartPrices(cart);
+        if (!priceChanges.isEmpty()) {
+            model.addAttribute("priceChangeWarning", String.join(" ", priceChanges));
+            model.addAttribute("priceChanged", true);
+        }
 
         Address defaultAddress = addressService.getDefaultAddress(user.getId());
 
         model.addAttribute("addresses", addressService.getAddressesByUser(user.getId()));
-        model.addAttribute("defaultAddress", addressService.getDefaultAddress(user.getId()));
+        model.addAttribute("defaultAddress", defaultAddress);
 
         model.addAttribute("user", user);
         model.addAttribute("cart", cart);
+        model.addAttribute("expectedSubtotal", cart.getSubtotal());
         model.addAttribute("pageTitle", "Thanh toán – LaptopStore");
 
         // 🔹 Track BEGIN_CHECKOUT
@@ -65,10 +80,16 @@ public class CheckoutController {
                          @RequestParam(defaultValue = "1") int quantity,
                          Model model,
                          HttpServletRequest request,
-                         Principal principal) {
+                         Principal principal,
+                         RedirectAttributes redirectAttributes) {
 
         //  Chưa đăng nhập
         if (principal == null) return "redirect:/login";
+
+        if (quantity < 1) {
+            redirectAttributes.addFlashAttribute("error", "Số lượng đặt mua phải lớn hơn hoặc bằng 1!");
+            return "redirect:/product/" + productId;
+        }
 
         // CSRF
         CsrfToken csrfToken = (CsrfToken) request.getAttribute("_csrf");
@@ -82,14 +103,37 @@ public class CheckoutController {
         Product product = productService.getProductById(productId)
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy sản phẩm ID = " + productId));
 
-        // Lấy biến thể nếu có chọn
+        if (!product.isActive() || product.isDeleted()) {
+            redirectAttributes.addFlashAttribute("error", "Sản phẩm '" + product.getName() + "' hiện đang ngừng kinh doanh!");
+            return "redirect:/home";
+        }
+
+        // Lấy biến thể nếu có chọn & xác minh thuộc đúng sản phẩm
         ProductVariant selectedVariant = null;
         if (variantId != null) {
+            final Long reqVariantId = variantId;
             selectedVariant = product.getVariants()
                     .stream()
-                    .filter(v -> v.getId().equals(variantId))
+                    .filter(v -> v.getId().equals(reqVariantId))
                     .findFirst()
                     .orElse(null);
+            if (selectedVariant == null) {
+                redirectAttributes.addFlashAttribute("error", "Biến thể đã chọn không thuộc sản phẩm này!");
+                return "redirect:/product/" + productId;
+            }
+        } else if (product.getVariants() != null && !product.getVariants().isEmpty()) {
+            selectedVariant = product.getVariants().stream()
+                    .filter(v -> v.getAvailableStock() > 0)
+                    .findFirst()
+                    .orElse(product.getVariants().get(0));
+            variantId = selectedVariant.getId();
+        }
+
+        int availableStock = (selectedVariant != null) ? selectedVariant.getAvailableStock() : product.getAvailableStock();
+        if (availableStock < quantity) {
+            redirectAttributes.addFlashAttribute("error",
+                    "Sản phẩm '" + product.getName() + "' không đủ tồn kho khả dụng (còn " + availableStock + ")!");
+            return "redirect:/product/" + productId;
         }
 
         // Lấy danh sách địa chỉ
@@ -99,6 +143,7 @@ public class CheckoutController {
         // Gửi dữ liệu xuống view
         model.addAttribute("user", user);
         model.addAttribute("finalPrice", product.getFinalPrice());
+        model.addAttribute("expectedUnitPrice", product.getFinalPrice());
         model.addAttribute("product", product);
         model.addAttribute("quantity", quantity);
         model.addAttribute("variantId", variantId);
@@ -117,8 +162,12 @@ public class CheckoutController {
                              @RequestParam(required = false) String voucherCode,
                              @RequestParam(required = false) Long productId,
                              @RequestParam(required = false, defaultValue = "1") int quantity,
+                             @RequestParam(required = false) BigDecimal expectedSubtotal,
+                             @RequestParam(required = false) BigDecimal expectedUnitPrice,
+                             @RequestParam(required = false, defaultValue = "false") boolean confirmPriceChange,
                              Principal principal,
-                             HttpServletRequest request) {
+                             HttpServletRequest request,
+                             RedirectAttributes redirectAttributes) {
 
         if (principal == null) return "redirect:/login";
 
@@ -142,27 +191,67 @@ public class CheckoutController {
         String receiverPhone = address.getPhone();
 
         Order order;
-        // Mua ngay
-        if (productId != null) {
-            Product product = productService.getProductById(productId)
-                    .orElseThrow(() -> new RuntimeException("Không tìm thấy sản phẩm"));
+        try {
+            // Mua ngay
+            if (productId != null) {
+                Product product = productService.getProductById(productId)
+                        .orElseThrow(() -> new IllegalStateException("Không tìm thấy sản phẩm!"));
 
-            ProductVariant variant = null;
-            if (variantId != null) {
-                variant = product.getVariants()
-                        .stream()
-                        .filter(v -> v.getId().equals(variantId))
-                        .findFirst()
-                        .orElse(null);
+                if (!product.isActive() || product.isDeleted()) {
+                    redirectAttributes.addFlashAttribute("error", "Sản phẩm '" + product.getName() + "' hiện đang ngừng kinh doanh!");
+                    return "redirect:/home";
+                }
+
+                // Kiểm tra giá có thay đổi kể từ lúc khách mở trang Mua ngay không
+                if (expectedUnitPrice != null && expectedUnitPrice.compareTo(product.getFinalPrice()) != 0 && !confirmPriceChange) {
+                    redirectAttributes.addFlashAttribute("priceChangeWarning",
+                            "Giá sản phẩm '" + product.getName() + "' vừa được cập nhật mới. Vui lòng kiểm tra lại giá và xác nhận đặt hàng!");
+                    redirectAttributes.addFlashAttribute("priceChanged", true);
+                    String redirectUrl = "redirect:/checkout/buy-now?productId=" + productId + "&quantity=" + quantity;
+                    if (variantId != null) redirectUrl += "&variantId=" + variantId;
+                    return redirectUrl;
+                }
+
+                ProductVariant variant = null;
+                if (variantId != null) {
+                    variant = product.getVariants()
+                            .stream()
+                            .filter(v -> v.getId().equals(variantId))
+                            .findFirst()
+                            .orElse(null);
+                    if (variant == null) {
+                        redirectAttributes.addFlashAttribute("error", "Biến thể đã chọn không thuộc sản phẩm này!");
+                        return "redirect:/product/" + productId;
+                    }
+                }
+
+                order = orderService.createOrderInstant(user, product, variant, quantity,
+                        receiverName, fullAddress, receiverPhone, paymentMethod, voucherCode);
             }
+            // Giỏ hàng
+            else {
+                Cart cart = cartService.getOrCreateCart(user);
+                List<String> priceChanges = cartService.syncCartPrices(cart);
+                boolean subtotalDrifted = (expectedSubtotal != null && expectedSubtotal.compareTo(cart.getSubtotal()) != 0);
 
-            order = orderService.createOrderInstant(user, product, variant, quantity,
-                    receiverName, fullAddress, receiverPhone, paymentMethod, voucherCode);
-        }
-        // Giỏ hàng
-        else {
-            order = orderService.createOrderFromCart(user,
-                    receiverName, fullAddress, receiverPhone, paymentMethod, voucherCode);
+                if ((!priceChanges.isEmpty() || subtotalDrifted) && !confirmPriceChange) {
+                    String warningMsg = !priceChanges.isEmpty()
+                            ? String.join(" ", priceChanges) + " Vui lòng kiểm tra lại tổng tiền và xác nhận trước khi đặt hàng!"
+                            : "Giá sản phẩm trong giỏ hàng vừa được cập nhật mới. Vui lòng kiểm tra lại tổng tiền và xác nhận trước khi đặt hàng!";
+                    redirectAttributes.addFlashAttribute("priceChangeWarning", warningMsg);
+                    redirectAttributes.addFlashAttribute("priceChanged", true);
+                    return "redirect:/checkout";
+                }
+
+                order = orderService.createOrderFromCart(user,
+                        receiverName, fullAddress, receiverPhone, paymentMethod, voucherCode);
+            }
+        } catch (IllegalStateException ex) {
+            redirectAttributes.addFlashAttribute("error", ex.getMessage());
+            if (productId != null) {
+                return "redirect:/product/" + productId;
+            }
+            return "redirect:/checkout";
         }
 
         // 🔹 Track ORDER_CREATED event

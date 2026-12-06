@@ -53,11 +53,22 @@
 
         <!-- 🧾 Thông tin khách hàng -->
         <div class="col-lg-7">
+          <div th:if="${error}" class="alert alert-danger alert-dismissible fade show mb-3" role="alert">
+            <i class="bi bi-exclamation-triangle-fill me-2"></i><span th:text="${error}"></span>
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+          </div>
+          <div th:if="${priceChangeWarning}" class="alert alert-warning mb-3" role="alert">
+            <i class="bi bi-info-circle-fill me-2"></i>
+            <strong>Thông báo cập nhật giá:</strong>
+            <span th:text="${priceChangeWarning}"></span>
+          </div>
+
           <form th:action="@{/checkout/place}" method="post" class="checkout-form">
             <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}" />
             <input type="hidden" name="productId" th:value="${product.id}">
             <input type="hidden" name="quantity" th:value="${quantity}">
             <input type="hidden" name="variantId" th:value="${variantId}">
+            <input type="hidden" name="expectedUnitPrice" th:value="${expectedUnitPrice != null ? expectedUnitPrice : finalPrice}">
 
             <!-- Thông tin giao hàng -->
             <!-- 🧾 CHỌN ĐỊA CHỈ -->
@@ -162,6 +173,12 @@
                 <h3>Xác nhận đặt hàng</h3>
               </div>
               <div class="section-content">
+                <div class="form-check mb-3" th:if="${priceChanged}">
+                  <input class="form-check-input" type="checkbox" id="confirmPriceChange" name="confirmPriceChange" value="true" required>
+                  <label class="form-check-label fw-semibold text-warning-emphasis" for="confirmPriceChange">
+                    Tôi đã xem và xác nhận đặt hàng với giá cập nhật mới nhất
+                  </label>
+                </div>
                 <div class="form-check mb-3">
                   <input class="form-check-input" type="checkbox" id="terms" required>
                   <label class="form-check-label" for="terms">

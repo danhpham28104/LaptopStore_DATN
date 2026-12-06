@@ -13,6 +13,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.text.NumberFormat;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 @Service
@@ -78,11 +83,70 @@ public class CartService {
     }
 
     /**
-     * Thêm / gộp sản phẩm vào giỏ
+     * Kiểm tra sản phẩm, biến thể và số lượng trước khi thêm giỏ hàng / mua ngay.
+     */
+    public void validateProductAndVariantForPurchase(Product product, ProductVariant variant, int quantity) {
+        if (product == null || product.isDeleted() || !product.isActive()) {
+            throw new IllegalStateException("Sản phẩm hiện không còn kinh doanh hoặc đã bị ẩn.");
+        }
+        if (quantity < 1) {
+            throw new IllegalArgumentException("Số lượng sản phẩm phải lớn hơn hoặc bằng 1.");
+        }
+        if (variant != null && (variant.getProduct() == null || !variant.getProduct().getId().equals(product.getId()))) {
+            throw new IllegalArgumentException("Biến thể đã chọn không thuộc sản phẩm này.");
+        }
+        if (variant == null && product.getVariants() != null && !product.getVariants().isEmpty()) {
+            throw new IllegalArgumentException("Vui lòng chọn biến thể (màu sắc / dung lượng) cho sản phẩm '" + product.getName() + "'.");
+        }
+    }
+
+    /**
+     * Đồng bộ giá hiện tại của sản phẩm vào toàn bộ CartItem trong giỏ hàng.
+     * Trả về danh sách thông báo các sản phẩm có thay đổi giá để thông báo và yêu cầu khách xác nhận trước khi đặt đơn.
+     */
+    @Transactional
+    public List<String> syncCartPrices(Cart cart) {
+        List<String> priceChanges = new ArrayList<>();
+        if (cart == null || cart.getItems() == null || cart.getItems().isEmpty()) {
+            return priceChanges;
+        }
+
+        NumberFormat nf = NumberFormat.getNumberInstance(new Locale("vi", "VN"));
+        boolean modified = false;
+
+        for (CartItem item : cart.getItems()) {
+            Product product = item.getProduct();
+            if (product == null) continue;
+            BigDecimal currentPrice = product.getFinalPrice();
+            BigDecimal oldPrice = item.getUnitPriceAtAdd();
+            if (oldPrice == null || oldPrice.compareTo(currentPrice) != 0) {
+                if (oldPrice != null && oldPrice.compareTo(BigDecimal.ZERO) > 0) {
+                    priceChanges.add(String.format(
+                            "Giá sản phẩm '%s' đã thay đổi từ %s ₫ sang %s ₫.",
+                            product.getName(), nf.format(oldPrice), nf.format(currentPrice)
+                    ));
+                }
+                item.setUnitPriceAtAdd(currentPrice);
+                item.recalc();
+                modified = true;
+            }
+        }
+
+        if (modified) {
+            cart.recalcTotals();
+            cartRepository.save(cart);
+        }
+        return priceChanges;
+    }
+
+    /**
+     * Thêm / gộp sản phẩm vào giỏ (luôn cập nhật theo giá bán hiện tại từ Backend)
      */
     @Transactional
     public Cart addToCart(Cart cart, Product product, ProductVariant variant, int quantity) {
-        int addQty = Math.max(1, quantity);
+        if (quantity < 1) {
+            throw new IllegalArgumentException("Số lượng phải lớn hơn hoặc bằng 1.");
+        }
 
         Optional<CartItem> existingOpt = cart.getItems().stream()
                 .filter(i -> i.getProduct().getId().equals(product.getId())
@@ -93,9 +157,10 @@ public class CartService {
 
         CartItem item;
         if (existingOpt.isPresent()) {
-            // Đã có → cộng dồn
+            // Đã có → cộng dồn & cập nhật đơn giá mới nhất
             item = existingOpt.get();
-            item.setQuantity(item.getQuantity() + addQty);
+            item.setQuantity(item.getQuantity() + quantity);
+            item.setUnitPriceAtAdd(product.getFinalPrice());
             item.recalc();
         } else {
             // Chưa có → tạo mới
@@ -103,7 +168,7 @@ public class CartService {
             item.setCart(cart);
             item.setProduct(product);
             item.setVariant(variant);
-            item.setQuantity(addQty);
+            item.setQuantity(quantity);
             item.setUnitPriceAtAdd(product.getFinalPrice());
             item.recalc();
             cart.getItems().add(item);
