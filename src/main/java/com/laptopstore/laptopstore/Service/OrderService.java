@@ -696,7 +696,14 @@ public class OrderService {
         Cart cart = cartRepository.findByUserIdForUpdate(user.getId())
                 .orElseThrow(() -> new IllegalStateException("Không tìm thấy giỏ hàng"));
 
-        if (cart.getItems() == null || cart.getItems().isEmpty()) {
+        // [DEMO-4E-A] Đọc lại các món trong giỏ từ DB SAU khi đã khóa. Không dùng cart.getItems(): với
+        // open-in-view, controller đã nạp giỏ vào persistence context (syncCartPrices) trước giao dịch này,
+        // nên collection có thể là bản cũ – request trùng sẽ không thấy giỏ đã bị request trước làm trống.
+        List<CartItem> cartItems = cartItemRepository.findByCart_Id(cart.getId());
+        // Giữ hành vi cũ: khởi tạo collection ngay trong phiên này (cuối hàm gọi cart.getItems().clear();
+        // một số truy vấn @Modifying(clearAutomatically) ở giữa có thể làm cart bị tách khỏi phiên).
+        org.hibernate.Hibernate.initialize(cart.getItems());
+        if (cartItems == null || cartItems.isEmpty()) {
             throw new IllegalStateException("Giỏ hàng trống hoặc đơn hàng vừa được tạo. Vui lòng kiểm tra mục Đơn hàng của tôi.");
         }
 
@@ -720,7 +727,7 @@ public class OrderService {
         BigDecimal total = BigDecimal.ZERO;
 
         // Sắp xếp item theo productId, variantId trước khi khóa bi quan (PESSIMISTIC_WRITE) để tránh deadlock
-        List<CartItem> sortedItems = new ArrayList<>(cart.getItems());
+        List<CartItem> sortedItems = new ArrayList<>(cartItems);
         sortedItems.sort(java.util.Comparator
                 .comparing((CartItem ci) -> ci.getProduct() != null && ci.getProduct().getId() != null ? ci.getProduct().getId() : 0L)
                 .thenComparing(ci -> ci.getVariant() != null && ci.getVariant().getId() != null ? ci.getVariant().getId() : 0L));
@@ -824,7 +831,7 @@ public class OrderService {
         history.setUpdatedBy(user != null ? user.getUsername() : "Customer");
         orderStatusHistoryRepository.save(history);
 
-        cartItemRepository.deleteAll(cart.getItems());
+        cartItemRepository.deleteAll(cartItems);
         cart.getItems().clear();
         cart.recalcTotals();
         cartRepository.save(cart);

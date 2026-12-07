@@ -102,6 +102,11 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public Object handleGenericException(Exception ex, HttpServletRequest request) {
+        // [DEMO-4E-A] Lỗi framework đã mang sẵn mã 4xx (415 sai Content-Type, 405 sai method, 400 thiếu tham số...)
+        // phải trả đúng mã đó thay vì bị gom thành 500.
+        if (ex instanceof org.springframework.web.ErrorResponse er && er.getStatusCode().is4xxClientError()) {
+            return handleFrameworkClientError(ex, er, request);
+        }
         log.error("[Error] Unhandled exception at URI={}: {}",
                 request != null ? request.getRequestURI() : "N/A", ex.getMessage(), ex);
         String msg = "Đã xảy ra lỗi trong quá trình xử lý yêu cầu. Vui lòng thử lại sau.";
@@ -114,5 +119,33 @@ public class GlobalExceptionHandler {
         mav.addObject("statusCode", 500);
         mav.addObject("message", msg);
         return mav;
+    }
+
+    private Object handleFrameworkClientError(Exception ex, org.springframework.web.ErrorResponse er, HttpServletRequest request) {
+        int status = er.getStatusCode().value();
+        log.warn("[ClientError] {} URI={} | {}", status, request != null ? request.getRequestURI() : "N/A", ex.getMessage());
+        String msg = switch (status) {
+            case 405 -> "Phương thức yêu cầu không được hỗ trợ cho đường dẫn này.";
+            case 406 -> "Định dạng phản hồi yêu cầu không được hỗ trợ.";
+            case 415 -> "Định dạng dữ liệu gửi lên không được hỗ trợ. Hãy gửi JSON (Content-Type: application/json).";
+            default -> "Yêu cầu không hợp lệ.";
+        };
+        if (isApiRequest(request) || isJsonEndpoint(request)) {
+            return ResponseEntity.status(status).headers(er.getHeaders())
+                    .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                    .body(Map.of("success", false, "status", status, "message", msg));
+        }
+        ModelAndView mav = new ModelAndView("error");
+        mav.setStatus(HttpStatus.valueOf(status));
+        mav.addObject("statusCode", status);
+        mav.addObject("message", msg);
+        return mav;
+    }
+
+    /** Endpoint JSON của Admin không nằm dưới /api (ví dụ /admin/products/{id}/import-price). */
+    private boolean isJsonEndpoint(HttpServletRequest request) {
+        if (request == null) return false;
+        String uri = request.getRequestURI();
+        return uri != null && uri.startsWith("/admin/products/") && uri.endsWith("/import-price");
     }
 }
