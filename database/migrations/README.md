@@ -13,6 +13,8 @@ Hướng dẫn đầy đủ: `GD2_Demo/18_DEMO4E_Database_Migration_Guide.md`.
 | `mysql/V5A_1__promotion_tables.sql` | DEMO-5A (`GD2_Demo/29_…`) | Bảng `promotion_campaign`, `promotion_target`, `promotion_usage` |
 | `mysql/V5A_2__orderitem_price_basis.sql` | DEMO-5A | 3 cột NULL ở `orderitem` (không backfill) |
 | `mysql/00_check_schema_5a.sql` / `U5A__rollback_5a.sql` | DEMO-5A | Chỉ đọc / hoàn tác – **mất dữ liệu khuyến mãi** |
+| `mysql/V5AE_1__payment_transaction.sql` | DEMO-5A-E (`GD2_Demo/38_…`) | Bảng `payment_transaction` – sổ giao dịch tiền vào (không backfill) |
+| `mysql/00_check_schema_5ae.sql` / `U5AE__rollback_5ae.sql` | DEMO-5A-E | Chỉ đọc / hoàn tác – **mất sổ giao dịch** |
 
 **Mọi script ghi (V*/U*) chỉ chạy qua `python scripts/db_migrate.py`** – công cụ tự sao lưu, tự thử khôi phục, cấp phê duyệt
 một lần rồi mới chạy (`GD2_Demo/29_…`). Chạy thẳng file `.sql` bằng `source`, `mysql < file` hay `mysql --force` sẽ bị script từ chối

@@ -65,6 +65,8 @@ CREATE TABLE promotion_usage (id BIGINT AUTO_INCREMENT PRIMARY KEY, campaign_id 
   CONSTRAINT uk_promotion_usage_campaign_order UNIQUE (campaign_id, order_id));
 INSERT INTO promotion_campaign VALUES (1,'KM'); INSERT INTO promotion_target VALUES (1,'PRODUCT',1);
 INSERT INTO promotion_usage (campaign_id, order_id) VALUES (1,1);
+CREATE TABLE payment_transaction (id BIGINT AUTO_INCREMENT PRIMARY KEY, transaction_id VARCHAR(100), CONSTRAINT uk_payment_transaction_txn UNIQUE (transaction_id));
+INSERT INTO payment_transaction (transaction_id) VALUES ('T1');
 """
 
 
@@ -152,7 +154,7 @@ class DirectClient(Sandbox):
                 with self.subTest(name, case=label):
                     out = interactive(*( [pre] if pre else []), f"source {path(name)}")
                     self.assertIn("ERROR", out)
-                    self.assertNotRegex(out, r"\| [VU]\d[A-Z](_\d)? (APPLIED|DONE)")
+                    self.assertNotRegex(out, r"\| [VU]\d[A-Z]+(_\d)? (APPLIED|DONE)")
                     self.assertEqual(before, dump())
 
     def test_batch_changes_nothing_and_exits_nonzero(self):
@@ -255,7 +257,7 @@ class Tool(Sandbox):
             code, out = self.run_tool("rollback", n)
             self.assertEqual(0, code, out)
         self.assertEqual(data, sql("SELECT * FROM orders; SELECT id, order_id, price, line_total FROM orderitem; SELECT * FROM payment;", DB))
-        self.assertEqual(5, self.run_tool("check", None)[1].count("THIEU"))
+        self.assertEqual(len(UP), self.run_tool("check", None)[1].count("THIEU"))
         self.assertEqual("", sql(f"SELECT run_id FROM {GUARD}.approval WHERE used_at IS NULL OR expires_at > NOW(6)"), "không còn phê duyệt sống")
 
     def test_wrong_or_mistyped_target(self):
@@ -308,6 +310,7 @@ class Tool(Sandbox):
 
     def test_partial_tables_and_missing_unique(self):
         sql("CREATE TABLE promotion_campaign LIKE product; CREATE TABLE checkout_idempotency (id BIGINT PRIMARY KEY, user_id BIGINT, idem_key VARCHAR(64));"
+            "CREATE TABLE payment_transaction (id BIGINT PRIMARY KEY, transaction_id VARCHAR(100));"
             "ALTER TABLE orderitem ADD promotion_id BIGINT;", DB)
         for n in UP:
             code, out = self.run_tool("apply", n)
@@ -317,8 +320,10 @@ class Tool(Sandbox):
     def test_duplicates_stop_without_change(self):
         sql("UPDATE orders SET order_code='A1'; CREATE TABLE checkout_idempotency (id BIGINT PRIMARY KEY, user_id BIGINT, idem_key VARCHAR(64));"
             "INSERT INTO checkout_idempotency VALUES (1,1,'k'),(2,1,'k'); CREATE TABLE promotion_usage (id BIGINT PRIMARY KEY, campaign_id BIGINT, order_id BIGINT);"
-            "INSERT INTO promotion_usage VALUES (1,1,1),(2,1,1);", DB)
-        for n, msg in (("V4E_2", "order_code_trung"), ("V4F_1", "idempotency_co_cap_trung"), ("V5A_1", "usage_co_cap_trung")):
+            "INSERT INTO promotion_usage VALUES (1,1,1),(2,1,1);"
+            "CREATE TABLE payment_transaction (id BIGINT PRIMARY KEY, transaction_id VARCHAR(100)); INSERT INTO payment_transaction VALUES (1,'T'),(2,'T');", DB)
+        for n, msg in (("V4E_2", "order_code_trung"), ("V4F_1", "idempotency_co_cap_trung"), ("V5A_1", "usage_co_cap_trung"),
+                       ("V5AE_1", "payment_transaction_co_ma_trung")):
             with self.subTest(n):
                 self.assertIn("__STOP__", (out := self.refused("apply", n)))
                 self.assertIn(msg, out)

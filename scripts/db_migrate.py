@@ -55,10 +55,12 @@ SCRIPTS = {
               + _UQ.format("promotion_usage", "campaign_id,order_id") + ">=1",
               {"promotion_campaign", "promotion_target", "promotion_usage"}),
     "V5A_2": ("V5A_2__orderitem_price_basis.sql", _COL.format("orderitem", _PROMO_COLS) + "=3", {"orderitem"}),
+    "V5AE_1": ("V5AE_1__payment_transaction.sql", _UQ.format("payment_transaction", "transaction_id") + ">=1", {"payment_transaction"}),
     "U4E": ("U4E__rollback_4e.sql", _COL.format("orderitem", "'unit_cost'") + "=0", {"orderitem", "orders"}),
     "U4F": ("U4F__rollback_4f.sql", _TAB.format("'checkout_idempotency'") + "=0", {"checkout_idempotency"}),
     "U5A": ("U5A__rollback_5a.sql", _TAB.format(_PROMO_TABLES) + "=0 AND " + _COL.format("orderitem", _PROMO_COLS) + "=0",
             {"promotion_campaign", "promotion_target", "promotion_usage", "orderitem"}),
+    "U5AE": ("U5AE__rollback_5ae.sql", _TAB.format("'payment_transaction'") + "=0", {"payment_transaction"}),
 }
 
 
