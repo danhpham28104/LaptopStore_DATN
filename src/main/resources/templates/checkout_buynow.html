@@ -57,10 +57,36 @@
             <i class="bi bi-exclamation-triangle-fill me-2"></i><span th:text="${error}"></span>
             <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
           </div>
-          <div th:if="${priceChangeWarning}" class="alert alert-warning mb-3" role="alert">
-            <i class="bi bi-info-circle-fill me-2"></i>
-            <strong>Thông báo cập nhật giá:</strong>
-            <span th:text="${priceChangeWarning}"></span>
+          <!-- [DEMO-4F-B / U-4F-4] Cảnh báo khi giá sản phẩm, voucher hoặc số tiền thanh toán Mua ngay đã thay đổi -->
+          <div th:if="${priceChangeWarning != null or checkoutChanged == true or (checkoutChanges != null and !#lists.isEmpty(checkoutChanges))}"
+               id="buyNowChangedAlert"
+               class="alert alert-warning border-warning shadow-sm mb-3" role="alert">
+            <div class="d-flex align-items-start gap-2">
+              <i class="bi bi-info-circle-fill fs-5 mt-1 text-warning-emphasis" aria-hidden="true"></i>
+              <div class="flex-grow-1">
+                <h6 class="alert-heading fw-bold mb-1">Thông tin đơn Mua ngay đã thay đổi</h6>
+                <p class="mb-2 small" th:if="${priceChangeWarning != null}" th:text="${priceChangeWarning}"></p>
+                <p class="mb-2 small" th:if="${priceChangeWarning == null}">
+                  Giá sản phẩm, mã giảm giá hoặc số tiền thanh toán vừa thay đổi so với lúc bạn xem trước. Hệ thống chưa tạo đơn hàng.
+                </p>
+                <ul th:if="${checkoutChanges != null and !#lists.isEmpty(checkoutChanges)}" class="list-unstyled mb-2 small" id="buyNowChangesList">
+                  <li th:each="c : ${checkoutChanges}" class="d-flex align-items-start gap-2 mb-1">
+                    <span th:if="${#strings.startsWith(c, 'Giá ')}" class="badge bg-warning text-dark">Đổi giá</span>
+                    <span th:if="${#strings.startsWith(c, 'Mức giảm') or #strings.startsWith(c, 'Mã giảm giá')}" class="badge bg-secondary text-white">Voucher</span>
+                    <span th:if="${!#strings.startsWith(c, 'Giá ') and !#strings.startsWith(c, 'Mức giảm') and !#strings.startsWith(c, 'Mã giảm giá')}" class="badge bg-info text-dark">Cập nhật</span>
+                    <span th:text="${c}"></span>
+                  </li>
+                </ul>
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pt-2 border-top border-warning-subtle small">
+                  <span>
+                    Số tiền hiện tại (chưa gồm mã giảm giá):
+                    <strong class="text-danger fs-6"
+                            th:text="${#numbers.formatDecimal(finalPrice * quantity, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></strong>
+                  </span>
+                  <span class="text-muted">Vui lòng kiểm tra lại và xác nhận trước khi đặt hàng.</span>
+                </div>
+              </div>
+            </div>
           </div>
 
           <form th:action="@{/checkout/place}" method="post" class="checkout-form">
@@ -282,10 +308,33 @@
   const applyBtn = document.getElementById("applyVoucherBtn");
   const clearBtn = document.getElementById("clearVoucherBtn");
   const expectedDiscountInput = document.getElementById("expectedDiscountInput");
+  let appliedVoucherCode = "";
 
-  // [DEMO-4F-B] Đổi mã sau khi đã xem trước → mức giảm cũ không còn giá trị
+  function setVoucherStatus(text, cssClass) {
+    msg.textContent = "";
+    if (!text) return;
+    const span = document.createElement("span");
+    span.className = cssClass;
+    span.textContent = text;
+    msg.appendChild(span);
+  }
+
+  // [DEMO-4F-B / U-4F-3] Đổi mã sau khi đã xem trước → xóa expectedDiscount, reset hiển thị & nhắc bấm Áp dụng lại
   input.addEventListener('input', function () {
     if (expectedDiscountInput) expectedDiscountInput.value = "";
+    discountDisplay.innerText = "0 ₫";
+    totalDisplay.innerText = subtotal.toLocaleString("vi-VN") + " ₫";
+    clearBtn.style.display = "none";
+
+    const current = input.value.trim();
+    if (current === "") {
+      appliedVoucherCode = "";
+      setVoucherStatus("", "");
+    } else if (appliedVoucherCode !== "") {
+      setVoucherStatus("Mã giảm giá đã thay đổi. Vui lòng bấm Áp dụng lại để xem mức giảm trước khi đặt hàng.", "text-warning-emphasis fw-semibold small");
+    } else {
+      setVoucherStatus("Mã chưa được áp dụng. Vui lòng bấm Áp dụng để kiểm tra mức giảm trước khi đặt hàng.", "text-muted small");
+    }
   });
 
   // =============================
@@ -295,16 +344,18 @@
 
     const code = input.value.trim();
     if (code === "") {
-      msg.innerHTML = "<span class='text-danger'>Vui lòng nhập mã!</span>";
+      setVoucherStatus("Vui lòng nhập mã!", "text-danger");
       return;
     }
 
+    applyBtn.disabled = true;
     fetch(`/api/voucher/check?code=${encodeURIComponent(code)}&productId=${buyNowProductId}&quantity=${buyNowQuantity}`)
       .then(res => res.json())
       .then(data => {
         const serverSubtotal = (typeof data.subtotal === 'number') ? data.subtotal : subtotal;
         if (!data.valid) {
-          msg.innerHTML = `<span class='text-danger'>${data.message}</span>`;
+          appliedVoucherCode = "";
+          setVoucherStatus(data.message || "Mã giảm giá không hợp lệ.", "text-danger");
           discountDisplay.innerText = "0 ₫";
           totalDisplay.innerText = serverSubtotal.toLocaleString("vi-VN") + " ₫";
 
@@ -312,11 +363,12 @@
           clearBtn.style.display = "none";
           if (expectedDiscountInput) expectedDiscountInput.value = "";
         } else {
-
-          msg.innerHTML = `<span class='text-success fw-bold'>${data.message}</span>`;
-
           const discount = data.discount || 0;
           const total = (typeof data.finalTotal === 'number') ? data.finalTotal : (serverSubtotal - discount);
+
+          appliedVoucherCode = code;
+          const baseMsg = data.message || "Áp dụng mã giảm giá thành công!";
+          setVoucherStatus(`${baseMsg} (Giảm: ${discount.toLocaleString("vi-VN")} ₫)`, "text-success fw-bold");
 
           discountDisplay.innerText = discount.toLocaleString("vi-VN") + " ₫";
           totalDisplay.innerText = total.toLocaleString("vi-VN") + " ₫";
@@ -328,8 +380,14 @@
         }
       })
       .catch(() => {
+        appliedVoucherCode = "";
         if (expectedDiscountInput) expectedDiscountInput.value = "";
-        msg.innerHTML = "<span class='text-danger'>Không thể kiểm tra mã giảm giá lúc này.</span>";
+        discountDisplay.innerText = "0 ₫";
+        totalDisplay.innerText = subtotal.toLocaleString("vi-VN") + " ₫";
+        setVoucherStatus("Không thể kiểm tra mã giảm giá lúc này.", "text-danger");
+      })
+      .finally(() => {
+        applyBtn.disabled = false;
       });
   });
 
@@ -340,10 +398,11 @@
 
     // Xóa input
     input.value = "";
+    appliedVoucherCode = "";
     if (expectedDiscountInput) expectedDiscountInput.value = "";
 
     // Xóa message
-    msg.innerHTML = "";
+    setVoucherStatus("", "");
 
     // Reset về mặc định
     discountDisplay.innerText = "0 ₫";
@@ -499,8 +558,13 @@ document.addEventListener("DOMContentLoaded", function () {
 </script>
 
 <script>
-// [DEMO-4E] Chống double-click gửi trùng ở form Mua ngay (UI guard; khôi phục khi Back/bfcache hoặc lỗi validation)
+// [DEMO-4E / DEMO-4F U-4F-4, U-4F-6] Chống double-click ở form Mua ngay (giữ nguyên idempotencyKey từ backend) + tự cuộn cảnh báo
 document.addEventListener("DOMContentLoaded", function () {
+  const buyNowAlert = document.getElementById("buyNowChangedAlert");
+  if (buyNowAlert) {
+    buyNowAlert.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
   const checkoutForm = document.querySelector("form.checkout-form");
   const submitBtn = document.getElementById("placeOrderBtn");
   if (!checkoutForm || !submitBtn) return;

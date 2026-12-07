@@ -248,6 +248,19 @@
     <!-- Title -->
     <div class="otp-title">Xác thực OTP</div>
 
+    <!-- [DEMO-4F-B / U-4F-5] Thông báo khi yêu cầu Mua ngay lặp lại cùng khóa trả về đơn cũ (không tạo thêm đơn) -->
+    <div th:if="${orderReplayed == true or (info != null and !#strings.isEmpty(info))}"
+         id="orderReplayedAlert"
+         class="alert alert-info border-info d-flex align-items-start gap-2 mb-3"
+         role="alert"
+         style="font-size: 0.9rem;">
+      <span aria-hidden="true" style="font-size:1.1rem; line-height:1.3;">ℹ️</span>
+      <div>
+        <div class="fw-bold mb-1" th:if="${orderReplayed == true}">Đơn hàng đã được tạo từ yêu cầu trước đó</div>
+        <div th:text="${(info != null and !#strings.isEmpty(info)) ? info : 'Đơn hàng này đã được tạo từ yêu cầu trước đó. Hệ thống không tạo thêm đơn hàng mới.'}"></div>
+      </div>
+    </div>
+
     <!-- Banner Chế độ OTP DEMO (CHỈ hiển thị khi app.demo.otp.enabled=true) -->
     <div th:if="${demoOtpEnabled}" id="demoOtpBanner"
          class="alert alert-warning border-warning mb-3" role="alert" style="font-size: 0.9rem;">
