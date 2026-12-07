@@ -1,4 +1,4 @@
-# Migration schema (DEMO-4E-B)
+# Migration schema
 
 Hướng dẫn đầy đủ: `GD2_Demo/18_DEMO4E_Database_Migration_Guide.md`.
 
@@ -14,8 +14,10 @@ Hướng dẫn đầy đủ: `GD2_Demo/18_DEMO4E_Database_Migration_Guide.md`.
 | `mysql/V5A_2__orderitem_price_basis.sql` | DEMO-5A | 3 cột NULL ở `orderitem` (không backfill) |
 | `mysql/00_check_schema_5a.sql` / `U5A__rollback_5a.sql` | DEMO-5A | Chỉ đọc / hoàn tác – **mất dữ liệu khuyến mãi** |
 
-Mọi script ghi đều yêu cầu `SET @target_db = '<tên DB đang kết nối>';` và với `laptopstore_db`
-thêm `SET @backup_verified = 'YES';`, nếu thiếu sẽ dừng ngay ở câu lệnh đầu tiên.
+**Mọi script ghi (V*/U*) chỉ chạy qua `python scripts/db_migrate.py`** – công cụ tự sao lưu, tự thử khôi phục, cấp phê duyệt
+một lần rồi mới chạy (`GD2_Demo/29_…`). Chạy thẳng file `.sql` bằng `source`, `mysql < file` hay `mysql --force` sẽ bị script từ chối
+và không đổi gì; các biến cũ `@backup_verified`, `@i_understand_data_loss` không còn tác dụng. Sửa script thì phải cập nhật
+`mysql/MANIFEST.sha256`. Kiểm thử bằng mysql client thật: `scripts/test_db_migrate.py` (chỉ MySQL sandbox).
 
 File H2 demo **không** cần chạy script tay: profile `demo-test` tự chạy `DemoH2SchemaMigrator`
 (chỉ trên H2, tự sao lưu trước khi đổi schema).

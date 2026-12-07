@@ -5,6 +5,9 @@ import com.laptopstore.laptopstore.Service.OrderPlacementService;
 import com.laptopstore.laptopstore.Service.OrderService;
 import com.laptopstore.laptopstore.entity.*;
 import com.laptopstore.laptopstore.enums.PaymentMethod;
+import com.laptopstore.laptopstore.support.MySqlItSandbox;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -12,14 +15,10 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.sql.*;
 import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * [DEMO-4F-B] Kiểm thử V4F_1 / U4F / 00_check_schema_4f và chống trùng Mua ngay trên <b>MySQL THỬ NGHIỆM</b>
@@ -30,33 +29,28 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
  *   -Dit.mysql.url=jdbc:mysql://127.0.0.1:3307/laptopstore_test4e -Dit.mysql.user=... -Dit.mysql.password=...
  * </pre>
  *
- * <p><b>Test này XÓA và TẠO LẠI toàn bộ bảng</b> của database được chỉ định. Vì vậy nó từ chối chạy nếu tên database
- * không chứa "test" hoặc là {@code laptopstore_db}. Không bao giờ trỏ vào database thật.</p>
+ * <p>Mỗi test dùng database riêng tự tạo tự xóa ({@link MySqlItSandbox}); database ghi trong URL không bị đụng tới.</p>
  */
 @EnabledIfSystemProperty(named = "it.mysql.url", matches = "jdbc:mysql:.+")
 class Demo4FMySqlMigrationOptInTest {
 
-    private static final String URL = System.getProperty("it.mysql.url", "");
-    private static final String USER = System.getProperty("it.mysql.user", "");
-    private static final String PASS = System.getProperty("it.mysql.password", "");
-    private static final Path SCRIPTS = Path.of("database", "migrations", "mysql");
+    private MySqlItSandbox sandbox;
 
-    private static String dbName() {
-        String noParams = URL.split("\\?")[0];
-        return noParams.substring(noParams.lastIndexOf('/') + 1);
+    @BeforeEach
+    void createOwnDatabase() throws SQLException {
+        sandbox = new MySqlItSandbox();
     }
 
-    private static void assertSafeTarget() {
-        String db = dbName().toLowerCase(Locale.ROOT);
-        assumeTrue(db.contains("test") && !db.equals("laptopstore_db"),
-                "Từ chối: database '" + db + "' không phải database thử nghiệm (tên phải chứa 'test')");
+    @AfterEach
+    void dropOwnDatabase() throws SQLException {
+        if (sandbox != null) sandbox.close();
     }
 
     private ConfigurableApplicationContext boot(String ddlAuto, String guardMode) {
         return new SpringApplicationBuilder(LaptopstoreApplication.class).run(
-                "--spring.datasource.url=" + URL,
-                "--spring.datasource.username=" + USER,
-                "--spring.datasource.password=" + PASS,
+                "--spring.datasource.url=" + sandbox.url,
+                "--spring.datasource.username=" + MySqlItSandbox.USER,
+                "--spring.datasource.password=" + MySqlItSandbox.PASS,
                 "--spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver",
                 "--spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.MySQLDialect",
                 "--spring.jpa.hibernate.ddl-auto=" + ddlAuto,
@@ -66,35 +60,8 @@ class Demo4FMySqlMigrationOptInTest {
                 "--server.port=0", "--spring.main.banner-mode=off");
     }
 
-    private static Connection open() throws SQLException {
-        return DriverManager.getConnection(URL, USER, PASS);
-    }
-
-    /** Chạy file .sql qua JDBC giống mysql client: bỏ dòng chú thích, tách theo ';' cuối dòng, cùng một phiên. */
-    private static List<String> runScript(Connection c, String file, String... presetVars) throws Exception {
-        List<String> messages = new ArrayList<>();
-        try (Statement st = c.createStatement()) {
-            for (String v : presetVars) st.execute(v);
-            String sql = Files.readString(SCRIPTS.resolve(file), StandardCharsets.UTF_8);
-            StringBuilder cur = new StringBuilder();
-            for (String line : sql.split("\\R")) {
-                if (line.trim().startsWith("--") || line.isBlank()) continue;
-                cur.append(line).append('\n');
-                if (line.trim().endsWith(";")) {
-                    String stmt = cur.toString().trim();
-                    stmt = stmt.substring(0, stmt.length() - 1);
-                    cur.setLength(0);
-                    for (String part : stmt.split(";\\s*(?=(PREPARE|EXECUTE|DEALLOCATE)\\b)")) {
-                        if (st.execute(part.trim())) {
-                            try (ResultSet rs = st.getResultSet()) {
-                                while (rs.next()) messages.add(rs.getString(1));
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        return messages;
+    private Connection open() throws SQLException {
+        return sandbox.open();
     }
 
     private static boolean hasColumn(Connection c, String table, String column) throws SQLException {
@@ -186,8 +153,6 @@ class Demo4FMySqlMigrationOptInTest {
 
     @Test
     void fB10_mysqlPre4fSchemaIsBlockedThenUpgradedByScriptsAndBuyNowIsIdempotentOnInnoDb() throws Exception {
-        assertSafeTarget();
-        String target = "SET @target_db = '" + dbName() + "'";
 
         // 1) Schema đầy đủ + dữ liệu, rồi đưa về trạng thái "trước DEMO-4F" (chưa có bảng checkout_idempotency)
         try (ConfigurableApplicationContext ctx = boot("create", "off")) {
@@ -210,18 +175,18 @@ class Demo4FMySqlMigrationOptInTest {
 
         // 3) Chốt chặn @target_db
         try (Connection c = open()) {
-            SQLException stop = assertThrows(SQLException.class, () -> runScript(c, "V4F_1__checkout_idempotency.sql"));
+            SQLException stop = assertThrows(SQLException.class, () -> sandbox.run(c, "V4F_1__checkout_idempotency.sql"));
             assertTrue(stop.getMessage().contains("__STOP__"), stop.getMessage());
             assertFalse(hasTable(c));
         }
 
         // 4) Áp dụng V4F_1, chạy lại là no-op, dữ liệu cũ không đổi
         try (Connection c = open()) {
-            List<String> m = runScript(c, "V4F_1__checkout_idempotency.sql", target);
+            List<String> m = sandbox.runApproved(c, "V4F_1__checkout_idempotency.sql");
             assertTrue(m.stream().anyMatch(s -> s.startsWith("V4F_1 APPLIED: da tao bang")), m.toString());
             assertTrue(hasTable(c));
             assertEquals(List.of("uk_checkout_idem_user_key"), idemUniqueIndexes(c));
-            List<String> again = runScript(c, "V4F_1__checkout_idempotency.sql", target);
+            List<String> again = sandbox.runApproved(c, "V4F_1__checkout_idempotency.sql");
             assertTrue(again.stream().anyMatch(s -> s.startsWith("V4F_1 ALREADY_PRESENT")), again.toString());
             assertEquals(before, snapshot(c), "Không mất/sửa Order, OrderItem, Payment");
             try (Statement st = c.createStatement(); ResultSet rs = st.executeQuery(
@@ -276,18 +241,18 @@ class Demo4FMySqlMigrationOptInTest {
 
         // 6) Kiểm tra chỉ đọc
         try (Connection c = open()) {
-            List<String> check = runScript(c, "00_check_schema_4f.sql");
+            List<String> check = sandbox.run(c, "00_check_schema_4f.sql");
             assertTrue(check.stream().anyMatch(s -> s != null && s.startsWith("OK  bang checkout_idempotency")), check.toString());
             assertTrue(check.stream().anyMatch(s -> s != null && s.startsWith("OK  UNIQUE(checkout_idempotency")), check.toString());
         }
 
         // 7) Hoàn tác cần xác nhận mất dữ liệu; chỉ xóa đúng bảng mới
         try (Connection c = open()) {
-            SQLException stop = assertThrows(SQLException.class, () -> runScript(c, "U4F__rollback_4f.sql", target));
+            SQLException stop = assertThrows(SQLException.class, () -> sandbox.runSelfDeclared(c, "U4F__rollback_4f.sql"));
             assertTrue(stop.getMessage().contains("i_understand_data_loss"), stop.getMessage());
             assertTrue(hasTable(c));
             String withIdemOrder = snapshot(c);
-            runScript(c, "U4F__rollback_4f.sql", target, "SET @i_understand_data_loss = 'YES'");
+            sandbox.runApproved(c, "U4F__rollback_4f.sql");
             assertFalse(hasTable(c));
             assertEquals(withIdemOrder, snapshot(c), "U4F không đụng orders/orderitem/payment");
         }
@@ -295,8 +260,6 @@ class Demo4FMySqlMigrationOptInTest {
 
     @Test
     void fB11_mysqlIdempotencyMigrationStopsOnDuplicateKeysWithoutTouchingData() throws Exception {
-        assertSafeTarget();
-        String target = "SET @target_db = '" + dbName() + "'";
         try (ConfigurableApplicationContext ctx = boot("create", "off")) {
             seedOrders(ctx);
         }
@@ -304,7 +267,7 @@ class Demo4FMySqlMigrationOptInTest {
             for (String idx : idemUniqueIndexes(c)) st.execute("ALTER TABLE checkout_idempotency DROP INDEX `" + idx + "`");
             st.execute("INSERT INTO checkout_idempotency (user_id, idem_key, request_hash, created_at) VALUES "
                     + "(1, 'dup-key-000000001', 'a', NOW(6)), (1, 'dup-key-000000001', 'b', NOW(6))");
-            SQLException stop = assertThrows(SQLException.class, () -> runScript(c, "V4F_1__checkout_idempotency.sql", target));
+            SQLException stop = assertThrows(SQLException.class, () -> sandbox.runApproved(c, "V4F_1__checkout_idempotency.sql"));
             assertTrue(stop.getMessage().contains("__STOP__checkout_idempotency_co_cap_trung"), stop.getMessage());
             try (ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM checkout_idempotency")) {
                 rs.next();
@@ -312,7 +275,7 @@ class Demo4FMySqlMigrationOptInTest {
             }
             assertTrue(idemUniqueIndexes(c).isEmpty());
             st.execute("DELETE FROM checkout_idempotency WHERE request_hash = 'b'"); // người vận hành tự xử lý
-            List<String> m = runScript(c, "V4F_1__checkout_idempotency.sql", target);
+            List<String> m = sandbox.runApproved(c, "V4F_1__checkout_idempotency.sql");
             assertTrue(m.stream().anyMatch(s -> s.startsWith("V4F_1 APPLIED: da them uk_checkout_idem_user_key")), m.toString());
             assertEquals(List.of("uk_checkout_idem_user_key"), idemUniqueIndexes(c));
         }

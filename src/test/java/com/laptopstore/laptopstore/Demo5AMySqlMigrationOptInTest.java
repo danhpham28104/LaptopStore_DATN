@@ -7,69 +7,51 @@ import com.laptopstore.laptopstore.dto.PromotionRequest;
 import com.laptopstore.laptopstore.dto.PromotionView;
 import com.laptopstore.laptopstore.entity.*;
 import com.laptopstore.laptopstore.enums.PaymentMethod;
+import com.laptopstore.laptopstore.support.MySqlItSandbox;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 
 import java.math.BigDecimal;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.sql.*;
 import java.util.*;
 import java.util.concurrent.*;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
- * [DEMO-5A] V5A_1 / V5A_2 / U5A / 00_check_schema_5a và giới hạn lượt trên <b>MySQL THỬ NGHIỆM</b> (InnoDB thật). Cách bật và
- * cảnh báo như {@link Demo4FMySqlMigrationOptInTest}: test XÓA và TẠO LẠI mọi bảng, từ chối database không có chữ "test".
+ * [DEMO-5A] V5A_1 / V5A_2 / U5A / 00_check_schema_5a và giới hạn lượt trên <b>MySQL THỬ NGHIỆM</b> (InnoDB thật). Cách bật như
+ * {@link Demo4FMySqlMigrationOptInTest}; database riêng tự tạo tự xóa ({@link MySqlItSandbox}).
  */
 @EnabledIfSystemProperty(named = "it.mysql.url", matches = "jdbc:mysql:.+")
 class Demo5AMySqlMigrationOptInTest {
 
-    private static final String URL = System.getProperty("it.mysql.url", "");
-    private static final String USER = System.getProperty("it.mysql.user", "");
-    private static final String PASS = System.getProperty("it.mysql.password", "");
+    private MySqlItSandbox sandbox;
 
-    private static String dbName() {
-        String s = URL.split("\\?")[0];
-        return s.substring(s.lastIndexOf('/') + 1);
+    @BeforeEach
+    void createOwnDatabase() throws SQLException {
+        sandbox = new MySqlItSandbox();
     }
 
-    private static ConfigurableApplicationContext boot(String ddl, String guard) {
+    @AfterEach
+    void dropOwnDatabase() throws SQLException {
+        if (sandbox != null) sandbox.close();
+    }
+
+    private ConfigurableApplicationContext boot(String ddl, String guard) {
         return new SpringApplicationBuilder(LaptopstoreApplication.class).run(
-                "--spring.datasource.url=" + URL, "--spring.datasource.username=" + USER, "--spring.datasource.password=" + PASS,
+                "--spring.datasource.url=" + sandbox.url, "--spring.datasource.username=" + MySqlItSandbox.USER, "--spring.datasource.password=" + MySqlItSandbox.PASS,
                 "--spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver",
                 "--spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.MySQLDialect",
                 "--spring.jpa.hibernate.ddl-auto=" + ddl, "--app.schema.guard.mode=" + guard, "--app.seed.demo=false",
                 "--demo.admin.enabled=false", "--app.rag.sync-on-startup=false", "--server.port=0", "--spring.main.banner-mode=off");
     }
 
-    private static Connection open() throws SQLException {
-        return DriverManager.getConnection(URL, USER, PASS);
-    }
-
-    private static List<String> run(Connection c, String file, String... vars) throws Exception {
-        List<String> out = new ArrayList<>();
-        try (Statement st = c.createStatement()) {
-            for (String v : vars) st.execute(v);
-            StringBuilder cur = new StringBuilder();
-            for (String line : Files.readString(Path.of("database", "migrations", "mysql", file)).split("\\R")) {
-                if (line.isBlank() || line.trim().startsWith("--")) continue;
-                cur.append(line).append('\n');
-                if (!line.trim().endsWith(";")) continue;
-                String stmt = cur.toString().trim();
-                cur.setLength(0);
-                for (String part : stmt.substring(0, stmt.length() - 1).split(";\\s*(?=(PREPARE|EXECUTE|DEALLOCATE)\\b)")) {
-                    if (st.execute(part.trim())) {
-                        try (ResultSet rs = st.getResultSet()) { while (rs.next()) out.add(rs.getString(1)); }
-                    }
-                }
-            }
-        }
-        return out;
+    private Connection open() throws SQLException {
+        return sandbox.open();
     }
 
     private static String snapshot(Connection c) throws SQLException {
@@ -100,8 +82,6 @@ class Demo5AMySqlMigrationOptInTest {
 
     @Test
     void n01_pre5aSchemaIsBlockedThenUpgradedByScriptsAndLimitHoldsOnInnoDb() throws Exception {
-        assumeTrue(dbName().toLowerCase(Locale.ROOT).contains("test") && !dbName().equals("laptopstore_db"));
-        String target = "SET @target_db = '" + dbName() + "'";
         Long productId;
         try (ConfigurableApplicationContext ctx = boot("create", "off")) {
             Product p = new Product();
@@ -124,17 +104,17 @@ class Demo5AMySqlMigrationOptInTest {
 
         assertThrows(Exception.class, () -> boot("none", "fail").close(), "Thiếu bảng: không khởi động");
         try (Connection c = open()) {
-            assertTrue(run(c, "00_check_schema_5a.sql").stream().filter(s -> s.startsWith("THIEU")).count() == 3);
+            assertTrue(sandbox.run(c, "00_check_schema_5a.sql").stream().filter(s -> s.startsWith("THIEU")).count() == 3);
             for (String f : List.of("V5A_1__promotion_tables.sql", "V5A_2__orderitem_price_basis.sql", "U5A__rollback_5a.sql")) {
-                assertTrue(assertThrows(SQLException.class, () -> run(c, f)).getMessage().contains("__STOP__"), f);
+                assertTrue(assertThrows(SQLException.class, () -> sandbox.run(c, f)).getMessage().contains("__STOP__"), f);
             }
         }
         try (Connection c = open()) {
-            assertTrue(run(c, "V5A_1__promotion_tables.sql", target).get(0).startsWith("V5A_1 APPLIED"));
-            assertTrue(run(c, "V5A_2__orderitem_price_basis.sql", target).get(0).startsWith("V5A_2 APPLIED: them cot=3"));
-            assertTrue(run(c, "V5A_1__promotion_tables.sql", target).get(0).startsWith("V5A_1 ALREADY_PRESENT"));
-            assertTrue(run(c, "V5A_2__orderitem_price_basis.sql", target).get(0).startsWith("V5A_2 ALREADY_PRESENT"));
-            assertEquals(3, run(c, "00_check_schema_5a.sql").stream().filter(s -> s.startsWith("OK")).count());
+            assertTrue(sandbox.runApproved(c, "V5A_1__promotion_tables.sql").get(0).startsWith("V5A_1 APPLIED"));
+            assertTrue(sandbox.runApproved(c, "V5A_2__orderitem_price_basis.sql").get(0).startsWith("V5A_2 APPLIED: them cot=3"));
+            assertTrue(sandbox.runApproved(c, "V5A_1__promotion_tables.sql").get(0).startsWith("V5A_1 ALREADY_PRESENT"));
+            assertTrue(sandbox.runApproved(c, "V5A_2__orderitem_price_basis.sql").get(0).startsWith("V5A_2 ALREADY_PRESENT"));
+            assertEquals(3, sandbox.run(c, "00_check_schema_5a.sql").stream().filter(s -> s.startsWith("OK")).count());
             assertEquals(before, snapshot(c));
         }
 
@@ -174,11 +154,11 @@ class Demo5AMySqlMigrationOptInTest {
         }
 
         try (Connection c = open()) {
-            assertTrue(assertThrows(SQLException.class, () -> run(c, "U5A__rollback_5a.sql", target)).getMessage().contains("i_understand_data_loss"));
+            assertTrue(assertThrows(SQLException.class, () -> sandbox.runSelfDeclared(c, "U5A__rollback_5a.sql")).getMessage().contains("i_understand_data_loss"));
             String withPromo = snapshot(c);
-            run(c, "U5A__rollback_5a.sql", target, "SET @i_understand_data_loss = 'YES'");
+            sandbox.runApproved(c, "U5A__rollback_5a.sql");
             assertEquals(withPromo, snapshot(c), "Hoàn tác không đụng số tiền của đơn");
-            assertEquals(3, run(c, "00_check_schema_5a.sql").stream().filter(s -> s.startsWith("THIEU")).count());
+            assertEquals(3, sandbox.run(c, "00_check_schema_5a.sql").stream().filter(s -> s.startsWith("THIEU")).count());
         }
     }
 }
