@@ -59,16 +59,37 @@
             <i class="bi bi-exclamation-triangle-fill me-2"></i><span th:text="${error}"></span>
             <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
           </div>
-          <!-- [DEMO-4F-A] Nội dung đơn đã đổi so với lúc khách xác nhận (data contract: checkoutChanged, checkoutChanges) -->
-          <div th:if="${checkoutChanged}" id="checkoutChangedAlert" class="alert alert-warning mb-3" role="alert">
-            <i class="bi bi-arrow-repeat me-2"></i>
-            <strong>Đơn hàng đã được cập nhật theo giỏ hàng hiện tại.</strong>
-            Vui lòng kiểm tra lại sản phẩm, số lượng, giá và mã giảm giá trước khi đặt hàng.
-            <ul th:if="${checkoutChanges != null and !#lists.isEmpty(checkoutChanges)}" class="mb-0 mt-2">
-              <li th:each="c : ${checkoutChanges}" th:text="${c}"></li>
-            </ul>
+          <!-- [DEMO-4F-A / U-4F-1] Nội dung đơn đã đổi so với lúc khách xác nhận (data contract: checkoutChanged, checkoutChanges) -->
+          <div th:if="${checkoutChanged}" id="checkoutChangedAlert" class="alert alert-warning border-warning shadow-sm mb-3" role="alert">
+            <div class="d-flex align-items-start gap-2">
+              <i class="bi bi-arrow-repeat fs-5 mt-1 text-warning-emphasis" aria-hidden="true"></i>
+              <div class="flex-grow-1">
+                <h6 class="alert-heading fw-bold mb-1">Nội dung đơn hàng đã thay đổi</h6>
+                <p class="mb-2 small">
+                  Giỏ hàng hoặc ưu đãi đã thay đổi so với thời điểm bạn xác nhận trước đó. Hệ thống <strong>chưa tạo đơn hàng</strong> để tránh nhầm lẫn.
+                </p>
+                <ul th:if="${checkoutChanges != null and !#lists.isEmpty(checkoutChanges)}" class="list-unstyled mb-2 small" id="checkoutChangesList">
+                  <li th:each="c : ${checkoutChanges}" class="d-flex align-items-start gap-2 mb-1">
+                    <span th:if="${#strings.startsWith(c, 'Đã bị xóa')}" class="badge bg-danger text-white">Đã xóa</span>
+                    <span th:if="${#strings.startsWith(c, 'Được thêm')}" class="badge bg-primary text-white">Đã thêm</span>
+                    <span th:if="${#strings.startsWith(c, 'Số lượng')}" class="badge bg-info text-dark">Số lượng</span>
+                    <span th:if="${#strings.startsWith(c, 'Giá ')}" class="badge bg-warning text-dark">Đổi giá</span>
+                    <span th:if="${#strings.startsWith(c, 'Mức giảm') or #strings.startsWith(c, 'Mã giảm giá')}" class="badge bg-secondary text-white">Voucher</span>
+                    <span th:text="${c}"></span>
+                  </li>
+                </ul>
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pt-2 border-top border-warning-subtle small">
+                  <span>
+                    Tổng tiền tạm tính mới:
+                    <strong class="text-danger fs-6"
+                            th:text="${#numbers.formatDecimal(checkoutSnapshot != null ? checkoutSnapshot.subtotal : cart.total, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></strong>
+                  </span>
+                  <span class="text-muted">Vui lòng kiểm tra lại thông tin bên dưới rồi bấm <strong>Đặt hàng ngay</strong>.</span>
+                </div>
+              </div>
+            </div>
           </div>
-          <div th:if="${priceChangeWarning}" class="alert alert-warning mb-3" role="alert">
+          <div th:if="${priceChangeWarning}" id="priceChangeAlert" class="alert alert-warning mb-3" role="alert">
             <i class="bi bi-info-circle-fill me-2"></i>
             <strong>Thông báo cập nhật giá:</strong>
             <span th:text="${priceChangeWarning}"></span>
@@ -257,6 +278,59 @@
                 </span>
               </div>
 
+              <!-- [DEMO-4F-A / U-4F-2] Tóm tắt snapshot server đang xác nhận (chỉ hiển thị, không gửi từ client) -->
+              <div th:if="${checkoutSnapshot != null and !#lists.isEmpty(checkoutSnapshot.lines)}"
+                   id="checkoutSnapshotSummary"
+                   class="mt-3 pt-3 border-top">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                  <h6 class="fw-bold mb-0 small text-uppercase text-secondary">
+                    <i class="bi bi-shield-check text-success me-1"></i>Bạn đang xác nhận đơn hàng
+                  </h6>
+                  <span class="badge bg-light text-dark border"
+                        th:text="${#lists.size(checkoutSnapshot.lines)} + ' dòng'"></span>
+                </div>
+                <div class="table-responsive">
+                  <table class="table table-sm align-middle mb-2 small">
+                    <thead class="table-light">
+                      <tr>
+                        <th>Sản phẩm</th>
+                        <th class="text-center">SL</th>
+                        <th class="text-end">Đơn giá</th>
+                        <th class="text-end">Thành tiền</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr th:each="line : ${checkoutSnapshot.lines}">
+                        <td>
+                          <div class="fw-semibold" th:text="${line.productName}"></div>
+                          <div class="text-muted" style="font-size:0.78rem;" th:if="${line.variantId != null}">
+                            <th:block th:each="ci : ${cart.items}"
+                                      th:if="${ci.product != null and ci.product.id == line.productId and ci.variant != null and ci.variant.id == line.variantId}">
+                              <span th:text="'Biến thể: ' + ${ci.variant.color} + (${ci.variant.storage != null} ? ' / ' + ${ci.variant.storage} : '')"></span>
+                            </th:block>
+                          </div>
+                        </td>
+                        <td class="text-center" th:text="${line.quantity}"></td>
+                        <td class="text-end text-nowrap"
+                            th:text="${#numbers.formatDecimal(line.unitPrice, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></td>
+                        <td class="text-end fw-semibold text-nowrap"
+                            th:text="${#numbers.formatDecimal(line.unitPrice * line.quantity, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></td>
+                      </tr>
+                    </tbody>
+                    <tfoot>
+                      <tr class="table-light fw-bold">
+                        <td colspan="3">Tạm tính xác nhận</td>
+                        <td class="text-end text-primary text-nowrap"
+                            th:text="${#numbers.formatDecimal(checkoutSnapshot.subtotal, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+                <div class="text-muted" style="font-size:0.78rem;">
+                  Nội dung này được máy chủ chốt làm căn cứ kiểm tra khi bạn bấm đặt hàng.
+                </div>
+              </div>
+
             </div>
           </div>
         </div> <!-- End Summary -->
@@ -294,10 +368,33 @@
   const applyBtn = document.getElementById("applyVoucherBtn");
   const clearBtn = document.getElementById("clearVoucherBtn");
   const expectedDiscountInput = document.getElementById("expectedDiscountInput");
+  let appliedVoucherCode = "";
 
-  // [DEMO-4F-A] Đổi mã sau khi đã xem trước → mức giảm cũ không còn giá trị
+  function setVoucherStatus(text, cssClass) {
+    msg.textContent = "";
+    if (!text) return;
+    const span = document.createElement("span");
+    span.className = cssClass;
+    span.textContent = text;
+    msg.appendChild(span);
+  }
+
+  // [DEMO-4F-A / U-4F-3] Đổi mã sau khi đã xem trước → xóa expectedDiscount, reset hiển thị & nhắc bấm Áp dụng lại
   input.addEventListener('input', function () {
     if (expectedDiscountInput) expectedDiscountInput.value = "";
+    discountDisplay.innerText = "0 ₫";
+    totalDisplay.innerText = subtotal.toLocaleString("vi-VN") + " ₫";
+    clearBtn.style.display = "none";
+
+    const current = input.value.trim();
+    if (current === "") {
+      appliedVoucherCode = "";
+      setVoucherStatus("", "");
+    } else if (appliedVoucherCode !== "") {
+      setVoucherStatus("Mã giảm giá đã thay đổi. Vui lòng bấm Áp dụng lại để xem mức giảm trước khi đặt hàng.", "text-warning-emphasis fw-semibold small");
+    } else {
+      setVoucherStatus("Mã chưa được áp dụng. Vui lòng bấm Áp dụng để kiểm tra mức giảm trước khi đặt hàng.", "text-muted small");
+    }
   });
 
   // =============================
@@ -307,16 +404,18 @@
 
     const code = input.value.trim();
     if (code === "") {
-      msg.innerHTML = "<span class='text-danger'>Vui lòng nhập mã!</span>";
+      setVoucherStatus("Vui lòng nhập mã!", "text-danger");
       return;
     }
 
+    applyBtn.disabled = true;
     fetch(`/api/voucher/check?code=${encodeURIComponent(code)}`)
       .then(res => res.json())
       .then(data => {
         const serverSubtotal = (typeof data.subtotal === 'number') ? data.subtotal : subtotal;
         if (!data.valid) {
-          msg.innerHTML = `<span class='text-danger'>${data.message}</span>`;
+          appliedVoucherCode = "";
+          setVoucherStatus(data.message || "Mã giảm giá không hợp lệ.", "text-danger");
           discountDisplay.innerText = "0 ₫";
           totalDisplay.innerText = serverSubtotal.toLocaleString("vi-VN") + " ₫";
 
@@ -324,11 +423,12 @@
           clearBtn.style.display = "none";
           if (expectedDiscountInput) expectedDiscountInput.value = "";
         } else {
-
-          msg.innerHTML = `<span class='text-success fw-bold'>${data.message}</span>`;
-
           const discount = data.discount || 0;
           const total = (typeof data.finalTotal === 'number') ? data.finalTotal : (serverSubtotal - discount);
+
+          appliedVoucherCode = code;
+          const baseMsg = data.message || "Áp dụng mã giảm giá thành công!";
+          setVoucherStatus(`${baseMsg} (Giảm: ${discount.toLocaleString("vi-VN")} ₫)`, "text-success fw-bold");
 
           discountDisplay.innerText = discount.toLocaleString("vi-VN") + " ₫";
           totalDisplay.innerText = total.toLocaleString("vi-VN") + " ₫";
@@ -340,8 +440,14 @@
         }
       })
       .catch(() => {
+        appliedVoucherCode = "";
         if (expectedDiscountInput) expectedDiscountInput.value = "";
-        msg.innerHTML = "<span class='text-danger'>Không thể kiểm tra mã giảm giá lúc này.</span>";
+        discountDisplay.innerText = "0 ₫";
+        totalDisplay.innerText = subtotal.toLocaleString("vi-VN") + " ₫";
+        setVoucherStatus("Không thể kiểm tra mã giảm giá lúc này.", "text-danger");
+      })
+      .finally(() => {
+        applyBtn.disabled = false;
       });
   });
 
@@ -352,10 +458,11 @@
 
     // Xóa input
     input.value = "";
+    appliedVoucherCode = "";
     if (expectedDiscountInput) expectedDiscountInput.value = "";
 
     // Xóa message
-    msg.innerHTML = "";
+    setVoucherStatus("", "");
 
     // Reset về mặc định
     discountDisplay.innerText = "0 ₫";
@@ -511,8 +618,30 @@ document.addEventListener("DOMContentLoaded", function () {
 </script>
 
 <script>
-// [DEMO-4E] Chống double-click gửi trùng đơn từ cùng form đặt hàng (khôi phục khi Back/bfcache hoặc lỗi validation)
+// [DEMO-4E / DEMO-4F U-4F-1, U-4F-6] Chống double-click + tự cuộn cảnh báo & giữ lựa chọn địa chỉ/thanh toán khi redirect xác nhận lại
 document.addEventListener("DOMContentLoaded", function () {
+  const changedAlert = document.getElementById("checkoutChangedAlert") || document.getElementById("priceChangeAlert");
+  const PREF_KEY = "laptopstore_checkout_prefs_v1";
+
+  if (changedAlert) {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(PREF_KEY) || "null");
+      if (saved) {
+        const addrSel = document.getElementById("addressSelect");
+        if (addrSel && saved.addressId && Array.from(addrSel.options).some(o => o.value === saved.addressId)) {
+          addrSel.value = saved.addressId;
+        }
+        if (saved.paymentMethod) {
+          const pmRadio = document.querySelector(`input[name="paymentMethod"][value="${CSS.escape(saved.paymentMethod)}"]`);
+          if (pmRadio) pmRadio.checked = true;
+        }
+      }
+    } catch (_) {}
+    changedAlert.scrollIntoView({ behavior: "smooth", block: "center" });
+  } else {
+    try { sessionStorage.removeItem(PREF_KEY); } catch (_) {}
+  }
+
   const checkoutForm = document.querySelector("form.checkout-form");
   const submitBtn = document.getElementById("placeOrderBtn");
   if (!checkoutForm || !submitBtn) return;
@@ -535,6 +664,14 @@ document.addEventListener("DOMContentLoaded", function () {
       resetSubmitState();
       return;
     }
+    try {
+      const addrSel = document.getElementById("addressSelect");
+      const checkedPm = document.querySelector('input[name="paymentMethod"]:checked');
+      sessionStorage.setItem(PREF_KEY, JSON.stringify({
+        addressId: addrSel ? addrSel.value : "",
+        paymentMethod: checkedPm ? checkedPm.value : ""
+      }));
+    } catch (_) {}
     checkoutForm.dataset.submitting = "true";
     submitBtn.disabled = true;
     submitBtn.setAttribute("aria-busy", "true");
