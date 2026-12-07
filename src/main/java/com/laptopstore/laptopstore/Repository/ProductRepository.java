@@ -37,6 +37,9 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
     long countByCategory_Id(Long categoryId);
 
+    /** [DEMO-5A] Sản phẩm thuộc phạm vi danh mục của chương trình khuyến mãi. */
+    List<Product> findByCategory_IdIn(java.util.Collection<Long> categoryIds);
+
     List<Product> findByCategory_SlugAndIsDeletedFalse(String categorySlug);
 
     Page<Product> findByCategory_SlugAndIsDeletedFalse(String categorySlug, Pageable pageable);

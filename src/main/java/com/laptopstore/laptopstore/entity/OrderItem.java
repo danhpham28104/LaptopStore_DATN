@@ -45,6 +45,20 @@ public class OrderItem {
     @Column(name = "unit_cost", precision = 19, scale = 2)
     private BigDecimal unitCost;
 
+    /**
+     * [DEMO-5A] Căn cứ của đơn giá {@link #price}, chốt lúc đặt hàng: giá niêm yết, giá thường (sau % giảm sẵn có) và chương
+     * trình khuyến mãi đã áp dụng. {@code listUnitPrice == null} = đơn trước DEMO-5A, KHÔNG có dữ liệu – không suy diễn.
+     * Doanh thu, hoàn tiền và lợi nhuận vẫn chỉ dùng {@link #price}; ba cột này chỉ để giải thích và thống kê.
+     */
+    @Column(name = "list_unit_price", precision = 19, scale = 2)
+    private BigDecimal listUnitPrice;
+
+    @Column(name = "regular_unit_price", precision = 19, scale = 2)
+    private BigDecimal regularUnitPrice;
+
+    @Column(name = "promotion_id")
+    private Long promotionId;
+
 
     public OrderItem() {}
 
@@ -102,6 +116,18 @@ public class OrderItem {
 
     public BigDecimal getUnitCost() { return unitCost; }
     public void setUnitCost(BigDecimal unitCost) { this.unitCost = unitCost; }
+
+    public BigDecimal getListUnitPrice() { return listUnitPrice; }
+    public BigDecimal getRegularUnitPrice() { return regularUnitPrice; }
+    public Long getPromotionId() { return promotionId; }
+
+    /** [DEMO-5A] Chốt đơn giá theo báo giá: đơn giá bán và căn cứ của nó luôn được ghi cùng nhau. */
+    public void applyQuote(com.laptopstore.laptopstore.dto.PriceQuote quote) {
+        this.listUnitPrice = quote.listPrice();
+        this.regularUnitPrice = quote.regularPrice();
+        this.promotionId = quote.promoted() ? quote.promotion().campaignId() : null;
+        setPrice(quote.effectivePrice());
+    }
 
     public ProductVariant getVariant() {
         return variant;
