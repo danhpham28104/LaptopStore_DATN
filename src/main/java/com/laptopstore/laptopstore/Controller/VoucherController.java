@@ -27,6 +27,7 @@ public class VoucherController {
     @Autowired private UserRepository userRepository;
     @Autowired private CartService cartService;
     @Autowired private ProductService productService;
+    @Autowired private com.laptopstore.laptopstore.Service.PricingService pricingService;
 
     /**
      * Xem trước kết quả áp dụng Voucher — dùng chung 100% logic với OrderService.
@@ -62,7 +63,7 @@ public class VoucherController {
                 result.put("message", "Sản phẩm không tồn tại hoặc đã ngừng kinh doanh.");
                 return ResponseEntity.ok(result);
             }
-            lines.add(new VoucherService.ProductLine(product, Math.max(1, quantity)));
+            lines.add(new VoucherService.ProductLine(product, Math.max(1, quantity), pricingService.effectivePrice(product)));
         } else {
             Cart cart = cartService.getOrCreateCart(user);
             cartService.syncCartPrices(cart);
@@ -71,9 +72,12 @@ public class VoucherController {
                 result.put("message", "Giỏ hàng trống, không thể áp dụng mã giảm giá.");
                 return ResponseEntity.ok(result);
             }
+            Map<Long, com.laptopstore.laptopstore.dto.PriceQuote> quotes =
+                    pricingService.quoteAll(cart.getItems().stream().map(CartItem::getProduct).toList());
             for (CartItem ci : cart.getItems()) {
                 if (ci.getProduct() != null) {
-                    lines.add(new VoucherService.ProductLine(ci.getProduct(), ci.getQuantity()));
+                    lines.add(new VoucherService.ProductLine(ci.getProduct(), ci.getQuantity(),
+                            quotes.get(ci.getProduct().getId()).effectivePrice()));
                 }
             }
         }

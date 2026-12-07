@@ -195,7 +195,7 @@ public class CartController {
             }
 
             item.setQuantity(newQty);
-            item.setUnitPriceAtAdd(product.getFinalPrice());
+            item.setUnitPriceAtAdd(cartService.currentUnitPrice(product));
             item.recalc();
 
             Cart cart = item.getCart();

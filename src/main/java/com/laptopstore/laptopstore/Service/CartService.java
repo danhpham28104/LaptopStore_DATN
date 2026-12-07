@@ -34,6 +34,14 @@ public class CartService {
     @Autowired
     private ProductRepository productRepository;
 
+    @Autowired
+    private PricingService pricingService;
+
+    /** [DEMO-5A] Đơn giá khách phải trả lúc này (đã xét khuyến mãi). */
+    public BigDecimal currentUnitPrice(Product product) {
+        return pricingService.effectivePrice(product);
+    }
+
     /**
      * Lấy cart theo userId (có thể null)
      */
@@ -118,11 +126,13 @@ public class CartService {
 
         NumberFormat nf = NumberFormat.getNumberInstance(new Locale("vi", "VN"));
         boolean modified = false;
+        java.util.Map<Long, com.laptopstore.laptopstore.dto.PriceQuote> quotes =
+                pricingService.quoteAll(managedCart.getItems().stream().map(CartItem::getProduct).toList());
 
         for (CartItem item : managedCart.getItems()) {
             Product product = item.getProduct();
             if (product == null) continue;
-            BigDecimal currentPrice = product.getFinalPrice();
+            BigDecimal currentPrice = quotes.get(product.getId()).effectivePrice();
             BigDecimal oldPrice = item.getUnitPriceAtAdd();
             if (oldPrice == null || oldPrice.compareTo(currentPrice) != 0) {
                 if (oldPrice != null && oldPrice.compareTo(BigDecimal.ZERO) > 0) {
@@ -160,12 +170,13 @@ public class CartService {
                         && i.getVariant().getId().equals(variant.getId()))))
                 .findFirst();
 
+        BigDecimal unitPrice = currentUnitPrice(product);
         CartItem item;
         if (existingOpt.isPresent()) {
             // Đã có → cộng dồn & cập nhật đơn giá mới nhất
             item = existingOpt.get();
             item.setQuantity(item.getQuantity() + quantity);
-            item.setUnitPriceAtAdd(product.getFinalPrice());
+            item.setUnitPriceAtAdd(unitPrice);
             item.recalc();
         } else {
             // Chưa có → tạo mới
@@ -174,7 +185,7 @@ public class CartService {
             item.setProduct(product);
             item.setVariant(variant);
             item.setQuantity(quantity);
-            item.setUnitPriceAtAdd(product.getFinalPrice());
+            item.setUnitPriceAtAdd(unitPrice);
             item.recalc();
             cart.getItems().add(item);
         }

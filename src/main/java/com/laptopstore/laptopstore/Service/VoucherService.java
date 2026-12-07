@@ -31,7 +31,16 @@ public class VoucherService {
     @Autowired
     private BrandRepository brandRepository;
 
-    public record ProductLine(Product product, int quantity) {}
+    /**
+     * @param unitPrice [DEMO-5A] giá bán hiệu lực mà khách trả cho một sản phẩm ({@link PricingService}). Điều kiện và mức
+     *                  giảm của voucher tính trên giá này – ý nghĩa của voucher không đổi.
+     */
+    public record ProductLine(Product product, int quantity, BigDecimal unitPrice) {
+        /** Không có khuyến mãi: giá thường. */
+        public ProductLine(Product product, int quantity) {
+            this(product, quantity, product != null ? product.getFinalPrice() : null);
+        }
+    }
 
     public record VoucherValidationResult(
             boolean valid,
@@ -90,7 +99,7 @@ public class VoucherService {
             for (ProductLine line : lines) {
                 if (line != null && line.product() != null && line.quantity() > 0) {
                     totalSubtotal = totalSubtotal.add(
-                            line.product().getFinalPrice().multiply(BigDecimal.valueOf(line.quantity()))
+                            line.unitPrice().multiply(BigDecimal.valueOf(line.quantity()))
                     );
                 }
             }
@@ -140,7 +149,7 @@ public class VoucherService {
                             && v.getApplicableBrandId().equals(line.product().getBrand().getId())
                             && line.quantity() > 0) {
                         eligibleSubtotal = eligibleSubtotal.add(
-                                line.product().getFinalPrice().multiply(BigDecimal.valueOf(line.quantity()))
+                                line.unitPrice().multiply(BigDecimal.valueOf(line.quantity()))
                         );
                     }
                 }

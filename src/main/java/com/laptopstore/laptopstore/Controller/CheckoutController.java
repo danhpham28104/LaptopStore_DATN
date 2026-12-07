@@ -27,6 +27,8 @@ public class CheckoutController {
     /** [DEMO-4F-A] Snapshot nội dung Checkout khách đã xác nhận (lưu ở session, client chỉ giữ token). */
     @Autowired private com.laptopstore.laptopstore.Service.CheckoutSnapshotService checkoutSnapshotService;
     @Autowired private ProductService productService;
+    /** [DEMO-5A] Giá bán hiệu lực (đã xét khuyến mãi). */
+    @Autowired private com.laptopstore.laptopstore.Service.PricingService pricingService;
     @Autowired private UserRepository userRepository;
     @Autowired private AddressService addressService;
     @Autowired private PaymentService paymentService;
@@ -151,8 +153,10 @@ public class CheckoutController {
 
         // Gửi dữ liệu xuống view
         model.addAttribute("user", user);
-        model.addAttribute("finalPrice", product.getFinalPrice());
-        model.addAttribute("expectedUnitPrice", product.getFinalPrice());
+        com.laptopstore.laptopstore.dto.PriceQuote quote = pricingService.quote(product);
+        model.addAttribute("finalPrice", quote.effectivePrice());
+        model.addAttribute("expectedUnitPrice", quote.effectivePrice());
+        model.addAttribute("priceQuote", quote);
         // [DEMO-4F-B] Mỗi lần mở trang Mua ngay = một ý định mua mới -> một khóa chống trùng mới.
         // Gửi lại cùng form (double-click, F5, Back/bfcache, tab nhân bản, thử lại khi mạng chậm) dùng lại khóa này.
         model.addAttribute("idempotencyKey", java.util.UUID.randomUUID().toString());
@@ -219,7 +223,7 @@ public class CheckoutController {
                 }
 
                 // Kiểm tra giá có thay đổi kể từ lúc khách mở trang Mua ngay không
-                if (expectedUnitPrice != null && expectedUnitPrice.compareTo(product.getFinalPrice()) != 0 && !confirmPriceChange) {
+                if (expectedUnitPrice != null && expectedUnitPrice.compareTo(pricingService.effectivePrice(product)) != 0 && !confirmPriceChange) {
                     redirectAttributes.addFlashAttribute("priceChangeWarning",
                             "Giá sản phẩm '" + product.getName() + "' vừa được cập nhật mới. Vui lòng kiểm tra lại giá và xác nhận đặt hàng!");
                     redirectAttributes.addFlashAttribute("priceChanged", true);
@@ -269,8 +273,7 @@ public class CheckoutController {
                 com.laptopstore.laptopstore.dto.CheckoutSnapshot snapshot =
                         checkoutSnapshotService.require(request.getSession(false), checkoutToken, user);
                 // Kiểm tra sớm (ngoài khóa) để báo đúng khác biệt; kiểm tra quyết định nằm trong giao dịch, dưới khóa giỏ
-                List<String> earlyDiffs = snapshot.differencesFrom(
-                        com.laptopstore.laptopstore.dto.CheckoutSnapshot.linesOf(cart.getItems()));
+                List<String> earlyDiffs = snapshot.differencesFrom(checkoutSnapshotService.currentLines(cart));
                 if (!earlyDiffs.isEmpty()) {
                     throw new com.laptopstore.laptopstore.Service.CheckoutSnapshotService.CheckoutSnapshotMismatchException(earlyDiffs);
                 }

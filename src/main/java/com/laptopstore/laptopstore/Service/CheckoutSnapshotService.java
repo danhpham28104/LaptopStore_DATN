@@ -41,8 +41,18 @@ public class CheckoutSnapshotService {
     private final Duration ttl;
     private volatile Clock clock = Clock.systemUTC();
 
-    public CheckoutSnapshotService(@Value("${checkout.snapshot.ttl-minutes:30}") long ttlMinutes) {
+    private final PricingService pricingService;
+
+    public CheckoutSnapshotService(@Value("${checkout.snapshot.ttl-minutes:30}") long ttlMinutes, PricingService pricingService) {
         this.ttl = Duration.ofMinutes(Math.max(1, ttlMinutes));
+        this.pricingService = pricingService;
+    }
+
+    /** [DEMO-5A] Nội dung giỏ với giá bán hiệu lực lúc này. */
+    public List<CheckoutSnapshot.Line> currentLines(Cart cart) {
+        if (cart == null || cart.getItems() == null) return List.of();
+        return CheckoutSnapshot.linesOf(cart.getItems(),
+                pricingService.quoteAll(cart.getItems().stream().map(i -> i.getProduct()).toList()));
     }
 
     /** Map an toàn khi nhiều request cùng session; Serializable để session có thể được lưu/khôi phục. */
@@ -54,7 +64,7 @@ public class CheckoutSnapshotService {
     public CheckoutSnapshot create(HttpSession session, User user, Cart cart) {
         CheckoutSnapshot snap = new CheckoutSnapshot(UUID.randomUUID().toString(), user.getId(),
                 cart != null ? cart.getId() : null,
-                CheckoutSnapshot.linesOf(cart != null ? cart.getItems() : List.of()),
+                currentLines(cart),
                 clock.instant());
         Store store = store(session);
         prune(store);

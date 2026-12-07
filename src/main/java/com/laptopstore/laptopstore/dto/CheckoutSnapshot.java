@@ -14,7 +14,7 @@ import java.util.stream.Collectors;
 /**
  * [DEMO-4F-A] Ảnh chụp nội dung Checkout mà khách ĐÃ NHÌN THẤY và xác nhận.
  *
- * <p>Được tạo ở {@code GET /checkout} từ dữ liệu của server (giá lấy từ {@link Product#getFinalPrice()}), lưu trong
+ * <p>Được tạo ở {@code GET /checkout} từ dữ liệu của server (giá bán hiệu lực – {@link PriceQuote}), lưu trong
  * HttpSession; client chỉ nhận một {@link #getToken() token} ngẫu nhiên (UUID). Client không gửi giá hay danh sách món,
  * nên không thể sửa giá rồi tự tạo hash mới để vượt kiểm tra.</p>
  *
@@ -26,9 +26,18 @@ public final class CheckoutSnapshot implements Serializable {
     @Serial
     private static final long serialVersionUID = 1L;
 
-    /** Một dòng hàng đã xác nhận. {@code variantId} có thể null (sản phẩm không có biến thể). */
-    public record Line(Long productId, Long variantId, int quantity, BigDecimal unitPrice, String productName)
+    /**
+     * Một dòng hàng đã xác nhận. {@code variantId} có thể null (sản phẩm không có biến thể).
+     *
+     * @param quote [DEMO-5A] căn cứ của {@code unitPrice} để hiển thị (giá thường, tên khuyến mãi); có thể null. KHÔNG tham
+     *              gia so sánh: đổi sang chương trình khác mà giá không đổi thì khách không phải xác nhận lại.
+     */
+    public record Line(Long productId, Long variantId, int quantity, BigDecimal unitPrice, String productName, PriceQuote quote)
             implements Serializable {
+
+        public Line(Long productId, Long variantId, int quantity, BigDecimal unitPrice, String productName) {
+            this(productId, variantId, quantity, unitPrice, productName, null);
+        }
 
         String key() {
             return productId + ":" + (variantId == null ? "-" : variantId);
@@ -59,18 +68,19 @@ public final class CheckoutSnapshot implements Serializable {
         this.createdAt = Objects.requireNonNull(createdAt);
     }
 
-    /** Dòng hàng hiện tại của giỏ, đơn giá = giá bán hiện hành của sản phẩm (giống giá sẽ ghi vào OrderItem). */
-    public static List<Line> linesOf(Collection<CartItem> items) {
+    /** Dòng hàng hiện tại của giỏ, đơn giá = giá bán hiệu lực trong {@code quotes} (chính là giá sẽ ghi vào OrderItem). */
+    public static List<Line> linesOf(Collection<CartItem> items, Map<Long, PriceQuote> quotes) {
         List<Line> out = new ArrayList<>();
         if (items == null) return out;
         for (CartItem ci : items) {
             Product p = ci.getProduct();
+            PriceQuote q = p != null ? quotes.get(p.getId()) : null;
             out.add(new Line(
                     p != null ? p.getId() : null,
                     ci.getVariant() != null ? ci.getVariant().getId() : null,
                     ci.getQuantity(),
-                    p != null && p.getFinalPrice() != null ? p.getFinalPrice() : BigDecimal.ZERO,
-                    p != null ? p.getName() : "?"));
+                    q != null && q.effectivePrice() != null ? q.effectivePrice() : BigDecimal.ZERO,
+                    p != null ? p.getName() : "?", q));
         }
         return out;
     }
@@ -117,7 +127,7 @@ public final class CheckoutSnapshot implements Serializable {
         for (Line l : in) {
             // Đơn giá thuộc về sản phẩm nên các dòng trùng khóa luôn cùng giá
             m.merge(l.key(), l, (a, b) -> new Line(a.productId(), a.variantId(), a.quantity() + b.quantity(),
-                    a.unitPrice(), a.productName()));
+                    a.unitPrice(), a.productName(), a.quote()));
         }
         return m;
     }

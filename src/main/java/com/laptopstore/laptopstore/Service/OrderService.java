@@ -45,6 +45,9 @@ public class OrderService {
     @Autowired private StockLogRepository stockLogRepository;
     /** [DEMO-4E-A] Bộ sinh mã đơn (bắt buộc). Unit test thuần Mockito phải tự gán – không có fallback im lặng. */
     @Autowired private OrderCodeGenerator orderCodeGenerator;
+    /** [DEMO-5A] Giá bán hiệu lực và lượt dùng khuyến mãi (null chỉ trong unit test Mockito thuần: coi như không có khuyến mãi). */
+    @Autowired private PricingService pricingService;
+    @Autowired private PromotionUsageService promotionUsageService;
     /** [DEMO-4F-B] Khóa chống trùng Mua ngay (null trong unit test Mockito – chỉ dùng khi có claim). */
     @Autowired(required = false) private com.laptopstore.laptopstore.Repository.CheckoutIdempotencyRepository checkoutIdempotencyRepository;
 
@@ -746,6 +749,10 @@ public class OrderService {
         entityManager.clear();
         Cart cart = cartRepository.findByUserIdForUpdate(user.getId())
                 .orElseThrow(() -> new IllegalStateException("Không tìm thấy giỏ hàng"));
+        // [DEMO-5A] Khóa sản phẩm TRƯỚC khi nạp CartItem: CartItem.product luôn được nạp kèm (@NotFound), và FOR UPDATE trên
+        // thực thể đã nạp không đọc lại trạng thái. Trước đây hai khách cùng đặt một sản phẩm không có biến thể có thể cùng
+        // đọc reservedStock cũ rồi ghi đè nhau (giữ 1 thay vì 2 -> bán vượt tồn). Thứ tự id tăng dần như vòng lặp bên dưới.
+        cartItemRepository.findProductIds(cart.getId()).stream().sorted().forEach(productRepository::findByIdForUpdate);
         // Sao chép ngay để khởi tạo collection trong phiên này (VoucherRepository @Modifying(clearAutomatically)
         // ở giữa hàm sẽ tách Cart khỏi phiên trước lệnh cart.getItems().clear() cuối hàm).
         List<CartItem> cartItems = new ArrayList<>(cart.getItems());
@@ -754,13 +761,15 @@ public class OrderService {
         }
 
         // [DEMO-4F-A] Đối chiếu dưới khóa, TRƯỚC mọi thao tác ghi (giữ kho, voucher, Payment, StockLog, xóa giỏ).
-        // Đơn giá so sánh chính là đơn giá sẽ ghi vào OrderItem (Product.getFinalPrice() của cùng thực thể).
+        // [DEMO-5A] Một báo giá DUY NHẤT cho cả đối chiếu lẫn OrderItem: giá đối chiếu chính là giá sẽ ghi.
+        java.util.Map<Long, com.laptopstore.laptopstore.dto.PriceQuote> quotes =
+                quoteAll(cartItems.stream().map(CartItem::getProduct).toList());
         if (expected != null) {
             if (!expected.getUserId().equals(user.getId())) {
                 throw new CheckoutSnapshotService.CheckoutSnapshotMismatchException(
                         List.of("Phiên thanh toán không thuộc tài khoản hiện tại"));
             }
-            List<String> diffs = expected.differencesFrom(com.laptopstore.laptopstore.dto.CheckoutSnapshot.linesOf(cartItems));
+            List<String> diffs = expected.differencesFrom(com.laptopstore.laptopstore.dto.CheckoutSnapshot.linesOf(cartItems, quotes));
             if (!diffs.isEmpty()) {
                 log.warn("[Checkout][SNAPSHOT-MISMATCH] user={} | {}", user.getId(), diffs);
                 throw new CheckoutSnapshotService.CheckoutSnapshotMismatchException(diffs);
@@ -837,14 +846,11 @@ public class OrderService {
             }
 
             // Luôn tính lại giá bán hiện tại từ Backend (không tin unitPriceAtAdd cũ hay frontend)
-            BigDecimal currentUnitPrice = p.getFinalPrice();
-
             OrderItem oi = new OrderItem();
             oi.setProduct(p);
             oi.setVariant(variant);
             oi.setQuantity(reqQty);
-            oi.setPrice(currentUnitPrice);
-            oi.recalc();
+            oi.applyQuote(quotes.get(p.getId()));
 
             order.addItem(oi);
             total = total.add(oi.getLineTotal());
@@ -852,6 +858,7 @@ public class OrderService {
 
         order.setInventoryReserved(true);
 
+        claimPromotions(quotes.values());
         total = applyVoucherIfValid(order, total, voucherCode);
         // [DEMO-4F-A] Mức giảm thực tế phải đúng mức khách đã xem trước. Lệch -> ném lỗi, giao dịch rollback
         // (kể cả lượt voucher vừa trừ, kho vừa giữ).
@@ -887,6 +894,7 @@ public class OrderService {
 
         // 🔹 Ghi VoucherUsage nếu đơn có dùng voucher
         saveVoucherUsageIfApplied(saved);
+        recordPromotionUsage(saved);
 
         OrderStatusHistory history = new OrderStatusHistory();
         history.setOrder(saved);
@@ -991,11 +999,12 @@ public class OrderService {
             throw new IllegalStateException("Sản phẩm '" + lockedProduct.getName() + "' hiện đang ngừng kinh doanh!");
         }
         // [DEMO-4F-B] Đơn giá dưới khóa phải đúng đơn giá khách đã thấy ở trang Mua ngay
-        if (expectedUnitPrice != null && lockedProduct.getFinalPrice() != null
-                && lockedProduct.getFinalPrice().compareTo(expectedUnitPrice) != 0) {
+        com.laptopstore.laptopstore.dto.PriceQuote quote = quoteAll(List.of(lockedProduct)).get(lockedProduct.getId());
+        if (expectedUnitPrice != null && quote.effectivePrice() != null
+                && quote.effectivePrice().compareTo(expectedUnitPrice) != 0) {
             throw new CheckoutSnapshotService.CheckoutSnapshotMismatchException(List.of("Giá " + lockedProduct.getName()
                     + " thay đổi: " + expectedUnitPrice.setScale(0, java.math.RoundingMode.HALF_UP).toPlainString() + " ₫ → "
-                    + lockedProduct.getFinalPrice().setScale(0, java.math.RoundingMode.HALF_UP).toPlainString() + " ₫"));
+                    + quote.effectivePrice().setScale(0, java.math.RoundingMode.HALF_UP).toPlainString() + " ₫"));
         }
 
         ProductVariant lockedVariant = variant != null ? lockVariant(variant) : null;
@@ -1055,12 +1064,12 @@ public class OrderService {
         orderItem.setProduct(lockedProduct);
         orderItem.setVariant(lockedVariant);
         orderItem.setQuantity(quantity);
-        orderItem.setPrice(lockedProduct.getFinalPrice());
-        orderItem.recalc();
+        orderItem.applyQuote(quote);
 
         order.addItem(orderItem);
         BigDecimal total = orderItem.getLineTotal();
 
+        claimPromotions(List.of(quote));
         total = applyVoucherIfValid(order, total, voucherCode);
         // [DEMO-4F-B] Luồng web Mua ngay: mức giảm phải đúng mức khách đã xem trước (lệch -> rollback toàn bộ)
         if (claim != null) {
@@ -1092,6 +1101,7 @@ public class OrderService {
 
         // 🔹 Ghi VoucherUsage nếu đơn có dùng voucher
         saveVoucherUsageIfApplied(savedOrder);
+        recordPromotionUsage(savedOrder);
 
         OrderStatusHistory history = new OrderStatusHistory();
         history.setOrder(savedOrder);
@@ -1111,6 +1121,21 @@ public class OrderService {
         return savedOrder;
     }
 
+    private java.util.Map<Long, com.laptopstore.laptopstore.dto.PriceQuote> quoteAll(List<Product> products) {
+        if (pricingService != null) return pricingService.quoteAll(products);
+        java.util.Map<Long, com.laptopstore.laptopstore.dto.PriceQuote> regular = new java.util.HashMap<>();
+        for (Product p : products) regular.put(p.getId(), PricingService.quote(p, List.of()));
+        return regular;
+    }
+
+    private void claimPromotions(java.util.Collection<com.laptopstore.laptopstore.dto.PriceQuote> quotes) {
+        if (promotionUsageService != null) promotionUsageService.claim(quotes);
+    }
+
+    private void recordPromotionUsage(Order saved) {
+        if (promotionUsageService != null) promotionUsageService.record(saved);
+    }
+
     private BigDecimal applyVoucherIfValid(Order order, BigDecimal total, String voucherCode) {
         if (voucherCode == null || voucherCode.isBlank()) return total;
 
@@ -1121,7 +1146,7 @@ public class OrderService {
             List<VoucherService.ProductLine> lines = new ArrayList<>();
             if (order.getOrderItems() != null) {
                 for (OrderItem oi : order.getOrderItems()) {
-                    lines.add(new VoucherService.ProductLine(oi.getProduct(), oi.getQuantity()));
+                    lines.add(new VoucherService.ProductLine(oi.getProduct(), oi.getQuantity(), oi.getPrice()));
                 }
             }
             VoucherService.VoucherValidationResult vr = voucherService.validateAndCalculate(voucherCode, order.getUser(), lines);
