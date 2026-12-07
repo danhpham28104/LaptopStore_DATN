@@ -65,7 +65,7 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
         WHERE p.status = com.laptopstore.laptopstore.enums.PaymentStatus.REFUND_PENDING
            OR (p.receivedAmount > 0 AND (p.status NOT IN (com.laptopstore.laptopstore.enums.PaymentStatus.PAID,
                     com.laptopstore.laptopstore.enums.PaymentStatus.SUCCESS, com.laptopstore.laptopstore.enums.PaymentStatus.REFUNDED)
-               OR p.receivedAmount > o.totalAmount OR p.method = com.laptopstore.laptopstore.enums.PaymentMethod.COD))
+               OR p.receivedAmount <> o.totalAmount OR p.method = com.laptopstore.laptopstore.enums.PaymentMethod.COD))
         ORDER BY p.id DESC
     """)
     List<Payment> findNeedingReconciliation();

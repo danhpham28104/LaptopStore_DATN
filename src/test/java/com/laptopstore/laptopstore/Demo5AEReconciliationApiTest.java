@@ -193,6 +193,29 @@ class Demo5AEReconciliationApiTest extends Demo5ASupport {
         assertTrue(listed("&state=REFUND_PENDING").contains(old.getId()));
     }
 
+    /** Tiền về cho đơn đã khép lại về mặt thanh toán không bao giờ được biến mất khỏi danh sách cần xử lý. */
+    @Test
+    void r10_tien_den_sau_khi_da_hoan_hoac_da_tra_luon_hien_de_kiem_tra() throws Exception {
+        Order sepayRefunded = sepay(), codRefunded = order(newProduct("RX", 1_000_000, 0, null, 10), PaymentMethod.COD), oldPaid = sepay(), quiet = sepay();
+        for (Order o : List.of(sepayRefunded, codRefunded)) {
+            jdbc.update("UPDATE orders SET order_status = 'DA_HOAN_TIEN' WHERE id = ?", o.getId());
+            jdbc.update("UPDATE payment SET status = 'REFUNDED', received_amount = NULL WHERE order_id = ?", o.getId());
+        }
+        for (Order o : List.of(oldPaid, quiet)) { // đơn thanh toán trước khi có cột received_amount
+            jdbc.update("UPDATE orders SET order_status = 'DA_XAC_NHAN' WHERE id = ?", o.getId());
+            jdbc.update("UPDATE payment SET status = 'PAID', received_amount = NULL WHERE order_id = ?", o.getId());
+        }
+        assertFalse(listed("").contains(quiet.getId()));
+        hook(sepayRefunded, "x1", 300_000);
+        hook(codRefunded, "x2", 1_000_000);
+        hook(oldPaid, "x3", 200_000);
+        for (Order o : List.of(sepayRefunded, codRefunded, oldPaid)) {
+            assertEquals("NEEDS_REVIEW", view(o).get("state").asText());
+            assertTrue(listed("").contains(o.getId()));
+        }
+        assertEquals("REFUNDED/PAID", paymentRepository.findByOrder_Id(sepayRefunded.getId()).getStatus() + "/" + paymentRepository.findByOrder_Id(oldPaid.getId()).getStatus());
+    }
+
     @Test
     void r05_tien_khong_khop_don() throws Exception {
         payments.handlePaymentWebhook("SAI-" + sfx, "UNM-" + sfx, "SUCCESS", 123_456);

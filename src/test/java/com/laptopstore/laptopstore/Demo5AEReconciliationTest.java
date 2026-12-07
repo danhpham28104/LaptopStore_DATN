@@ -579,6 +579,64 @@ class Demo5AEReconciliationTest extends Demo5ASupport {
         assertEquals(400_000, jdbc.queryForObject("SELECT COALESCE(SUM(received_amount), 0) FROM payment WHERE order_id IN (?, ?)", Long.class, a.getId(), b.getId()));
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void b12_nhan_vien_chap_nhan_va_tien_den_them_cung_luc(boolean acceptFirst) throws Exception {
+        Product p = simple("B12");
+        Order o = sepay(p, null);
+        hook(o, 1, 1_500_000);
+        Callable<Object> a = () -> accept(o), h = job(o, 2, 200_000);
+        if (acceptFirst) race("orders", List.of(o.getId()), a, h); else race("orders", List.of(o.getId()), h, a);
+        assertState(o, "CHO_XAC_NHAN", PaymentStatus.PAID, 1_700_000);
+        assertEquals(2, ledger(o).size());
+        assertStock(p, null, 10, 1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void b13_hoan_tien_va_webhook_cung_luc_khong_mat_dong_nao(boolean refundFirst) throws Exception {
+        Product p = simple("B13");
+        Order o = sepay(p, null);
+        hook(o, 1, DUE);
+        jdbc.update("UPDATE orders SET order_status = 'DA_HOAN_TRA' WHERE id = ?", o.getId());
+        jdbc.update("UPDATE payment SET status = 'REFUND_PENDING' WHERE order_id = ?", o.getId());
+        Callable<Object> r = () -> orderService.updateOrderStatus(o.getId(), OrderStatus.DA_HOAN_TIEN, "nv", null).getId(), h = job(o, 2, 200_000);
+        if (refundFirst) race("orders", List.of(o.getId()), r, h); else race("orders", List.of(o.getId()), h, r);
+        assertState(o, "DA_HOAN_TIEN", PaymentStatus.REFUNDED, 1_200_000);
+        assertEquals(List.of(DUE + ":PAID", "200000:WRONG_STATE"), ledger(o));
+    }
+
+    /** Deadlock THẬT: phiên này giữ sản phẩm rồi xin đơn; webhook giữ đơn rồi xin sản phẩm. Database hủy một bên. */
+    @Test
+    void b14_deadlock_roi_gui_lai_khong_nhan_doi() throws Exception {
+        Product p = simple("B14");
+        Order o = releasedUnderpaid(buyer, p, null);
+        List<Future<Object>> f = new ArrayList<>();
+        boolean weLost = false;
+        try {
+            tx.executeWithoutResult(s -> {
+                jdbc.queryForList("SELECT id FROM product WHERE id = ? FOR UPDATE", p.getId());
+                f.add(pool.submit(job(o, 1, 600_000)));
+                waitBlocked(1);
+                jdbc.queryForList("SELECT id FROM orders WHERE id = ? FOR UPDATE", o.getId());
+            });
+        } catch (org.springframework.dao.ConcurrencyFailureException lost) {
+            weLost = true;
+        }
+        try {
+            assertEquals("PAID", f.get(0).get(60, TimeUnit.SECONDS));
+            assertTrue(weLost, "một bên phải bị database hủy");
+        } catch (ExecutionException hookLost) {
+            assertInstanceOf(org.springframework.dao.ConcurrencyFailureException.class, hookLost.getCause());
+            assertState(o, "CHO_THANH_TOAN", PaymentStatus.PENDING, 400_000);
+            assertEquals("PAID", hook(o, 1, 600_000));
+        }
+        assertEquals("DUPLICATE", hook(o, 1, 600_000));
+        assertState(o, "CHO_XAC_NHAN", PaymentStatus.PAID, DUE);
+        assertEquals(2, ledger(o).size());
+        assertStock(p, null, 10, 1);
+    }
+
     // ═════════════ E-C. Tồn kho ═════════════
 
     @Test

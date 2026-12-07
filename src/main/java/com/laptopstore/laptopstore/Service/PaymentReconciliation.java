@@ -65,11 +65,13 @@ public final class PaymentReconciliation {
         BigDecimal received = received(p);
         int cmp = received.compareTo(due(o));
         if (st == PaymentStatus.REFUND_PENDING) return State.REFUND_PENDING;
-        if (st == PaymentStatus.REFUNDED) return cmp > 0 ? State.NEEDS_REVIEW : State.REFUNDED;
         boolean cod = p.getMethod() == PaymentMethod.COD;
+        // Đã khép lại mà tiền ghi nhận không khớp (tiền đến sau khi hoàn; vừa thu COD vừa có chuyển khoản; đơn cũ chưa có received_amount
+        // rồi nhận thêm): không được coi là xong, kẻo khoản đó biến mất khỏi danh sách
+        boolean odd = received.signum() > 0 && (cod || cmp != 0);
+        if (st == PaymentStatus.REFUNDED) return odd ? State.NEEDS_REVIEW : State.REFUNDED;
         if (st != null && st.isPaid()) {
-            if (cod) return received.signum() > 0 ? State.NEEDS_REVIEW : State.SETTLED; // vừa thu COD vừa có chuyển khoản
-            return cmp > 0 ? State.SETTLED_WITH_EXCESS : State.SETTLED;
+            return !odd ? State.SETTLED : !cod && cmp > 0 ? State.SETTLED_WITH_EXCESS : State.NEEDS_REVIEW;
         }
         if (received.signum() <= 0) return State.NOT_RECEIVED;
         if (cod || o.getOrderStatus() != OrderStatus.CHO_THANH_TOAN || cmp == 0) return State.NEEDS_REVIEW;
