@@ -107,6 +107,11 @@ public class GlobalExceptionHandler {
         if (ex instanceof org.springframework.web.ErrorResponse er && er.getStatusCode().is4xxClientError()) {
             return handleFrameworkClientError(ex, er, request);
         }
+        // [DEMO-4E post-review 2] Dữ liệu request sai dạng nhưng exception không mang mã HTTP (không phải ErrorResponse):
+        // tham số/đường dẫn sai kiểu (/orders/abc) và body JSON hỏng -> 400. Lỗi khác vẫn là 500.
+        if (isMalformedRequestInput(ex)) {
+            return handleMalformedRequestInput(ex, request);
+        }
         log.error("[Error] Unhandled exception at URI={}: {}",
                 request != null ? request.getRequestURI() : "N/A", ex.getMessage(), ex);
         String msg = "Đã xảy ra lỗi trong quá trình xử lý yêu cầu. Vui lòng thử lại sau.";
@@ -138,6 +143,46 @@ public class GlobalExceptionHandler {
         ModelAndView mav = new ModelAndView("error");
         mav.setStatus(HttpStatus.valueOf(status));
         mav.addObject("statusCode", status);
+        mav.addObject("message", msg);
+        return mav;
+    }
+
+    /**
+     * Chỉ coi là lỗi phía client khi chắc chắn do dữ liệu của REQUEST:
+     * <ul>
+     *   <li>{@code MethodArgumentTypeMismatchException}: tham số/đường dẫn của handler không chuyển được kiểu
+     *       (không dùng {@code TypeMismatchException} chung vì mã nội bộ cũng có thể ném loại đó).</li>
+     *   <li>{@code HttpMessageNotReadableException} khi đọc body request; nếu lỗi phát sinh lúc đọc PHẢN HỒI từ dịch vụ
+     *       khác ({@code ClientHttpResponse}) hoặc không rõ nguồn thì vẫn là lỗi máy chủ.</li>
+     * </ul>
+     */
+    private boolean isMalformedRequestInput(Exception ex) {
+        if (ex instanceof org.springframework.web.method.annotation.MethodArgumentTypeMismatchException) {
+            return true;
+        }
+        if (ex instanceof org.springframework.http.converter.HttpMessageNotReadableException nr) {
+            org.springframework.http.HttpInputMessage input = nr.getHttpInputMessage();
+            return input != null && !(input instanceof org.springframework.http.client.ClientHttpResponse);
+        }
+        return false;
+    }
+
+    private Object handleMalformedRequestInput(Exception ex, HttpServletRequest request) {
+        log.warn("[BadRequest] 400 URI={} | {}", request != null ? request.getRequestURI() : "N/A", ex.getClass().getSimpleName());
+        String msg;
+        if (ex instanceof org.springframework.web.method.annotation.MethodArgumentTypeMismatchException mm) {
+            msg = "Tham số '" + mm.getName() + "' không hợp lệ.";
+        } else {
+            msg = "Dữ liệu gửi lên không đúng định dạng.";
+        }
+        if (isApiRequest(request) || isJsonEndpoint(request)) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                    .body(Map.of("success", false, "status", 400, "message", msg));
+        }
+        ModelAndView mav = new ModelAndView("error");
+        mav.setStatus(HttpStatus.BAD_REQUEST);
+        mav.addObject("statusCode", 400);
         mav.addObject("message", msg);
         return mav;
     }

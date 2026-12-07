@@ -27,6 +27,7 @@ class OrderServiceTest {
 
     @Mock private CartRepository cartRepository;
     @Mock private CartItemRepository cartItemRepository;
+    @Mock private jakarta.persistence.EntityManager entityManager; // [DEMO-4E] detach/flush trước khi đọc lại giỏ dưới khóa
     @Mock private ProductRepository productRepository;
     @Mock private OrderRepository orderRepository;
     @Mock private VoucherRepository voucherRepository;
@@ -87,7 +88,6 @@ class OrderServiceTest {
         cart.getItems().add(cartItem);
 
         when(cartRepository.findByUserIdForUpdate(1L)).thenReturn(Optional.of(cart));
-        when(cartItemRepository.findByCart_Id(1L)).thenReturn(cart.getItems()); // [DEMO-4E-A] món đọc lại sau khi khóa
         when(orderRepository.save(any(Order.class))).thenAnswer(i -> i.getArgument(0));
 
         Order order = orderService.createOrderFromCart(

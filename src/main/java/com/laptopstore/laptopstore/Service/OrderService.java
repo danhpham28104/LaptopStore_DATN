@@ -45,6 +45,8 @@ public class OrderService {
     @Autowired private StockLogRepository stockLogRepository;
     /** [DEMO-4E-A] Bộ sinh mã đơn (bắt buộc). Unit test thuần Mockito phải tự gán – không có fallback im lặng. */
     @Autowired private OrderCodeGenerator orderCodeGenerator;
+    /** [DEMO-4E post-review 2] Dùng để tách bản Cart cũ (open-in-view) trước khi đọc lại dưới khóa. */
+    @jakarta.persistence.PersistenceContext private jakarta.persistence.EntityManager entityManager;
 
 
     @Value("${order.return-window-days:7}")
@@ -693,17 +695,25 @@ public class OrderService {
     ) {
         // [DEMO-4E-A] Khóa giỏ hàng: hai request đặt hàng trùng nhau (double-click/F5) chạy tuần tự,
         // request sau thấy giỏ đã trống -> không tạo đơn thứ hai, không giữ kho/trừ voucher lần hai.
-        Cart cart = cartRepository.findByUserIdForUpdate(user.getId())
+        Cart staleOrLocked = cartRepository.findByUserIdForUpdate(user.getId())
                 .orElseThrow(() -> new IllegalStateException("Không tìm thấy giỏ hàng"));
 
-        // [DEMO-4E-A] Đọc lại các món trong giỏ từ DB SAU khi đã khóa. Không dùng cart.getItems(): với
-        // open-in-view, controller đã nạp giỏ vào persistence context (syncCartPrices) trước giao dịch này,
-        // nên collection có thể là bản cũ – request trùng sẽ không thấy giỏ đã bị request trước làm trống.
-        List<CartItem> cartItems = cartItemRepository.findByCart_Id(cart.getId());
-        // Giữ hành vi cũ: khởi tạo collection ngay trong phiên này (cuối hàm gọi cart.getItems().clear();
-        // một số truy vấn @Modifying(clearAutomatically) ở giữa có thể làm cart bị tách khỏi phiên).
-        org.hibernate.Hibernate.initialize(cart.getItems());
-        if (cartItems == null || cartItems.isEmpty()) {
+        // [DEMO-4E post-review 2] Một nguồn dữ liệu duy nhất sau khi khóa.
+        // Với open-in-view, controller đã nạp Cart + items vào persistence context (syncCartPrices) TRƯỚC giao dịch
+        // này; truy vấn FOR UPDATE ở trên chờ khóa đúng nhưng trả lại chính bản Cart cũ đang được quản lý. Nếu tab khác
+        // đã xóa món trong lúc đó, collection cũ còn tham chiếu CartItem không tồn tại -> Hibernate lỗi khi dọn giỏ
+        // (ObjectOptimisticLockingFailure / EntityNotFound -> HTTP 500).
+        // Cách xử lý: flush (không có thay đổi nào bị mất), tách Cart cũ (cascade DETACH tách luôn items cũ),
+        // rồi đọc lại Cart dưới khóa đang giữ -> Cart và collection mới đúng trạng thái DB tại thời điểm khóa.
+        // Không dùng refresh(): cascade REFRESH chạm vào CartItem đã bị xóa -> EntityNotFoundException.
+        entityManager.flush();
+        entityManager.detach(staleOrLocked);
+        Cart cart = cartRepository.findByUserIdForUpdate(user.getId())
+                .orElseThrow(() -> new IllegalStateException("Không tìm thấy giỏ hàng"));
+        // Sao chép ngay để khởi tạo collection trong phiên này (VoucherRepository @Modifying(clearAutomatically)
+        // ở giữa hàm sẽ tách Cart khỏi phiên trước lệnh cart.getItems().clear() cuối hàm).
+        List<CartItem> cartItems = new ArrayList<>(cart.getItems());
+        if (cartItems.isEmpty()) {
             throw new IllegalStateException("Giỏ hàng trống hoặc đơn hàng vừa được tạo. Vui lòng kiểm tra mục Đơn hàng của tôi.");
         }
 
