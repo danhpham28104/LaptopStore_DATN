@@ -194,6 +194,15 @@ public class CheckoutController {
         User user = userRepository.findByUsername(username)
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy user"));
 
+        // [DEMO-5A hardening, R4] Mua ngay: hỏi "yêu cầu này đã thành đơn chưa" TRƯỚC mọi kiểm tra có thể đổi theo thời gian
+        // (giá/khuyến mãi – kể cả lượt cuối do chính đơn đó dùng –, sản phẩm ẩn, hết hàng, địa chỉ đã xóa).
+        String requestHash = productId == null ? null : com.laptopstore.laptopstore.Service.OrderPlacementService.requestHash(
+                user.getId(), productId, variantId, quantity, paymentMethod, addressId, voucherCode, expectedUnitPrice);
+        if (productId != null) {
+            String replayed = replayRedirect(user, productId, idempotencyKey, requestHash, redirectAttributes);
+            if (replayed != null) return replayed;
+        }
+
         // lấy address và kiểm tra quyền sở hữu (chống IDOR)
         Address address = addressService.getById(addressId);
         if (address == null || address.getUser() == null || !address.getUser().getId().equals(user.getId())) {
@@ -218,12 +227,17 @@ public class CheckoutController {
                         .orElseThrow(() -> new IllegalStateException("Không tìm thấy sản phẩm!"));
 
                 if (!product.isActive() || product.isDeleted()) {
+                    String done = replayRedirect(user, productId, idempotencyKey, requestHash, redirectAttributes);
+                    if (done != null) return done;
                     redirectAttributes.addFlashAttribute("error", "Sản phẩm '" + product.getName() + "' hiện đang ngừng kinh doanh!");
                     return "redirect:/home";
                 }
 
                 // Kiểm tra giá có thay đổi kể từ lúc khách mở trang Mua ngay không
                 if (expectedUnitPrice != null && expectedUnitPrice.compareTo(pricingService.effectivePrice(product)) != 0 && !confirmPriceChange) {
+                    // Bản song song của CÙNG yêu cầu có thể vừa commit giữa hai lần kiểm tra và chính nó làm giá đổi
+                    String done = replayRedirect(user, productId, idempotencyKey, requestHash, redirectAttributes);
+                    if (done != null) return done;
                     redirectAttributes.addFlashAttribute("priceChangeWarning",
                             "Giá sản phẩm '" + product.getName() + "' vừa được cập nhật mới. Vui lòng kiểm tra lại giá và xác nhận đặt hàng!");
                     redirectAttributes.addFlashAttribute("priceChanged", true);
@@ -246,9 +260,6 @@ public class CheckoutController {
                 }
 
                 // [DEMO-4F-B] Chống trùng phía server: cùng khóa -> tối đa một đơn (UNIQUE(user_id, idem_key) trong DB)
-                String requestHash = com.laptopstore.laptopstore.Service.OrderPlacementService.requestHash(
-                        user.getId(), product.getId(), variant != null ? variant.getId() : null, quantity,
-                        paymentMethod, addressId, voucherCode, expectedUnitPrice);
                 com.laptopstore.laptopstore.Service.OrderPlacementService.PlacementResult placed =
                         orderPlacementService.placeInstantIdempotent(user, product, variant, quantity,
                                 receiverName, fullAddress, receiverPhone, paymentMethod, voucherCode,
@@ -314,11 +325,7 @@ public class CheckoutController {
         }
 
         if (replayed) {
-            // [DEMO-4F-B] Yêu cầu lặp lại của cùng phiên Mua ngay: không tạo đơn mới, không ghi analytics lần hai
-            redirectAttributes.addFlashAttribute("info",
-                    "Đơn hàng " + order.getOrderCode() + " đã được tạo từ yêu cầu trước đó – hệ thống không tạo thêm đơn.");
-            redirectAttributes.addFlashAttribute("orderReplayed", true);
-            return "redirect:/otp/verify?orderId=" + order.getId();
+            return replayedRedirect(order, redirectAttributes);
         }
 
         // 🔹 Track ORDER_CREATED event
@@ -336,6 +343,24 @@ public class CheckoutController {
         return "redirect:/otp/verify?orderId=" + order.getId();
     }
 
+
+    /** Trang của đơn đã tạo từ đúng yêu cầu này; {@code null} nếu chưa có. Khóa đã dùng cho nội dung khác → từ chối, không mời đặt thêm. */
+    private String replayRedirect(User user, Long productId, String idempotencyKey, String requestHash, RedirectAttributes ra) {
+        try {
+            return orderPlacementService.findReplay(user, idempotencyKey, requestHash).map(o -> replayedRedirect(o, ra)).orElse(null);
+        } catch (com.laptopstore.laptopstore.Service.OrderPlacementService.IdempotencyKeyReuseException reused) {
+            ra.addFlashAttribute("error", reused.getMessage());
+            return "redirect:/product/" + productId;
+        }
+    }
+
+    /** [DEMO-4F-B] Yêu cầu lặp lại của cùng phiên Mua ngay: không tạo đơn mới, không ghi analytics lần hai. */
+    private static String replayedRedirect(Order order, RedirectAttributes redirectAttributes) {
+        redirectAttributes.addFlashAttribute("info",
+                "Đơn hàng " + order.getOrderCode() + " đã được tạo từ yêu cầu trước đó – hệ thống không tạo thêm đơn.");
+        redirectAttributes.addFlashAttribute("orderReplayed", true);
+        return "redirect:/otp/verify?orderId=" + order.getId();
+    }
 
     /** [DEMO-4F-A] Mức giảm đã xem trước: rỗng = không có; sai định dạng = coi như khác (yêu cầu xác nhận lại). */
     private static BigDecimal parseExpectedDiscount(String raw) {

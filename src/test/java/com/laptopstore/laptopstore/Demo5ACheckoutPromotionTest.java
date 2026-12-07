@@ -241,6 +241,8 @@ class Demo5ACheckoutPromotionTest extends Demo5ASupport {
         BuyNowPage page = openBuyNow(buyer, laptop, laptopVariant);
         Order first = orderOf(perform(placeBuyNow(buyer, address, laptop, laptopVariant, page)));
         Counts after = counts();
+        shiftClock(java.time.Duration.ofDays(3)); // [hardening R4] trước đây test KHÔNG hề kết thúc chương trình như tên gọi
+        money("20000000", priceOf(laptop));
         assertEquals(first.getId(), orderOf(perform(placeBuyNow(buyer, address, laptop, laptopVariant, page))).getId());
         assertEquals(after, counts());
         assertEquals(1, used(km));
