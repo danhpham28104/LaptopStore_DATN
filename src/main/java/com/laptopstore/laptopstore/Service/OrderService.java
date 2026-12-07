@@ -48,11 +48,18 @@ public class OrderService {
     /** [DEMO-5A] Giá bán hiệu lực và lượt dùng khuyến mãi (null chỉ trong unit test Mockito thuần: coi như không có khuyến mãi). */
     @Autowired private PricingService pricingService;
     @Autowired private PromotionUsageService promotionUsageService;
+    /** [DEMO-5A hardening] Khóa + nạp lại tồn kho (null chỉ trong unit test Mockito thuần). */
+    @Autowired(required = false) private InventoryLockService inventoryLockService;
     /** [DEMO-4F-B] Khóa chống trùng Mua ngay (null trong unit test Mockito – chỉ dùng khi có claim). */
     @Autowired(required = false) private com.laptopstore.laptopstore.Repository.CheckoutIdempotencyRepository checkoutIdempotencyRepository;
 
     /** [DEMO-4F-B] Yêu cầu "giữ chỗ" khóa chống trùng trong cùng giao dịch tạo đơn Mua ngay. */
     public record BuyNowClaim(Long userId, String key, String requestHash) {}
+
+    /** [DEMO-5A hardening] Không giữ được khóa chống trùng vì MỘT REQUEST CÙNG KHÓA đang chạy (khác với hệ thống bận nói chung). */
+    static class BuyNowClaimBusyException extends org.springframework.dao.ConcurrencyFailureException {
+        BuyNowClaimBusyException(Throwable cause) { super("Khóa chống trùng Mua ngay đang được xử lý", cause); }
+    }
     /** [DEMO-4E post-review 2] Dùng để tách bản Cart cũ (open-in-view) trước khi đọc lại dưới khóa. */
     @jakarta.persistence.PersistenceContext private jakarta.persistence.EntityManager entityManager;
 
@@ -164,6 +171,7 @@ public class OrderService {
         if (items == null || items.isEmpty()) {
             throw new IllegalStateException("Đơn hàng " + order.getOrderCode() + " không có sản phẩm nào để xác nhận.");
         }
+        lockInventory(items);
 
         // Bước 1: Khóa hàng tồn kho & kiểm tra đủ hàng trước khi trừ
         List<String> insufficientItems = new ArrayList<>();
@@ -280,6 +288,7 @@ public class OrderService {
         }
         String actor = (performedBy != null && !performedBy.isBlank()) ? performedBy : "System";
         if (order.getOrderItems() != null) {
+            lockInventory(order.getOrderItems());
             for (OrderItem item : order.getOrderItems()) {
                 if (item.getProduct() == null) continue;
                 Product product = lockProduct(item.getProduct());
@@ -321,6 +330,18 @@ public class OrderService {
         log.info("[Inventory][RELEASE-RESERVE] Đã giải phóng tồn giữ tạm cho đơn {}", order.getOrderCode());
     }
 
+    /**
+     * [DEMO-5A hardening] Khóa mọi sản phẩm rồi mọi biến thể của đơn theo thứ tự chuẩn và nạp lại tồn kho mới nhất, MỘT LẦN trước
+     * vòng lặp. {@link #lockProduct}/{@link #lockVariant} trong vòng lặp chỉ lấy lại thực thể đã khóa.
+     */
+    private void lockInventory(java.util.Collection<OrderItem> items) {
+        if (inventoryLockService == null) return;
+        inventoryLockService.lock(
+                items.stream().map(OrderItem::getProduct).filter(java.util.Objects::nonNull).map(Product::getId).toList(),
+                items.stream().filter(i -> i.getProduct() != null).map(OrderItem::getVariant)
+                        .filter(java.util.Objects::nonNull).map(ProductVariant::getId).toList());
+    }
+
     private Product lockProduct(Product product) {
         if (product == null || product.getId() == null) return product;
         return productRepository.findByIdForUpdate(product.getId()).orElse(product);
@@ -346,6 +367,7 @@ public class OrderService {
 
         String actor = (performedBy != null && !performedBy.isBlank()) ? performedBy : "System";
         if (order.getOrderItems() != null) {
+            lockInventory(order.getOrderItems());
             for (OrderItem item : order.getOrderItems()) {
                 if (item.getProduct() == null) continue;
                 // [DEMO-4A] Khóa dòng tồn kho khi hoàn kho (trước đây chỉ khóa khi trừ kho)
@@ -409,11 +431,27 @@ public class OrderService {
     /**
      * [DEMO-4A] Đọc đơn hàng kèm khóa ghi (SELECT ... FOR UPDATE).
      * Fallback findById chỉ phục vụ unit test Mockito (repository giả không có truy vấn khóa).
+     *
+     * <p>[DEMO-5A hardening, R2/R3] Khóa xong phải NẠP LẠI: open-in-view hoặc lần đọc trước trong cùng giao dịch đã đưa đơn vào
+     * persistence context, FOR UPDATE không cập nhật bản đó – quyết định tiếp trên trạng thái cũ làm trừ/hoàn kho hai lần hoặc
+     * hồi sinh đơn đã hủy. flush trước để không mất thay đổi của chính giao dịch này (gọi lồng nhau). Cascade nạp lại cả
+     * OrderItem và Payment.</p>
      */
     private Order loadOrderForUpdate(Long id) {
-        return orderRepository.findByIdForUpdate(id)
+        Order order = orderRepository.findByIdForUpdate(id)
                 .or(() -> orderRepository.findById(id))
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy đơn hàng #" + id));
+        if (entityManager != null && entityManager.contains(order)) {
+            entityManager.flush();
+            entityManager.refresh(order);
+        }
+        return order;
+    }
+
+    /** Đơn đã khóa và mới nhất, dùng cho các luồng thanh toán: mọi nơi ghi Payment phải giữ khóa đơn trước. */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public Order lockOrder(Long id) {
+        return loadOrderForUpdate(id);
     }
 
     private static boolean isOnlinePayment(Order order) {
@@ -494,8 +532,12 @@ public class OrderService {
                     PaymentStatus ps = order.getPayment().getStatus();
                     if (ps.isPaid()) {
                         order.getPayment().setStatus(PaymentStatus.REFUND_PENDING);
-                        order.getPayment().setReconciliationNote(
+                        order.getPayment().addReconciliationNote(
                                 "Đơn bị hủy sau khi đã thanh toán – cần hoàn tiền cho khách.");
+                    } else if (order.getPayment().hasReceivedMoney() && ps != PaymentStatus.REFUNDED) {
+                        // [DEMO-5A hardening] Tiền thiếu/thừa đang chờ đối soát: KHÔNG được biến thành FAILED
+                        order.getPayment().setStatus(PaymentStatus.REFUND_PENDING);
+                        order.getPayment().addReconciliationNote("Đơn bị hủy khi đã nhận tiền chưa đối soát – cần hoàn tiền cho khách.");
                     } else if (ps == PaymentStatus.PENDING || ps == PaymentStatus.UNPAID) {
                         order.getPayment().setStatus(PaymentStatus.FAILED);
                     }
@@ -583,8 +625,7 @@ public class OrderService {
 
     @Transactional(rollbackFor = Exception.class)
     public void updateAdminNote(Long id, String adminNote) {
-        Order order = orderRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy đơn hàng #" + id));
+        Order order = loadOrderForUpdate(id);
         validateOrderEditable(order);
         order.setAdminNote(adminNote);
         orderRepository.save(order);
@@ -595,8 +636,7 @@ public class OrderService {
      */
     @Transactional(rollbackFor = Exception.class)
     public Order updateOrderShippingInfo(Long id, String receiverName, String receiverPhone, String shippingAddress) {
-        Order order = orderRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy đơn hàng #" + id));
+        Order order = loadOrderForUpdate(id);
         validateOrderEditable(order);
         order.setReceiverName(receiverName);
         order.setReceiverPhone(receiverPhone);
@@ -636,6 +676,7 @@ public class OrderService {
         int delta = newQuantity - target.getQuantity();
         if (delta != 0 && order.isInventoryReserved() && target.getProduct() != null) {
             // Điều chỉnh tồn giữ tương ứng (trước đây đổi số lượng nhưng reservedStock giữ nguyên)
+            lockInventory(List.of(target));
             Product product = lockProduct(target.getProduct());
             ProductVariant variant = target.getVariant() != null ? lockVariant(target.getVariant()) : null;
             if (variant != null) {
@@ -908,6 +949,9 @@ public class OrderService {
         cart.getItems().clear();
         cart.recalcTotals();
         cartRepository.save(cart);
+        // [DEMO-5A hardening] Ghi hết TRONG giao dịch: tranh chấp lộ ra ở đây (rollback, dọn phiên) chứ không ở commit, để lần thử
+        // lại của OrderPlacementService không kế thừa thao tác dở dang trong phiên open-in-view
+        entityManager.flush();
 
         log.info("[Order][CREATE] Tạo đơn hàng {} từ giỏ hàng | Status={} | inventoryDeducted=false",
                 saved.getOrderCode(), saved.getOrderStatus().name());
@@ -990,8 +1034,12 @@ public class OrderService {
         // giao dịch này rollback thì bản ghi cũng rollback -> khóa dùng lại được.
         com.laptopstore.laptopstore.entity.CheckoutIdempotency claimRow = null;
         if (claim != null) {
-            claimRow = checkoutIdempotencyRepository.saveAndFlush(
-                    new com.laptopstore.laptopstore.entity.CheckoutIdempotency(claim.userId(), claim.key(), claim.requestHash()));
+            try {
+                claimRow = checkoutIdempotencyRepository.saveAndFlush(
+                        new com.laptopstore.laptopstore.entity.CheckoutIdempotency(claim.userId(), claim.key(), claim.requestHash()));
+            } catch (org.springframework.dao.ConcurrencyFailureException sameKeyStillRunning) {
+                throw new BuyNowClaimBusyException(sameKeyStillRunning);
+            }
         }
 
         Product lockedProduct = lockProduct(product);
@@ -1115,6 +1163,7 @@ public class OrderService {
             claimRow.setOrderId(savedOrder.getId());
             checkoutIdempotencyRepository.save(claimRow);
         }
+        entityManager.flush(); // như createOrderFromCart
 
         log.info("[Order][CREATE-INSTANT] Tạo đơn hàng {} | Status={} | inventoryDeducted=false",
                 savedOrder.getOrderCode(), savedOrder.getOrderStatus().name());
@@ -1291,6 +1340,40 @@ public class OrderService {
     }
 
     /**
+     * [DEMO-5A hardening, R3] Hủy đơn quá hạn thanh toán. Điều kiện được kiểm tra DƯỚI KHÓA: tiền về trước thì không hủy nữa.
+     * Dùng chung cho cả hai bộ quét định kỳ và GET /payment/check. Đã nhận tiền chưa đối soát → chờ hoàn tiền, không FAILED.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public boolean cancelIfPaymentOverdue(Long orderId) {
+        Order order = loadOrderForUpdate(orderId);
+        if (order.getOrderStatus() != OrderStatus.CHO_THANH_TOAN || order.getPaymentDeadline() == null
+                || !LocalDateTime.now().isAfter(order.getPaymentDeadline())
+                || (order.getPayment() != null && order.getPayment().getStatus() != null && order.getPayment().getStatus().isPaid())) {
+            return false;
+        }
+        Order cancelled = updateOrderStatus(orderId, OrderStatus.DA_HUY, "Customer/System", "Đơn hàng đã bị hủy");
+        if (cancelled.getPayment() != null) {
+            cancelled.getPayment().addReconciliationNote(
+                    "Hết thời hạn thanh toán QR – Đơn hàng đã tự động hủy và nhả tồn giữ kho.");
+        }
+        return true;
+    }
+
+    /** [DEMO-5A hardening, R2] Khách xác thực OTP xong. Dưới khóa: đơn vừa bị hủy thì không được sống lại. */
+    @Transactional(rollbackFor = Exception.class)
+    public Order markOtpVerified(Long orderId) {
+        Order order = loadOrderForUpdate(orderId);
+        if (order.getOrderStatus() == OrderStatus.DA_HUY) {
+            throw new IllegalStateException("Đơn hàng đã bị hủy, không thể xác thực OTP.");
+        }
+        order.setOtpVerified(true);
+        if (!isOnlinePayment(order) && order.getOrderStatus() == OrderStatus.CHO_THANH_TOAN) {
+            order.setOrderStatus(OrderStatus.CHO_XAC_NHAN);
+        }
+        return orderRepository.save(order);
+    }
+
+    /**
      * [DEMO-4A] Khách hàng tự hủy đơn: chỉ đơn của chính mình và chỉ khi CHƯA được cửa hàng xác nhận
      * (CHO_THANH_TOAN / CHO_XAC_NHAN). Sau khi xác nhận, chỉ Admin/Sale mới hủy được (hoàn kho tự động).
      */
@@ -1356,8 +1439,7 @@ public class OrderService {
         if (order.isInventoryReserved() || order.isInventoryDeducted()) {
             throw new IllegalStateException("Đơn " + order.getOrderCode() + " vẫn còn giữ/trừ kho, không thể xóa.");
         }
-        if (order.getPayment() != null && order.getPayment().getStatus() != null
-                && (order.getPayment().getStatus().isPaid() || order.getPayment().getStatus() == PaymentStatus.REFUND_PENDING)) {
+        if (!isDeletionSafeForPayment(order.getPayment())) {
             throw new IllegalStateException("Đơn " + order.getOrderCode() + " có giao dịch đã thu tiền/chờ hoàn tiền, không thể xóa.");
         }
         // Gỡ các bản ghi phụ thuộc có khóa ngoại tới orders (MySQL/H2 đều chặn xóa nếu còn):
@@ -1376,6 +1458,13 @@ public class OrderService {
             voucherUsageRepository.findByOrder_Id(order.getId()).ifPresent(voucherUsageRepository::delete);
         }
         orderRepository.delete(order);
+    }
+
+    /** Đơn đã/đang dính tiền thật (đã thu, chờ hoàn, hoặc còn dấu vết tiền nhận) phải giữ lại để đối soát. */
+    public static boolean isDeletionSafeForPayment(Payment payment) {
+        if (payment == null) return true;
+        PaymentStatus ps = payment.getStatus();
+        return !payment.hasReceivedMoney() && (ps == null || !(ps.isPaid() || ps == PaymentStatus.REFUND_PENDING));
     }
 
     /**

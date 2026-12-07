@@ -2,7 +2,6 @@ package com.laptopstore.laptopstore.config;
 
 import com.laptopstore.laptopstore.Repository.OrderRepository;
 import com.laptopstore.laptopstore.Service.OrderService;
-import com.laptopstore.laptopstore.entity.Order;
 import com.laptopstore.laptopstore.enums.OrderStatus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -38,19 +37,20 @@ public class InventoryReservationScheduler {
         LocalDateTime now = LocalDateTime.now();
 
         // Lấy tất cả đơn CHO_THANH_TOAN có paymentDeadline < now
-        List<Order> allExpired = orderRepository
-            .findByOrderStatusAndPaymentDeadlineBefore(OrderStatus.CHO_THANH_TOAN, now);
+        List<Long> allExpired = orderRepository.findOverdueOrderIds(OrderStatus.CHO_THANH_TOAN, now);
 
         if (allExpired.isEmpty()) return;
 
         log.info("[InventoryScheduler] Tìm thấy {} đơn QR quá hạn – đang hủy...", allExpired.size());
 
-        for (Order order : allExpired) {
+        for (Long orderId : allExpired) {
             try {
-                orderService.cancelOrder(order.getId());
-                log.info("[InventoryScheduler] Đã hủy đơn {} và nhả kho.", order.getOrderCode());
+                // [DEMO-5A hardening] Kiểm tra lại dưới khóa: tiền vừa về thì không hủy
+                if (orderService.cancelIfPaymentOverdue(orderId)) {
+                    log.info("[InventoryScheduler] Đã hủy đơn #{} và nhả kho.", orderId);
+                }
             } catch (Exception e) {
-                log.error("[InventoryScheduler] Lỗi khi hủy đơn {}: {}", order.getOrderCode(), e.getMessage());
+                log.error("[InventoryScheduler] Lỗi khi hủy đơn #{}: {}", orderId, e.getMessage());
             }
         }
     }

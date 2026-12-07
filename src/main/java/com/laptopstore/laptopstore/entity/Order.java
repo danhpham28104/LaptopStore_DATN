@@ -11,6 +11,8 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
+// [DEMO-5A hardening] Chỉ UPDATE cột thực sự đổi: lưu đánh giá/ẩn hiện/ghi chú từ bản đọc cũ không ghi đè trạng thái của giao dịch khác
+@org.hibernate.annotations.DynamicUpdate
 @Entity
 @Table(name = "orders")
 public class Order {

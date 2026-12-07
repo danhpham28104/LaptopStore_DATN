@@ -4,6 +4,8 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 
+// [DEMO-5A hardening] Chỉ UPDATE cột thực sự đổi: lưu đánh giá/ẩn hiện/ghi chú từ bản đọc cũ không ghi đè tồn kho của giao dịch khác
+@org.hibernate.annotations.DynamicUpdate
 @Entity
 @Table(name = "product_variant")
 public class ProductVariant {

@@ -43,6 +43,7 @@ public class AdminStockLogController {
     @Autowired private ProductService productService;
     @Autowired private ProductRepository productRepository;
     @Autowired private ProductVariantRepository productVariantRepository;
+    @Autowired private com.laptopstore.laptopstore.Service.InventoryLockService inventoryLockService;
 
     /**
      * Trang danh sách lịch sử kho, hỗ trợ lọc theo type, ngày, chỉ số thống kê & Modal nhập hàng.
@@ -160,6 +161,9 @@ public class AdminStockLogController {
             redirectAttributes.addFlashAttribute("errorMessage", "Giá vốn nhập kho không được âm!");
             return "redirect:/admin/stock";
         }
+
+        // [DEMO-5A hardening, R5] Khóa + nạp lại trước khi cộng/trừ: hai lần nhập kho, hoặc nhập kho và xác nhận đơn, không ghi đè nhau
+        inventoryLockService.lock(List.of(productId), variantId != null && variantId > 0 ? List.of(variantId) : List.of());
 
         String noteText = (note != null && !note.isBlank()) ? note.trim() : (type == StockLogType.IMPORT ? "Nhập kho thủ công" : "Điều chỉnh kiểm kê");
 

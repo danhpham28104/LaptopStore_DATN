@@ -10,6 +10,8 @@ import org.hibernate.annotations.UpdateTimestamp;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
+// [DEMO-5A hardening] Chỉ UPDATE cột thực sự đổi: lưu đánh giá/ẩn hiện/ghi chú từ bản đọc cũ không ghi đè trạng thái thanh toán của giao dịch khác
+@org.hibernate.annotations.DynamicUpdate
 @Entity
 @Table(name = "payment")
 public class Payment {
@@ -99,6 +101,40 @@ public class Payment {
 
     public String getReconciliationNote() { return reconciliationNote; }
     public void setReconciliationNote(String reconciliationNote) { this.reconciliationNote = reconciliationNote; }
+
+    /** [DEMO-5A hardening] Đã có tiền thật sự vào tài khoản cho đơn này (kể cả thiếu, thừa, đến muộn). */
+    public boolean hasReceivedMoney() { return receivedAmount != null && receivedAmount.signum() > 0; }
+
+    /** Cộng dồn số tiền nhận được – một giao dịch mới không bao giờ xóa dấu vết của giao dịch trước. */
+    public void addReceived(BigDecimal amount) {
+        if (amount != null && amount.signum() > 0) {
+            receivedAmount = receivedAmount == null ? amount : receivedAmount.add(amount);
+        }
+    }
+
+    private static final int NOTE_MAX = 500;
+
+    /** Ghi thêm, không ghi đè. Vượt độ dài cột: rút gọn phần giữa, luôn giữ ghi chú đầu tiên và mới nhất (bản đầy đủ nằm ở log). */
+    public void addReconciliationNote(String note) {
+        if (note == null || note.isBlank()) return;
+        if (reconciliationNote == null || reconciliationNote.isBlank()) {
+            reconciliationNote = note.length() <= NOTE_MAX ? note : note.substring(0, NOTE_MAX);
+        } else if (!reconciliationNote.contains(note)) {
+            String all = reconciliationNote + " | " + note;
+            if (all.length() > NOTE_MAX) {
+                int tail = Math.min(note.length() + 3, NOTE_MAX / 2);
+                all = reconciliationNote.substring(0, Math.min(reconciliationNote.length(), NOTE_MAX - tail - 3)) + " … "
+                        + all.substring(all.length() - tail);
+            }
+            reconciliationNote = all.length() <= NOTE_MAX ? all : all.substring(0, NOTE_MAX);
+        }
+    }
+
+    /** Giao dịch này đã được ghi nhận cho đơn (kể cả khi không được chấp nhận là thanh toán). */
+    public boolean knowsTransaction(String txn) {
+        return txn.equals(transactionId) || (reconciliationNote != null
+                && java.util.regex.Pattern.compile("TXN=" + java.util.regex.Pattern.quote(txn) + "(?![\\w-])").matcher(reconciliationNote).find());
+    }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public LocalDateTime getUpdatedAt() { return updatedAt; }

@@ -40,7 +40,7 @@ public class AdminReturnRequestController {
             redirectAttributes.addFlashAttribute("successMessage",
                     "Đã duyệt trả hàng: đã nhận lại hàng & hoàn kho. Thanh toán chuyển 'Chờ hoàn tiền'.");
         } catch (Exception e) {
-            redirectAttributes.addFlashAttribute("errorMessage", "Lỗi: " + e.getMessage());
+            redirectAttributes.addFlashAttribute("errorMessage", "Lỗi: " + com.laptopstore.laptopstore.Service.UserMessages.of(e));
         }
         return "redirect:/admin/returns";
     }
@@ -54,7 +54,7 @@ public class AdminReturnRequestController {
             returnRequestService.rejectReturnRequest(id, adminNote, actor(principal));
             redirectAttributes.addFlashAttribute("successMessage", "Đã từ chối yêu cầu trả hàng.");
         } catch (Exception e) {
-            redirectAttributes.addFlashAttribute("errorMessage", "Lỗi: " + e.getMessage());
+            redirectAttributes.addFlashAttribute("errorMessage", "Lỗi: " + com.laptopstore.laptopstore.Service.UserMessages.of(e));
         }
         return "redirect:/admin/returns";
     }
@@ -69,7 +69,7 @@ public class AdminReturnRequestController {
             returnRequestService.markRefunded(id, adminNote, actor(principal));
             redirectAttributes.addFlashAttribute("successMessage", "Đã xác nhận hoàn tiền cho yêu cầu #" + id + ".");
         } catch (Exception e) {
-            redirectAttributes.addFlashAttribute("errorMessage", "Lỗi: " + e.getMessage());
+            redirectAttributes.addFlashAttribute("errorMessage", "Lỗi: " + com.laptopstore.laptopstore.Service.UserMessages.of(e));
         }
         return "redirect:/admin/returns";
     }

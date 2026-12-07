@@ -219,7 +219,7 @@ class Demo5APromotionApiTest extends Demo5ASupport {
 
     @Test
     void h08_publicPriceIsAvailableToAnonymousAndLeaksNothingInternal() throws Exception {
-        PromotionView v = running("PERCENT", "10", 777, productTarget(laptop));
+        PromotionView v = running("PERCENT", "10", 987_654, productTarget(laptop));
         PromotionView secret = promotions.create(request("PERCENT", "80", null, 0, null, productTarget(laptop)), "boss");
         MvcResult r = publicPrice(laptop.getId());
         assertEquals(200, r.getResponse().getStatus());
@@ -238,7 +238,7 @@ class Demo5APromotionApiTest extends Demo5ASupport {
                 "priceSource", "promotion", "asOf", "timezone", "name", "description", "endsAt", "secondsRemaining")), fields,
                 "Danh sách trắng: thêm trường mới phải được xem xét rò rỉ");
         String raw = r.getResponse().getContentAsString();
-        for (String leak : List.of("12000000", "777", secret.name(), "boss")) assertFalse(raw.contains(leak), leak);
+        for (String leak : List.of("12000000", "987654", secret.name(), "boss")) assertFalse(raw.contains(leak), leak);
     }
 
     @Test

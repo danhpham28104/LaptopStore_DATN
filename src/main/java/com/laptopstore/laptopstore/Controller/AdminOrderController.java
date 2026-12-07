@@ -62,11 +62,7 @@ public class AdminOrderController {
     private boolean isOrderSafelyDeletable(Order o) {
         if (o == null || o.getOrderStatus() != OrderStatus.DA_HUY) return false;
         if (o.isInventoryReserved() || o.isInventoryDeducted()) return false;
-        if (o.getPayment() != null && o.getPayment().getStatus() != null) {
-            var ps = o.getPayment().getStatus();
-            if (ps.isPaid() || ps == com.laptopstore.laptopstore.enums.PaymentStatus.REFUND_PENDING) return false;
-        }
-        return true;
+        return OrderService.isDeletionSafeForPayment(o.getPayment());
     }
 
     private void populateOrderWorkflowMeta(List<Order> orders, Model model) {
@@ -143,7 +139,7 @@ public class AdminOrderController {
             redirectAttributes.addFlashAttribute("successMessage",
                     "Đã chuyển đơn hàng " + code + " sang trạng thái \"" + newStatus.getDisplayName() + "\".");
         } catch (Exception e) {
-            redirectAttributes.addFlashAttribute("errorMessage", e.getMessage());
+            redirectAttributes.addFlashAttribute("errorMessage", com.laptopstore.laptopstore.Service.UserMessages.of(e));
         }
         if ("detail".equalsIgnoreCase(redirectTo)) {
             return "redirect:/admin/orders/" + id;
@@ -162,7 +158,7 @@ public class AdminOrderController {
             orderService.updateAdminNote(id, adminNote);
             redirectAttributes.addFlashAttribute("successMessage", "Đã lưu ghi chú nội bộ thành công!");
         } catch (Exception e) {
-            redirectAttributes.addFlashAttribute("errorMessage", e.getMessage());
+            redirectAttributes.addFlashAttribute("errorMessage", com.laptopstore.laptopstore.Service.UserMessages.of(e));
         }
         return "redirect:/admin/orders/" + id;
     }
@@ -180,7 +176,7 @@ public class AdminOrderController {
             orderService.updateOrderShippingInfo(id, receiverName, receiverPhone, shippingAddress);
             redirectAttributes.addFlashAttribute("successMessage", "Đã cập nhật thông tin giao hàng thành công!");
         } catch (Exception e) {
-            redirectAttributes.addFlashAttribute("errorMessage", e.getMessage());
+            redirectAttributes.addFlashAttribute("errorMessage", com.laptopstore.laptopstore.Service.UserMessages.of(e));
         }
         return "redirect:/admin/orders/" + id;
     }
@@ -197,7 +193,7 @@ public class AdminOrderController {
             orderService.updateOrderItemQuantity(id, itemId, quantity);
             redirectAttributes.addFlashAttribute("successMessage", "Đã cập nhật số lượng sản phẩm thành công!");
         } catch (Exception e) {
-            redirectAttributes.addFlashAttribute("errorMessage", e.getMessage());
+            redirectAttributes.addFlashAttribute("errorMessage", com.laptopstore.laptopstore.Service.UserMessages.of(e));
         }
         return "redirect:/admin/orders/" + id;
     }
@@ -241,7 +237,7 @@ public class AdminOrderController {
             orderService.deleteOrderSafely(id);
             redirectAttributes.addFlashAttribute("successMessage", "Đã xóa đơn hàng đã hủy #" + id + ".");
         } catch (Exception e) {
-            redirectAttributes.addFlashAttribute("errorMessage", e.getMessage());
+            redirectAttributes.addFlashAttribute("errorMessage", com.laptopstore.laptopstore.Service.UserMessages.of(e));
         }
         return "redirect:/admin/orders";
     }

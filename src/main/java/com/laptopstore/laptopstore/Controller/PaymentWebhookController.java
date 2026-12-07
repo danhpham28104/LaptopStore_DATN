@@ -103,6 +103,11 @@ public class PaymentWebhookController {
             }
             return ResponseEntity.ok(resp);
 
+        } catch (org.springframework.dao.ConcurrencyFailureException busy) {
+            // Chưa ghi nhận gì (giao dịch đã rollback): báo lỗi tạm thời để cổng gửi lại, KHÔNG nhận là xong
+            logger.warn("⏳ SEPAY webhook deferred: {}", busy.getMessage());
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(Map.of("success", false, "outcome", "RETRY_LATER", "message", "Hệ thống đang bận, vui lòng gửi lại."));
         } catch (Exception e) {
             logger.error("❌ Error processing SEPAY webhook: {}", e.getMessage(), e);
             return ResponseEntity.badRequest()
@@ -163,7 +168,11 @@ public class PaymentWebhookController {
                     .body(Map.of("success", false, "message", "Bạn không có quyền kiểm tra đơn hàng này"));
         }
 
-        paymentStatusCheckService.checkPaymentStatusForOrder(orderId);
+        try {
+            paymentStatusCheckService.checkPaymentStatusForOrder(orderId);
+        } catch (org.springframework.dao.ConcurrencyFailureException busy) {
+            logger.debug("[Payment][CHECK] đơn #{} đang được xử lý, trả trạng thái hiện có", orderId);
+        }
         Order fresh = orderRepository.findById(orderId).orElse(order);
         Payment payment = fresh.getPayment();
 
@@ -230,6 +239,7 @@ public class PaymentWebhookController {
             return "redirect:/otp/verify?orderId=" + orderId;
         }
 
+        order = orderService.lockOrder(orderId); // [DEMO-5A hardening] quyết định trên trạng thái mới nhất, tuần tự với webhook/hủy đơn
         Payment payment = order.getPayment();
         if (payment == null) {
             redirectAttributes.addFlashAttribute("errorMessage", "Đơn hàng không có thông tin thanh toán.");
@@ -257,7 +267,7 @@ public class PaymentWebhookController {
             payment.setSimulatedDemo(true);
             payment.setStatus(PaymentStatus.FAILED);
             payment.setTransactionId("DEMO_FAIL_" + order.getOrderCode() + "_" + UUID.randomUUID().toString().substring(0, 6));
-            payment.setReconciliationNote("GIAO DỊCH MÔ PHỎNG (DEMO) – Thất bại theo kịch bản kiểm thử (không phải giao dịch ngân hàng thật).");
+            payment.addReconciliationNote("GIAO DỊCH MÔ PHỎNG (DEMO) – Thất bại theo kịch bản kiểm thử (không phải giao dịch ngân hàng thật).");
             paymentRepository.save(payment);
             orderService.cancelOrder(order.getId());
 
@@ -269,9 +279,9 @@ public class PaymentWebhookController {
         // Thành công (DEMO): tách biệt rõ bằng simulatedDemo = true và prefix DEMO_SEPAY_
         payment.setSimulatedDemo(true);
         payment.setStatus(PaymentStatus.PAID);
-        payment.setReceivedAmount(order.getTotalAmount());
+        payment.addReceived(order.getTotalAmount());
         payment.setTransactionId("DEMO_SEPAY_" + order.getOrderCode() + "_" + UUID.randomUUID().toString().substring(0, 6));
-        payment.setReconciliationNote("GIAO DỊCH MÔ PHỎNG (DEMO) – Xác nhận giả lập bởi " + principal.getName() + " (không có chuyển khoản ngân hàng thật).");
+        payment.addReconciliationNote("GIAO DỊCH MÔ PHỎNG (DEMO) – Xác nhận giả lập bởi " + principal.getName() + " (không có chuyển khoản ngân hàng thật).");
         paymentRepository.save(payment);
 
         orderService.confirmQrPayment(order.getId(), "DEMO Payment Simulator (" + principal.getName() + ")");

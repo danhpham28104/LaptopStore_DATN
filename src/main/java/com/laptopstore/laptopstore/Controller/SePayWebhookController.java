@@ -2,7 +2,6 @@ package com.laptopstore.laptopstore.Controller;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.laptopstore.laptopstore.Repository.PaymentRepository;
 import com.laptopstore.laptopstore.Service.OrderService;
 import com.laptopstore.laptopstore.Service.PaymentService;
 import com.laptopstore.laptopstore.entity.Order;
@@ -34,7 +33,7 @@ public class SePayWebhookController {
     private PaymentService paymentService;
 
     @Autowired
-    private PaymentRepository paymentRepository;
+    private com.laptopstore.laptopstore.Service.PaymentStatusCheckService paymentStatusCheckService;
 
     @Autowired
     private ObjectMapper objectMapper;
@@ -84,9 +83,10 @@ public class SePayWebhookController {
         String transactionId = payload.containsKey("id") ? payload.get("id").toString()
                 : (payload.containsKey("transactionId") ? payload.get("transactionId").toString() : null);
 
-        if (transactionId != null && !transactionId.isBlank() && paymentRepository.existsByTransactionId(transactionId)) {
-            log.info("ℹ️ Transaction {} already processed", transactionId);
-            return ResponseEntity.ok("Already processed");
+        if (transactionId == null || transactionId.isBlank()) {
+            // Cổng không gửi mã giao dịch: dùng dấu vân tay nội dung để bản gửi lại của CÙNG webhook vẫn bị nhận ra là trùng
+            transactionId = "SEPAY_" + org.springframework.util.DigestUtils.md5DigestAsHex(
+                    rawBody.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         }
 
         String rawDescription = payload.get("description").toString();
@@ -104,35 +104,26 @@ public class SePayWebhookController {
             return ResponseEntity.ok("ORDER_CODE_NOT_FOUND");
         }
 
-        Order order = orderService.getByOrderCode(orderCode);
-
-        if (order == null) {
-            log.warn("⚠️ Không tìm thấy đơn hàng trong hệ thống: {}", orderCode);
-            return ResponseEntity.ok("ORDER_NOT_FOUND");
+        // 🔹 3. [DEMO-5A hardening, R3] Cùng một bộ quy tắc (khóa đơn, chống trùng, đối soát) với /payment/webhook/sepay.
+        // Trước đây nhánh này tự ghi PAID không khóa và bỏ qua tiền thiếu/thừa/đến muộn.
+        com.laptopstore.laptopstore.Service.PaymentStatusCheckService.WebhookProcessResult result;
+        try {
+            result = paymentStatusCheckService.handlePaymentWebhook(orderCode, transactionId, "SUCCESS", amount);
+        } catch (org.springframework.dao.ConcurrencyFailureException busy) {
+            log.warn("⏳ Webhook SePay cho đơn {} tạm hoãn: {}", orderCode, busy.getMessage());
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body("RETRY_LATER");
         }
-
-        // Kiểm tra số tiền
-        if (order.getTotalAmount().longValue() != amount) {
-            log.warn("⚠️ Số tiền không khớp cho đơn {}: mong đợi {}, nhận {}", orderCode, order.getTotalAmount(), amount);
-            return ResponseEntity.ok("INVALID_AMOUNT");
-        }
-
-        // 🔹 3. Cập nhật trạng thái thanh toán & chuyển đơn CHO_THANH_TOAN -> CHO_XAC_NHAN
-        if (order.getOrderStatus().isPendingPayment()) {
-            if (order.getPayment() != null) {
-                order.getPayment().setStatus(com.laptopstore.laptopstore.enums.PaymentStatus.PAID);
-                order.getPayment().setTransactionId(transactionId != null ? transactionId : "SEPAY_" + System.currentTimeMillis());
-                paymentRepository.save(order.getPayment());
+        return switch (result.outcome()) {
+            case "DUPLICATE" -> ResponseEntity.ok("Already processed");
+            case "ORDER_NOT_FOUND" -> ResponseEntity.ok("ORDER_NOT_FOUND");
+            case "UNDERPAID", "OVERPAID" -> ResponseEntity.ok("INVALID_AMOUNT");
+            case "PAID" -> {
+                Order paid = orderService.getByOrderCode(orderCode);
+                if (paid != null) analyticsEventService.trackPaymentSuccess(paid.getId()); // 🔹 Track PAYMENT_SUCCESS
+                yield ResponseEntity.ok("OK");
             }
-            orderService.confirmQrPayment(order.getId(), "SePay Webhook");
-
-            // 🔹 Track PAYMENT_SUCCESS
-            analyticsEventService.trackPaymentSuccess(order.getId());
-
-            log.info("✅ Đã xác nhận thanh toán tự động qua SePay cho đơn hàng: {}", orderCode);
-        }
-
-        return ResponseEntity.ok("OK");
+            default -> ResponseEntity.ok("OK");
+        };
     }
 
     private String extractOrderCode(String description) {

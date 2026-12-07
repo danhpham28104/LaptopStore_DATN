@@ -128,8 +128,9 @@ public class OrderController {
 
         try {
             orderService.cancelOrderByCustomer(id, principal.getName());
-        } catch (IllegalStateException | SecurityException e) {
-            return "redirect:/orders/" + id + "?cancelError=" + java.net.URLEncoder.encode(e.getMessage(), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (IllegalStateException | SecurityException | org.springframework.dao.DataAccessException
+                 | org.springframework.transaction.TransactionException e) {
+            return "redirect:/orders/" + id + "?cancelError=" + java.net.URLEncoder.encode(com.laptopstore.laptopstore.Service.UserMessages.of(e), java.nio.charset.StandardCharsets.UTF_8);
         }
         return "redirect:/orders?cancelSuccess=true";
     }
@@ -156,7 +157,7 @@ public class OrderController {
                     (reason != null && !reason.isBlank()) ? reason : "Khách hàng yêu cầu hoàn trả đơn hàng.");
             redirectAttributes.addFlashAttribute("successMessage", "Đã gửi yêu cầu hoàn trả. Cửa hàng sẽ phản hồi sớm nhất!");
         } catch (Exception e) {
-            redirectAttributes.addFlashAttribute("errorMessage", e.getMessage());
+            redirectAttributes.addFlashAttribute("errorMessage", com.laptopstore.laptopstore.Service.UserMessages.of(e));
         }
 
         return "redirect:/orders/" + id;

@@ -273,7 +273,7 @@ public class OtpController {
             otpService.verifyOtpForOrder(targetPhone, orderId, code.trim());
             forgetDemoOtp(session, orderId);
 
-            order.setOtpVerified(true);
+            order = orderService.markOtpVerified(orderId);
 
             String redirectUrl = "/orders/" + orderId;
             if (order.getPayment() != null) {
@@ -281,11 +281,9 @@ public class OtpController {
                         || order.getPayment().getMethod() == PaymentMethod.QR_CODE) {
                     redirectUrl = "/checkout/sepay?orderId=" + orderId;
                 } else if (order.getPayment().getMethod() == PaymentMethod.COD) {
-                    order.setOrderStatus(OrderStatus.CHO_XAC_NHAN);
                     redirectUrl = "/orders/success?orderId=" + orderId;
                 }
             }
-            orderService.saveOrder(order);
 
             return ResponseEntity.ok(Map.of(
                     "success", true,
@@ -293,7 +291,7 @@ public class OtpController {
                     "redirectUrl", redirectUrl
             ));
 
-        } catch (OtpValidationException e) {
+        } catch (OtpValidationException | IllegalStateException e) {
             return ResponseEntity.badRequest()
                     .body(Map.of("success", false, "message", e.getMessage()));
         } catch (Exception e) {

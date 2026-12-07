@@ -69,10 +69,7 @@ public class OrderPlacementService {
 
     public Order placeFromCart(User user, String receiverName, String shippingAddress, String receiverPhone,
                                PaymentMethod paymentMethod, String voucherCode) {
-        return executeWithOrderCodeRetry(
-                code -> orderService.createOrderFromCart(user, receiverName, shippingAddress, receiverPhone,
-                        paymentMethod, voucherCode, code),
-                orderCodeGenerator::generate);
+        return placeFromCart(user, receiverName, shippingAddress, receiverPhone, paymentMethod, voucherCode, null, null);
     }
 
     /** [DEMO-4F-A] Đặt từ giỏ, đối chiếu dưới khóa với snapshot đã xác nhận và mức giảm voucher đã xem trước. */
@@ -80,10 +77,14 @@ public class OrderPlacementService {
                                PaymentMethod paymentMethod, String voucherCode,
                                com.laptopstore.laptopstore.dto.CheckoutSnapshot expected,
                                java.math.BigDecimal expectedDiscount) {
-        return executeWithOrderCodeRetry(
-                code -> orderService.createOrderFromCart(user, receiverName, shippingAddress, receiverPhone,
-                        paymentMethod, voucherCode, code, expected, expectedDiscount),
-                orderCodeGenerator::generate);
+        try {
+            return executeWithOrderCodeRetry(
+                    code -> orderService.createOrderFromCart(user, receiverName, shippingAddress, receiverPhone,
+                            paymentMethod, voucherCode, code, expected, expectedDiscount),
+                    orderCodeGenerator::generate);
+        } catch (ConcurrencyFailureException busy) {
+            throw new PlacementBusyException(busy);
+        }
     }
 
     public Order placeInstant(User user, Product product, ProductVariant variant, int quantity,
@@ -136,6 +137,9 @@ public class OrderPlacementService {
                 log.info("[BuyNow][IDEMPOTENT] user={} key={} – request trùng song song, trả lại đơn đã tạo", userId, idempotencyKey);
                 return replay(winner.get(), user, requestHash);
             }
+            if (ex instanceof ConcurrencyFailureException && !(ex instanceof OrderService.BuyNowClaimBusyException)) {
+                throw new PlacementBusyException(ex);
+            }
             if (ex instanceof ConcurrencyFailureException) {
                 // Request còn lại chưa kết thúc (hết thời gian chờ khóa) – không tạo đơn, không 500
                 throw new IdempotencyInProgressException(
@@ -143,6 +147,19 @@ public class OrderPlacementService {
             }
             throw ex;
         }
+    }
+
+    /**
+     * [DEMO-5A hardening, R4] Yêu cầu này đã tạo đơn chưa? Phải hỏi TRƯỚC mọi kiểm tra thay đổi theo thời gian (giá, khuyến mãi, tồn,
+     * địa chỉ, sản phẩm ẩn/hiện): chính đơn đó có thể vừa dùng lượt khuyến mãi cuối làm giá đổi.
+     *
+     * @return đơn cũ nếu cùng người, cùng khóa, cùng nội dung; rỗng nếu khóa chưa dùng (hoặc sai định dạng)
+     * @throws IdempotencyKeyReuseException khóa đã dùng cho nội dung khác
+     */
+    public java.util.Optional<Order> findReplay(User user, String idempotencyKey, String requestHash) {
+        if (idempotencyKey == null || !IDEMPOTENCY_KEY.matcher(idempotencyKey).matches()) return java.util.Optional.empty();
+        return idempotencyRepository.findByUserIdAndIdemKey(user.getId(), idempotencyKey)
+                .map(row -> replay(row, user, requestHash).order());
     }
 
     private PlacementResult replay(CheckoutIdempotency row, User user, String requestHash) {
@@ -198,7 +215,12 @@ public class OrderPlacementService {
                 return attempt.apply(code);
             } catch (DataIntegrityViolationException | ConcurrencyFailureException ex) {
                 if (!isOrderCodeConflict(ex, code)) {
-                    throw ex; // lỗi toàn vẹn khác (khóa ngoại, NOT NULL...) hoặc tranh chấp khóa không liên quan
+                    // [DEMO-5A hardening, R9] Deadlock / dữ liệu vừa đổi: giao dịch đã rollback trọn vẹn nên chạy lại từ đầu là an toàn
+                    if (!outerTx && i < maxAttempts && ex instanceof ConcurrencyFailureException c && UserMessages.isRetryable(c)) {
+                        log.warn("[Checkout][RETRY] Tranh chấp dữ liệu (lần {}/{}), thử lại: {}", i, maxAttempts, ex.getMessage());
+                        continue;
+                    }
+                    throw ex; // lỗi toàn vẹn khác (khóa ngoại, NOT NULL...), hết giờ chờ khóa, hoặc hết lượt thử
                 }
                 last = ex;
                 if (outerTx) {
@@ -244,6 +266,13 @@ public class OrderPlacementService {
     /** [DEMO-4F-B] Request trùng khóa khác vẫn đang chạy (hết thời gian chờ khóa DB). */
     public static class IdempotencyInProgressException extends IllegalStateException {
         public IdempotencyInProgressException(String message) { super(message); }
+    }
+
+    /** [DEMO-5A hardening, R8] Không lấy được khóa/tranh chấp kéo dài. Giao dịch đã rollback: KHÔNG có đơn, kho, voucher nào bị ghi. */
+    public static class PlacementBusyException extends IllegalStateException {
+        public PlacementBusyException(Throwable cause) {
+            super("Hệ thống đang bận nên đơn hàng CHƯA được tạo. Vui lòng thử lại sau ít phút.", cause);
+        }
     }
 
     /** Hết số lần thử do trùng mã liên tiếp. Là IllegalStateException để controller hiển thị thông báo thân thiện. */
