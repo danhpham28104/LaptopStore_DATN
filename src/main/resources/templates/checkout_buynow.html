@@ -185,7 +185,7 @@
                     Tôi đồng ý với <a href="#">Điều khoản & Chính sách</a>
                   </label>
                 </div>
-                <button type="submit" class="btn btn-primary w-100 btn-lg">
+                <button type="submit" id="placeOrderBtn" class="btn btn-primary w-100 btn-lg">
                   <i class="bi bi-bag-check"></i> Đặt hàng ngay
                 </button>
               </div>
@@ -479,6 +479,43 @@ document.addEventListener("DOMContentLoaded", function () {
         alertBox.innerText = err.message || "Không thể kết nối đến máy chủ";
         alertBox.classList.remove("d-none");
       });
+  });
+});
+</script>
+
+<script>
+// [DEMO-4E] Chống double-click gửi trùng ở form Mua ngay (UI guard; khôi phục khi Back/bfcache hoặc lỗi validation)
+document.addEventListener("DOMContentLoaded", function () {
+  const checkoutForm = document.querySelector("form.checkout-form");
+  const submitBtn = document.getElementById("placeOrderBtn");
+  if (!checkoutForm || !submitBtn) return;
+
+  const originalBtnHtml = submitBtn.innerHTML;
+
+  function resetSubmitState() {
+    checkoutForm.dataset.submitting = "false";
+    submitBtn.disabled = false;
+    submitBtn.removeAttribute("aria-busy");
+    submitBtn.innerHTML = originalBtnHtml;
+  }
+
+  checkoutForm.addEventListener("submit", function (e) {
+    if (checkoutForm.dataset.submitting === "true") {
+      e.preventDefault();
+      return;
+    }
+    if (!checkoutForm.checkValidity()) {
+      resetSubmitState();
+      return;
+    }
+    checkoutForm.dataset.submitting = "true";
+    submitBtn.disabled = true;
+    submitBtn.setAttribute("aria-busy", "true");
+    submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Đang xử lý đơn hàng...';
+  });
+
+  window.addEventListener("pageshow", function () {
+    resetSubmitState();
   });
 });
 </script>
