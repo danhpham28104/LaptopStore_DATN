@@ -81,6 +81,11 @@ class Demo4ESchemaMigrationTest {
                 "--spring.task.scheduling.pool.size=1",
                 "--spring.main.banner-mode=off",
                 "--server.port=0"));
+        // [DEMO-4F-B] Tham số truyền thêm ghi đè mặc định cùng khóa (Spring gộp trùng thành "a,b")
+        for (String e : extra) {
+            String key = e.substring(0, e.indexOf('=') + 1);
+            args.removeIf(a -> a.startsWith(key));
+        }
         args.addAll(List.of(extra));
         return new SpringApplicationBuilder(LaptopstoreApplication.class)
                 .web(WebApplicationType.SERVLET)
@@ -233,7 +238,7 @@ class Demo4ESchemaMigrationTest {
             assertFalse(ctx.getBean(DemoH2SchemaMigrator.class).getLastReport().anyApplied());
         }
         try (Connection c = open(db)) {
-            assertEquals(List.of("4E.1=ALREADY_PRESENT", "4E.2=ALREADY_PRESENT"), history(c));
+            assertEquals(List.of("4E.1=ALREADY_PRESENT", "4E.2=ALREADY_PRESENT", "4F.1=ALREADY_PRESENT"), history(c)); // [DEMO-4F-B] thêm bước 4F.1
         }
         assertEquals(0, backups(), "Không thay đổi schema thì không tạo bản sao lưu");
         assertEquals(0, alreadyExistsErrors(db), () -> "Dialect mới: Hibernate không còn cố CREATE lại bảng đã có: " + alreadyExistsLines(db));
@@ -285,7 +290,7 @@ class Demo4ESchemaMigrationTest {
             assertEquals(before, snapshot(c), "Không mất/sửa Order, OrderItem, Payment");
             assertEquals(2, count(c, "SELECT COUNT(*) FROM orderitem WHERE unit_cost IS NULL"),
                     "Dòng cũ giữ NULL (sẽ được tính ESTIMATED), không bịa giá vốn");
-            assertEquals(List.of("4E.1=APPLIED", "4E.2=ALREADY_PRESENT"), history(c));
+            assertEquals(List.of("4E.1=APPLIED", "4E.2=ALREADY_PRESENT", "4F.1=ALREADY_PRESENT"), history(c)); // [DEMO-4F-B] Hibernate (cấu hình cũ) đã tạo bảng mới
         }
         assertEquals(errorsAfterOld, alreadyExistsErrors(db), "Không phát sinh lỗi CREATE TABLE mới");
         assertEquals(1, backups());
@@ -296,7 +301,7 @@ class Demo4ESchemaMigrationTest {
         }
         try (Connection c = open(db)) {
             assertEquals(before, snapshot(c));
-            assertEquals(List.of("4E.1=APPLIED", "4E.2=ALREADY_PRESENT"), history(c));
+            assertEquals(List.of("4E.1=APPLIED", "4E.2=ALREADY_PRESENT", "4F.1=ALREADY_PRESENT"), history(c)); // [DEMO-4F-B] Hibernate (cấu hình cũ) đã tạo bảng mới
         }
         assertEquals(1, backups());
     }
@@ -394,5 +399,91 @@ class Demo4ESchemaMigrationTest {
             assertFalse((Boolean) org.springframework.test.util.ReflectionTestUtils.invokeMethod(
                     H2MixedCaseDialect.class, "reportsNoUnquotedCase", upper.getMetaData()));
         }
+    }
+
+    // ───────────────────────── [DEMO-4F-B] bảng checkout_idempotency ─────────────────────────
+
+    @Test
+    void fB01_pre4fDemoFileGetsIdempotencyTableWithBackupAndStrictBootRefusesMissingTable() throws Exception {
+        Path db = tmp.resolve("pre4f/laptopstore_demo_test");
+        try (ConfigurableApplicationContext ctx = bootNew(db, false)) {
+            createOrders(ctx, "p4f");
+        }
+        // File demo trước DEMO-4F: chưa có bảng checkout_idempotency
+        try (Connection c = open(db); Statement st = c.createStatement()) {
+            st.execute("DROP TABLE checkout_idempotency");
+        }
+        String before;
+        try (Connection c = open(db)) {
+            before = snapshot(c);
+        }
+
+        // Như MySQL (ddl-auto=none, không migration): guard chặn khởi động, KHÔNG tự tạo bảng
+        Exception refused = assertThrows(Exception.class, () -> boot(db, false,
+                "--spring.jpa.hibernate.ddl-auto=none",
+                "--spring.jpa.properties.hibernate.dialect=" + H2MixedCaseDialect.class.getName(),
+                "--app.schema.h2-migrations.enabled=false",
+                "--app.schema.guard.mode=fail").close());
+        StringBuilder chain = new StringBuilder();
+        for (Throwable t = refused; t != null; t = t.getCause()) chain.append(t.getMessage()).append(" | ");
+        assertTrue(chain.toString().contains("checkout_idempotency"), chain.toString());
+        try (Connection c = open(db)) {
+            assertEquals(0, count(c, "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME='checkout_idempotency'"),
+                    "Guard chỉ đọc – không tạo bảng");
+        }
+
+        // Cấu hình demo-test: migration 4F.1 sao lưu rồi tạo bảng + UNIQUE, dữ liệu cũ giữ nguyên
+        try (ConfigurableApplicationContext ctx = bootNew(db, false)) {
+            DemoH2SchemaMigrator.Report r = ctx.getBean(DemoH2SchemaMigrator.class).getLastReport();
+            assertEquals(DemoH2SchemaMigrator.Outcome.APPLIED, r.steps().get(2).outcome());
+            assertEquals("4F.1", r.steps().get(2).version());
+            assertNotNull(r.backupFile());
+            assertTrue(Files.size(r.backupFile()) > 0);
+            assertTrue(ctx.getBean(SchemaReadinessGuard.class).check().ok());
+        }
+        try (Connection c = open(db); Statement st = c.createStatement()) {
+            assertEquals(before, snapshot(c), "Không mất/sửa Order, OrderItem, Payment");
+            assertTrue(history(c).contains("4F.1=APPLIED"));
+            st.execute("INSERT INTO checkout_idempotency (user_id, idem_key, request_hash, created_at) "
+                    + "VALUES (1, 'k-0000000000000001', 'h', CURRENT_TIMESTAMP)");
+            assertThrows(SQLException.class, () -> st.execute("INSERT INTO checkout_idempotency (user_id, idem_key, request_hash, created_at) "
+                    + "VALUES (1, 'k-0000000000000001', 'h2', CURRENT_TIMESTAMP)"), "UNIQUE(user_id, idem_key)");
+            st.execute("INSERT INTO checkout_idempotency (user_id, idem_key, request_hash, created_at) "
+                    + "VALUES (2, 'k-0000000000000001', 'h', CURRENT_TIMESTAMP)"); // user khác, cùng khóa: hợp lệ
+        }
+        // Chạy lại: no-op, không sao lưu thêm
+        long backupsAfter = backups();
+        try (ConfigurableApplicationContext ctx = bootNew(db, false)) {
+            assertFalse(ctx.getBean(DemoH2SchemaMigrator.class).getLastReport().anyApplied());
+        }
+        assertEquals(backupsAfter, backups());
+    }
+
+    @Test
+    void fB02_guardDetectsIdempotencyTableWithoutUniqueAndMigratorRefusesDuplicates() throws Exception {
+        JdbcDataSource ds = new JdbcDataSource();
+        ds.setURL(url(tmp.resolve("idem/db")));
+        ds.setUser("sa");
+        try (Connection c = ds.getConnection(); Statement st = c.createStatement()) {
+            st.execute("CREATE TABLE orders (id BIGINT PRIMARY KEY, order_code VARCHAR(50) UNIQUE)");
+            st.execute("CREATE TABLE orderitem (id BIGINT PRIMARY KEY, unit_cost DECIMAL(19,2))");
+            st.execute("CREATE TABLE checkout_idempotency (id BIGINT PRIMARY KEY, user_id BIGINT NOT NULL, "
+                    + "idem_key VARCHAR(64) NOT NULL, request_hash VARCHAR(64) NOT NULL, order_id BIGINT, created_at TIMESTAMP NOT NULL)");
+            st.execute("INSERT INTO checkout_idempotency VALUES (1, 7, 'dup-key-000000001', 'a', NULL, CURRENT_TIMESTAMP), "
+                    + "(2, 7, 'dup-key-000000001', 'b', NULL, CURRENT_TIMESTAMP)");
+        }
+        SchemaReadinessGuard.Result r = new SchemaReadinessGuard(ds, entityManagerFactory).check();
+        assertFalse(r.idempotencyKeyUnique());
+        assertTrue(r.describeProblems().contains("checkout_idempotency.user_id, idem_key"));
+
+        DemoH2SchemaMigrator migrator = new DemoH2SchemaMigrator(ds, tmp.resolve("idem-backups"));
+        IllegalStateException ex = assertThrows(IllegalStateException.class, migrator::migrate);
+        assertTrue(ex.getMessage().contains("cặp trùng"), ex.getMessage());
+        try (Connection c = ds.getConnection(); Statement st = c.createStatement()) {
+            assertEquals(2, count(c, "SELECT COUNT(*) FROM checkout_idempotency"), "Không tự xóa dữ liệu trùng");
+            st.execute("DELETE FROM checkout_idempotency WHERE id = 2"); // người vận hành tự xử lý
+        }
+        assertEquals(DemoH2SchemaMigrator.Outcome.APPLIED, migrator.migrate().steps().get(2).outcome());
+        assertTrue(new SchemaReadinessGuard(ds, entityManagerFactory).check().idempotencyKeyUnique());
     }
 }

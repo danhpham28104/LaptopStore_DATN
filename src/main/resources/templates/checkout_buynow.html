@@ -69,6 +69,10 @@
             <input type="hidden" name="quantity" th:value="${quantity}">
             <input type="hidden" name="variantId" th:value="${variantId}">
             <input type="hidden" name="expectedUnitPrice" th:value="${expectedUnitPrice != null ? expectedUnitPrice : finalPrice}">
+            <!-- [DEMO-4F-B] Khóa chống trùng phía server: một lần mở trang = một đơn tối đa -->
+            <input type="hidden" name="idempotencyKey" th:value="${idempotencyKey}">
+            <!-- [DEMO-4F-B] Mức giảm khách đã xem trước; JS điền khi áp mã thành công, xóa khi gỡ/đổi mã -->
+            <input type="hidden" name="expectedDiscount" id="expectedDiscountInput" value="">
 
             <!-- Thông tin giao hàng -->
             <!-- 🧾 CHỌN ĐỊA CHỈ -->
@@ -277,6 +281,12 @@
   const totalDisplay = document.getElementById("totalDisplay");
   const applyBtn = document.getElementById("applyVoucherBtn");
   const clearBtn = document.getElementById("clearVoucherBtn");
+  const expectedDiscountInput = document.getElementById("expectedDiscountInput");
+
+  // [DEMO-4F-B] Đổi mã sau khi đã xem trước → mức giảm cũ không còn giá trị
+  input.addEventListener('input', function () {
+    if (expectedDiscountInput) expectedDiscountInput.value = "";
+  });
 
   // =============================
   // 👉 Áp dụng voucher
@@ -300,6 +310,7 @@
 
           // Ẩn nút xóa
           clearBtn.style.display = "none";
+          if (expectedDiscountInput) expectedDiscountInput.value = "";
         } else {
 
           msg.innerHTML = `<span class='text-success fw-bold'>${data.message}</span>`;
@@ -312,9 +323,12 @@
 
           // 🔥 Hiện nút xóa voucher
           clearBtn.style.display = "block";
+          // [DEMO-4F-B] Ghi lại mức giảm khách đã thấy để server đối chiếu khi đặt hàng
+          if (expectedDiscountInput) expectedDiscountInput.value = String(discount);
         }
       })
       .catch(() => {
+        if (expectedDiscountInput) expectedDiscountInput.value = "";
         msg.innerHTML = "<span class='text-danger'>Không thể kiểm tra mã giảm giá lúc này.</span>";
       });
   });
@@ -326,6 +340,7 @@
 
     // Xóa input
     input.value = "";
+    if (expectedDiscountInput) expectedDiscountInput.value = "";
 
     // Xóa message
     msg.innerHTML = "";

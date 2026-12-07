@@ -153,6 +153,9 @@ public class CheckoutController {
         model.addAttribute("user", user);
         model.addAttribute("finalPrice", product.getFinalPrice());
         model.addAttribute("expectedUnitPrice", product.getFinalPrice());
+        // [DEMO-4F-B] Mỗi lần mở trang Mua ngay = một ý định mua mới -> một khóa chống trùng mới.
+        // Gửi lại cùng form (double-click, F5, Back/bfcache, tab nhân bản, thử lại khi mạng chậm) dùng lại khóa này.
+        model.addAttribute("idempotencyKey", java.util.UUID.randomUUID().toString());
         model.addAttribute("product", product);
         model.addAttribute("quantity", quantity);
         model.addAttribute("variantId", variantId);
@@ -176,6 +179,7 @@ public class CheckoutController {
                              @RequestParam(required = false, defaultValue = "false") boolean confirmPriceChange,
                              @RequestParam(required = false) String checkoutToken,
                              @RequestParam(required = false) String expectedDiscount,
+                             @RequestParam(required = false) String idempotencyKey,
                              Principal principal,
                              HttpServletRequest request,
                              RedirectAttributes redirectAttributes) {
@@ -202,6 +206,7 @@ public class CheckoutController {
         String receiverPhone = address.getPhone();
 
         Order order;
+        boolean replayed = false;
         try {
             // Mua ngay
             if (productId != null) {
@@ -236,8 +241,16 @@ public class CheckoutController {
                     }
                 }
 
-                order = orderPlacementService.placeInstant(user, product, variant, quantity,
-                        receiverName, fullAddress, receiverPhone, paymentMethod, voucherCode);
+                // [DEMO-4F-B] Chống trùng phía server: cùng khóa -> tối đa một đơn (UNIQUE(user_id, idem_key) trong DB)
+                String requestHash = com.laptopstore.laptopstore.Service.OrderPlacementService.requestHash(
+                        user.getId(), product.getId(), variant != null ? variant.getId() : null, quantity,
+                        paymentMethod, addressId, voucherCode, expectedUnitPrice);
+                com.laptopstore.laptopstore.Service.OrderPlacementService.PlacementResult placed =
+                        orderPlacementService.placeInstantIdempotent(user, product, variant, quantity,
+                                receiverName, fullAddress, receiverPhone, paymentMethod, voucherCode,
+                                expectedUnitPrice, parseExpectedDiscount(expectedDiscount), idempotencyKey, requestHash);
+                order = placed.order();
+                replayed = placed.replayed();
             }
             // Giỏ hàng
             else {
@@ -285,9 +298,24 @@ public class CheckoutController {
                 redirectAttributes.addFlashAttribute("checkoutChanged", true);
             }
             if (productId != null) {
+                // [DEMO-4F-B] Giá đổi dưới khóa -> quay lại trang Mua ngay (khóa mới) với cảnh báo đổi giá như DEMO-2
+                if (ex instanceof com.laptopstore.laptopstore.Service.CheckoutSnapshotService.CheckoutSnapshotMismatchException) {
+                    redirectAttributes.addFlashAttribute("priceChangeWarning", ex.getMessage());
+                    redirectAttributes.addFlashAttribute("priceChanged", true);
+                    String url = "redirect:/checkout/buy-now?productId=" + productId + "&quantity=" + quantity;
+                    return variantId != null ? url + "&variantId=" + variantId : url;
+                }
                 return "redirect:/product/" + productId;
             }
             return "redirect:/checkout";
+        }
+
+        if (replayed) {
+            // [DEMO-4F-B] Yêu cầu lặp lại của cùng phiên Mua ngay: không tạo đơn mới, không ghi analytics lần hai
+            redirectAttributes.addFlashAttribute("info",
+                    "Đơn hàng " + order.getOrderCode() + " đã được tạo từ yêu cầu trước đó – hệ thống không tạo thêm đơn.");
+            redirectAttributes.addFlashAttribute("orderReplayed", true);
+            return "redirect:/otp/verify?orderId=" + order.getId();
         }
 
         // 🔹 Track ORDER_CREATED event

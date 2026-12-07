@@ -45,6 +45,11 @@ public class OrderService {
     @Autowired private StockLogRepository stockLogRepository;
     /** [DEMO-4E-A] Bộ sinh mã đơn (bắt buộc). Unit test thuần Mockito phải tự gán – không có fallback im lặng. */
     @Autowired private OrderCodeGenerator orderCodeGenerator;
+    /** [DEMO-4F-B] Khóa chống trùng Mua ngay (null trong unit test Mockito – chỉ dùng khi có claim). */
+    @Autowired(required = false) private com.laptopstore.laptopstore.Repository.CheckoutIdempotencyRepository checkoutIdempotencyRepository;
+
+    /** [DEMO-4F-B] Yêu cầu "giữ chỗ" khóa chống trùng trong cùng giao dịch tạo đơn Mua ngay. */
+    public record BuyNowClaim(Long userId, String key, String requestHash) {}
     /** [DEMO-4E post-review 2] Dùng để tách bản Cart cũ (open-in-view) trước khi đọc lại dưới khóa. */
     @jakarta.persistence.PersistenceContext private jakarta.persistence.EntityManager entityManager;
 
@@ -935,13 +940,62 @@ public class OrderService {
             String voucherCode,
             String orderCode
     ) {
+        return createOrderInstant(user, product, variant, quantity, receiverName, shippingAddress, receiverPhone,
+                paymentMethod, voucherCode, orderCode, null, null, null);
+    }
+
+    /**
+     * [DEMO-4F-B] Mua ngay có khóa chống trùng và đối chiếu đơn giá dưới khóa.
+     *
+     * @param claim             {@code null} = không chống trùng (mã nội bộ/test service); luồng web luôn truyền
+     * @param expectedUnitPrice đơn giá khách đã thấy; {@code null} = không đối chiếu
+     * @param expectedDiscount  mức giảm voucher khách đã xem trước; khi có {@code claim} (luồng web) được đối chiếu như
+     *                          Checkout giỏ hàng: có mã thì bắt buộc và phải trùng mức giảm tính dưới khóa
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Order createOrderInstant(
+            User user,
+            Product product,
+            ProductVariant variant,
+            int quantity,
+            String receiverName,
+            String shippingAddress,
+            String receiverPhone,
+            PaymentMethod paymentMethod,
+            String voucherCode,
+            String orderCode,
+            BuyNowClaim claim,
+            BigDecimal expectedUnitPrice,
+            BigDecimal expectedDiscount
+    ) {
         if (user == null) throw new RuntimeException("Người dùng không hợp lệ");
         if (product == null) throw new RuntimeException("Sản phẩm không tồn tại");
         if (quantity < 1) throw new IllegalArgumentException("Số lượng đặt hàng phải lớn hơn hoặc bằng 1!");
 
+        // [DEMO-4F-B] Product/Variant truyền vào do controller nạp (OSIV) có thể cũ; FOR UPDATE trên thực thể đang được
+        // quản lý không nạp lại trạng thái -> giữ kho ghi đè giá trị cũ (mất cập nhật khi 2 người mua cùng lúc).
+        // Như createOrderFromCart: flush + clear để mọi lần đọc dưới khóa lấy trạng thái DB.
+        entityManager.flush();
+        entityManager.clear();
+
+        // [DEMO-4F-B] INSERT khóa chống trùng ĐẦU TIÊN: request trùng khóa chờ ở chỉ mục unique (không chạm kho/voucher);
+        // giao dịch này rollback thì bản ghi cũng rollback -> khóa dùng lại được.
+        com.laptopstore.laptopstore.entity.CheckoutIdempotency claimRow = null;
+        if (claim != null) {
+            claimRow = checkoutIdempotencyRepository.saveAndFlush(
+                    new com.laptopstore.laptopstore.entity.CheckoutIdempotency(claim.userId(), claim.key(), claim.requestHash()));
+        }
+
         Product lockedProduct = lockProduct(product);
         if (lockedProduct.isDeleted() || !lockedProduct.isActive()) {
             throw new IllegalStateException("Sản phẩm '" + lockedProduct.getName() + "' hiện đang ngừng kinh doanh!");
+        }
+        // [DEMO-4F-B] Đơn giá dưới khóa phải đúng đơn giá khách đã thấy ở trang Mua ngay
+        if (expectedUnitPrice != null && lockedProduct.getFinalPrice() != null
+                && lockedProduct.getFinalPrice().compareTo(expectedUnitPrice) != 0) {
+            throw new CheckoutSnapshotService.CheckoutSnapshotMismatchException(List.of("Giá " + lockedProduct.getName()
+                    + " thay đổi: " + expectedUnitPrice.setScale(0, java.math.RoundingMode.HALF_UP).toPlainString() + " ₫ → "
+                    + lockedProduct.getFinalPrice().setScale(0, java.math.RoundingMode.HALF_UP).toPlainString() + " ₫"));
         }
 
         ProductVariant lockedVariant = variant != null ? lockVariant(variant) : null;
@@ -1008,6 +1062,10 @@ public class OrderService {
         BigDecimal total = orderItem.getLineTotal();
 
         total = applyVoucherIfValid(order, total, voucherCode);
+        // [DEMO-4F-B] Luồng web Mua ngay: mức giảm phải đúng mức khách đã xem trước (lệch -> rollback toàn bộ)
+        if (claim != null) {
+            verifyExpectedDiscount(voucherCode, order.getDiscount(), expectedDiscount);
+        }
         order.setTotalAmount(total);
 
         Payment payment = new Payment();
@@ -1042,6 +1100,11 @@ public class OrderService {
         history.setNote("Đơn hàng đã được khởi tạo - Mua ngay (" + savedOrder.getOrderStatus().getDisplayName() + ")");
         history.setUpdatedBy(user != null ? user.getUsername() : "Customer");
         orderStatusHistoryRepository.save(history);
+
+        if (claimRow != null) {
+            claimRow.setOrderId(savedOrder.getId());
+            checkoutIdempotencyRepository.save(claimRow);
+        }
 
         log.info("[Order][CREATE-INSTANT] Tạo đơn hàng {} | Status={} | inventoryDeducted=false",
                 savedOrder.getOrderCode(), savedOrder.getOrderStatus().name());

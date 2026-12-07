@@ -1,6 +1,8 @@
 package com.laptopstore.laptopstore.Service;
 
+import com.laptopstore.laptopstore.Repository.CheckoutIdempotencyRepository;
 import com.laptopstore.laptopstore.Repository.OrderRepository;
+import com.laptopstore.laptopstore.entity.CheckoutIdempotency;
 import com.laptopstore.laptopstore.entity.Order;
 import com.laptopstore.laptopstore.entity.Product;
 import com.laptopstore.laptopstore.entity.ProductVariant;
@@ -47,14 +49,23 @@ public class OrderPlacementService {
     private final OrderService orderService;
     private final OrderCodeGenerator orderCodeGenerator;
     private final OrderRepository orderRepository;
+    private final CheckoutIdempotencyRepository idempotencyRepository;
+
+    /** [DEMO-4F-B] Khóa chống trùng hợp lệ: 16–64 ký tự chữ, số, gạch ngang (UUID do trang Mua ngay sinh). */
+    static final java.util.regex.Pattern IDEMPOTENCY_KEY = java.util.regex.Pattern.compile("^[A-Za-z0-9-]{16,64}$");
 
     public OrderPlacementService(OrderService orderService,
                                  OrderCodeGenerator orderCodeGenerator,
-                                 OrderRepository orderRepository) {
+                                 OrderRepository orderRepository,
+                                 CheckoutIdempotencyRepository idempotencyRepository) {
         this.orderService = orderService;
         this.orderCodeGenerator = orderCodeGenerator;
         this.orderRepository = orderRepository;
+        this.idempotencyRepository = idempotencyRepository;
     }
+
+    /** [DEMO-4F-B] Kết quả Mua ngay: {@code replayed=true} khi khóa đã được dùng và đơn cũ được trả lại. */
+    public record PlacementResult(Order order, boolean replayed) {}
 
     public Order placeFromCart(User user, String receiverName, String shippingAddress, String receiverPhone,
                                PaymentMethod paymentMethod, String voucherCode) {
@@ -82,6 +93,92 @@ public class OrderPlacementService {
                 code -> orderService.createOrderInstant(user, product, variant, quantity, receiverName,
                         shippingAddress, receiverPhone, paymentMethod, voucherCode, code),
                 orderCodeGenerator::generate);
+    }
+
+    /**
+     * [DEMO-4F-B] Mua ngay chống trùng phía server.
+     *
+     * <ol>
+     *   <li>Khóa sai định dạng → {@link IdempotencyKeyInvalidException}.</li>
+     *   <li>Khóa đã dùng (đơn đã commit) → trả lại đúng đơn đó ({@code replayed}); nội dung khác → từ chối.</li>
+     *   <li>Chưa dùng → tạo đơn; bản ghi khóa được INSERT trong cùng giao dịch, UNIQUE(user_id, idem_key) chặn
+     *       request song song. Request thua nhận lỗi unique sau khi request thắng commit → tra lại và trả đơn đó.</li>
+     * </ol>
+     * Không dựa vào session hay {@code synchronized}: hai instance ứng dụng dùng chung DB vẫn đúng.
+     */
+    public PlacementResult placeInstantIdempotent(User user, Product product, ProductVariant variant, int quantity,
+                                                  String receiverName, String shippingAddress, String receiverPhone,
+                                                  PaymentMethod paymentMethod, String voucherCode,
+                                                  java.math.BigDecimal expectedUnitPrice,
+                                                  java.math.BigDecimal expectedDiscount,
+                                                  String idempotencyKey, String requestHash) {
+        if (idempotencyKey == null || !IDEMPOTENCY_KEY.matcher(idempotencyKey).matches()) {
+            throw new IdempotencyKeyInvalidException(
+                    "Phiên Mua ngay không hợp lệ hoặc đã cũ. Vui lòng tải lại trang và đặt hàng lại.");
+        }
+        Long userId = user.getId();
+        java.util.Optional<CheckoutIdempotency> existing = idempotencyRepository.findByUserIdAndIdemKey(userId, idempotencyKey);
+        if (existing.isPresent()) {
+            return replay(existing.get(), user, requestHash);
+        }
+        OrderService.BuyNowClaim claim = new OrderService.BuyNowClaim(userId, idempotencyKey, requestHash);
+        try {
+            Order order = executeWithOrderCodeRetry(
+                    code -> orderService.createOrderInstant(user, product, variant, quantity, receiverName,
+                            shippingAddress, receiverPhone, paymentMethod, voucherCode, code, claim, expectedUnitPrice,
+                            expectedDiscount),
+                    orderCodeGenerator::generate);
+            return new PlacementResult(order, false);
+        } catch (DataIntegrityViolationException | ConcurrencyFailureException ex) {
+            // Có thể là request trùng khóa vừa thua ở chỉ mục unique -> tra lại bản ghi đã commit
+            java.util.Optional<CheckoutIdempotency> winner = idempotencyRepository.findByUserIdAndIdemKey(userId, idempotencyKey);
+            if (winner.isPresent()) {
+                log.info("[BuyNow][IDEMPOTENT] user={} key={} – request trùng song song, trả lại đơn đã tạo", userId, idempotencyKey);
+                return replay(winner.get(), user, requestHash);
+            }
+            if (ex instanceof ConcurrencyFailureException) {
+                // Request còn lại chưa kết thúc (hết thời gian chờ khóa) – không tạo đơn, không 500
+                throw new IdempotencyInProgressException(
+                        "Đơn Mua ngay này đang được xử lý. Vui lòng đợi vài giây rồi kiểm tra mục Đơn hàng của tôi.");
+            }
+            throw ex;
+        }
+    }
+
+    private PlacementResult replay(CheckoutIdempotency row, User user, String requestHash) {
+        if (!row.getUserId().equals(user.getId())) {
+            // Không thể xảy ra (tra cứu luôn theo user) – phòng thủ
+            throw new IdempotencyKeyInvalidException("Phiên Mua ngay không hợp lệ. Vui lòng tải lại trang.");
+        }
+        if (requestHash != null && !requestHash.equals(row.getRequestHash())) {
+            throw new IdempotencyKeyReuseException(
+                    "Nội dung đặt hàng khác với lần gửi trước của cùng phiên Mua ngay. Vui lòng tải lại trang để đặt đơn mới.");
+        }
+        Order order = row.getOrderId() == null ? null : orderRepository.findById(row.getOrderId()).orElse(null);
+        if (order == null || order.getUser() == null || !order.getUser().getId().equals(user.getId())) {
+            throw new IdempotencyKeyReuseException(
+                    "Yêu cầu này đã được xử lý trước đó và đơn hàng không còn. Vui lòng tải lại trang Mua ngay để đặt đơn mới.");
+        }
+        return new PlacementResult(order, true);
+    }
+
+    /**
+     * [DEMO-4F-B] Dấu vân tay nội dung yêu cầu (SHA-256 hex). Server tự tính từ tham số đã kiểm tra – client không gửi.
+     */
+    public static String requestHash(Long userId, Long productId, Long variantId, int quantity, PaymentMethod paymentMethod,
+                                     Long addressId, String voucherCode, java.math.BigDecimal expectedUnitPrice) {
+        String canonical = String.join("|",
+                String.valueOf(userId), String.valueOf(productId), String.valueOf(variantId), String.valueOf(quantity),
+                String.valueOf(paymentMethod), String.valueOf(addressId),
+                voucherCode == null ? "" : voucherCode.trim().toUpperCase(java.util.Locale.ROOT),
+                expectedUnitPrice == null ? "" : expectedUnitPrice.stripTrailingZeros().toPlainString());
+        try {
+            byte[] d = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(canonical.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return java.util.HexFormat.of().formatHex(d);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /**
@@ -132,6 +229,21 @@ public class OrderPlacementService {
             log.warn("[OrderCode] Không kiểm tra được mã {} sau lỗi insert: {}", code, lookupFailure.getMessage());
             return false;
         }
+    }
+
+    /** [DEMO-4F-B] Thiếu/sai khóa chống trùng. */
+    public static class IdempotencyKeyInvalidException extends IllegalStateException {
+        public IdempotencyKeyInvalidException(String message) { super(message); }
+    }
+
+    /** [DEMO-4F-B] Khóa đã dùng cho nội dung khác, hoặc đơn của khóa không còn. */
+    public static class IdempotencyKeyReuseException extends IllegalStateException {
+        public IdempotencyKeyReuseException(String message) { super(message); }
+    }
+
+    /** [DEMO-4F-B] Request trùng khóa khác vẫn đang chạy (hết thời gian chờ khóa DB). */
+    public static class IdempotencyInProgressException extends IllegalStateException {
+        public IdempotencyInProgressException(String message) { super(message); }
     }
 
     /** Hết số lần thử do trùng mã liên tiếp. Là IllegalStateException để controller hiển thị thông báo thân thiện. */

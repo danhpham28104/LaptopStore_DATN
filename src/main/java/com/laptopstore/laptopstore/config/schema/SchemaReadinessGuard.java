@@ -41,9 +41,16 @@ public class SchemaReadinessGuard {
     }
 
     public record Result(String databaseProduct, int tablesChecked, int columnsChecked,
-                         List<String> missingTables, List<String> missingColumns, boolean orderCodeUnique) {
+                         List<String> missingTables, List<String> missingColumns, boolean orderCodeUnique,
+                         boolean idempotencyKeyUnique) {
+        /** Tương thích DEMO-4E: chỉ kiểm tra UNIQUE mã đơn. */
+        public Result(String databaseProduct, int tablesChecked, int columnsChecked,
+                      List<String> missingTables, List<String> missingColumns, boolean orderCodeUnique) {
+            this(databaseProduct, tablesChecked, columnsChecked, missingTables, missingColumns, orderCodeUnique, true);
+        }
+
         public boolean ok() {
-            return missingTables.isEmpty() && missingColumns.isEmpty() && orderCodeUnique;
+            return missingTables.isEmpty() && missingColumns.isEmpty() && orderCodeUnique && idempotencyKeyUnique;
         }
 
         public String describeProblems() {
@@ -51,9 +58,13 @@ public class SchemaReadinessGuard {
             if (!missingTables.isEmpty()) parts.add("thiếu bảng " + missingTables);
             if (!missingColumns.isEmpty()) parts.add("thiếu cột " + missingColumns);
             if (!orderCodeUnique) parts.add("thiếu UNIQUE(orders.order_code)");
+            if (!idempotencyKeyUnique) parts.add("thiếu UNIQUE(checkout_idempotency.user_id, idem_key)");
             return String.join("; ", parts);
         }
     }
+
+    static final String IDEMPOTENCY_TABLE = "checkout_idempotency";
+    static final List<String> IDEMPOTENCY_UNIQUE_COLUMNS = List.of("user_id", "idem_key");
 
     private final DataSource dataSource;
     private final EntityManagerFactory entityManagerFactory;
@@ -77,7 +88,7 @@ public class SchemaReadinessGuard {
         }
         String msg = "[SchemaGuard] Schema " + r.databaseProduct() + " chưa sẵn sàng: " + r.describeProblems()
                 + ". KHÔNG tự sửa database. Sao lưu rồi chạy migration theo "
-                + "GD2_Demo/18_DEMO4E_Database_Migration_Guide.md (hoặc đặt app.schema.guard.mode=warn nếu chấp nhận rủi ro).";
+                + "GD2_Demo/18_DEMO4E_Database_Migration_Guide.md và 23_DEMO4F_Database_Migration_Guide.md (hoặc đặt app.schema.guard.mode=warn nếu chấp nhận rủi ro).";
         if (mode == Mode.FAIL) {
             throw new IllegalStateException(msg);
         }
@@ -140,7 +151,13 @@ public class SchemaReadinessGuard {
             if (ordersTable != null) {
                 unique = DemoH2SchemaMigrator.hasSingleColumnUniqueIndex(c, ordersTable, "order_code");
             }
-            return new Result(product, required.size(), columns, missingTables, missingColumns, unique);
+            // [DEMO-4F-B] Chống trùng Mua ngay dựa hoàn toàn vào ràng buộc này. Thiếu bảng đã báo ở missingTables.
+            boolean idemUnique = true;
+            String idemTable = actualTableNames.get(IDEMPOTENCY_TABLE);
+            if (idemTable != null) {
+                idemUnique = DemoH2SchemaMigrator.hasUniqueIndexOn(c, idemTable, IDEMPOTENCY_UNIQUE_COLUMNS);
+            }
+            return new Result(product, required.size(), columns, missingTables, missingColumns, unique, idemUnique);
         } catch (SQLException ex) {
             throw new IllegalStateException("[SchemaGuard] Không đọc được metadata database: " + ex.getMessage(), ex);
         }
