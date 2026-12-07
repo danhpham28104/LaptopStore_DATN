@@ -739,6 +739,7 @@
                 <div class="col-md-6">
                   <label class="form-label">Tồn kho tổng</label>
                   <input type="number" name="stock" class="form-control" th:value="${p.stock}" required>
+                  <input type="hidden" name="originalStock" th:value="${p.stock}">
                 </div>
 
                 <div class="col-md-6">
@@ -981,6 +982,7 @@
                     <input type="number" class="form-control"
                            name="variantOldStocks"
                            th:value="${v.stock}">
+                    <input type="hidden" name="variantOriginalStocks" th:value="${v.stock}">
                   </td>
 
                   <td>

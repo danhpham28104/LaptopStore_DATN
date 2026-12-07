@@ -44,6 +44,7 @@ public class AdminProductController {
     @Autowired private com.laptopstore.laptopstore.Service.FileUploadService fileUploadService;
     @Autowired private ProductVariantService variantService;
     @Autowired private RagIntegrationService ragIntegrationService;
+    @Autowired private com.laptopstore.laptopstore.Service.ProductStockEditService productStockEditService;
 
     /** 🔹 Danh sách sản phẩm */
     @GetMapping
@@ -298,6 +299,9 @@ public class AdminProductController {
             @RequestParam(required = false) Integer[] variantOldStocks,
             @RequestParam(required = false) MultipartFile[] variantOldImages,
             @RequestParam(required = false) int[] deleteOldVariant,
+            // [DEMO-5A hardening] Tồn kho lúc MỞ form (ô ẩn) – xem ProductStockEditService
+            @RequestParam(required = false) Integer originalStock,
+            @RequestParam(required = false) Integer[] variantOriginalStocks,
 
             // biến thể mới
             @RequestParam(required = false) String[] variantColors,
@@ -362,8 +366,7 @@ public class AdminProductController {
         p.setName(name != null ? name.trim() : "");
         p.setModel(cleanModel);
         p.setPrice(price);
-        p.setStock(stock);
-        p.setBrand(brand);
+        p.setBrand(brand); // KHÔNG đặt tồn kho ở đây: số trong form có thể đã cũ (ProductStockEditService ở cuối)
         p.setCategory(category);
         p.setDescription(description);
         p.setRam(ram);
@@ -406,6 +409,7 @@ public class AdminProductController {
         }
 
         // --- xử lý biến thể cũ (chỉ thao tác trên biến thể thuộc đúng sản phẩm này) ---
+        List<com.laptopstore.laptopstore.Service.ProductStockEditService.VariantEdit> stockEdits = new java.util.ArrayList<>();
         if (variantIds != null) {
             for (int i = 0; i < variantIds.length; i++) {
                 ProductVariant v = variantService
@@ -422,9 +426,8 @@ public class AdminProductController {
 
                 if (variantOldColors != null && variantOldColors.length > i) v.setColor(variantOldColors[i]);
                 if (variantOldStorages != null && variantOldStorages.length > i) v.setStorage(variantOldStorages[i]);
-                if (variantOldStocks != null && variantOldStocks.length > i && variantOldStocks[i] != null) {
-                    v.setStock(Math.max(0, variantOldStocks[i]));
-                }
+                stockEdits.add(new com.laptopstore.laptopstore.Service.ProductStockEditService.VariantEdit(variantIds[i],
+                        at(variantOldStocks, i), at(variantOriginalStocks, i)));
 
                 if (variantOldImages != null && variantOldImages.length > i && !variantOldImages[i].isEmpty()) {
                     try {
@@ -465,19 +468,27 @@ public class AdminProductController {
             }
         }
 
-        // Cập nhật tổng tồn kho từ các biến thể
-        Product freshP = productService.getProductById(p.getId()).orElse(p);
-        if (freshP.getVariants() != null && !freshP.getVariants().isEmpty()) {
-            freshP.updateTotalStock();
-            productService.save(freshP);
+        // Tồn kho: áp dụng có kiểm soát và tính lại tổng từ các biến thể, dưới khóa
+        List<String> warnings = new java.util.ArrayList<>();
+        try {
+            var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+            List<String> refused = productStockEditService.apply(id, stock, originalStock, stockEdits,
+                    auth != null ? auth.getName() : "Admin");
+            if (!refused.isEmpty()) {
+                warnings.add("Thông tin sản phẩm đã lưu nhưng tồn kho KHÔNG được thay đổi vì đã khác lúc bạn mở trang: "
+                        + String.join("; ", refused) + ". Hãy mở lại trang để sửa, hoặc dùng Quản lý kho để nhập/điều chỉnh.");
+            }
+        } catch (org.springframework.dao.DataAccessException busy) {
+            log.warn("[Admin] Chưa áp dụng được tồn kho của sản phẩm ID={}: {}", id, busy.getMessage());
+            warnings.add("Thông tin sản phẩm đã lưu nhưng tồn kho KHÔNG được thay đổi vì hệ thống đang bận. Vui lòng thử lại.");
         }
 
         // Đồng bộ sang RAG
         Product freshProduct = productService.getProductById(p.getId()).orElse(p);
         if (!ragIntegrationService.syncProduct(freshProduct)) {
-            redirectAttributes.addFlashAttribute("warningMessage",
-                    "Sản phẩm đã lưu nhưng CHƯA đồng bộ được sang AI RAG (dịch vụ AI không phản hồi). Hãy bấm 'Đồng bộ AI RAG' sau khi dịch vụ chạy.");
+            warnings.add("Sản phẩm đã lưu nhưng CHƯA đồng bộ được sang AI RAG (dịch vụ AI không phản hồi). Hãy bấm 'Đồng bộ AI RAG' sau khi dịch vụ chạy.");
         }
+        if (!warnings.isEmpty()) redirectAttributes.addFlashAttribute("warningMessage", String.join(" ", warnings));
 
         redirectAttributes.addFlashAttribute("successMessage", "Đã cập nhật sản phẩm ID=" + cleanCode + " thành công!");
 
@@ -489,6 +500,10 @@ public class AdminProductController {
     }
 
 
+
+    private static Integer at(Integer[] values, int i) {
+        return values != null && values.length > i ? values[i] : null;
+    }
 
     /** 🔹 Xoá sản phẩm */
     @PostMapping("/delete/{id}")
