@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<html lang="vi" xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -208,11 +208,24 @@
     }
 
     /* Mobile responsive */
-    @media (max-width: 768px) {
+    @media (max-width: 991.98px) {
       .admin-sidebar-wrapper { width: 0; display: none !important; }
       .admin-brand-header { display: none !important; }
       .navbar  { left: 0 !important; }
-      .content { margin-left: 0 !important; }
+      .content { margin-left: 0 !important; padding: 72px 14px 30px !important; }
+      .desktop-search-form { min-width: 100% !important; }
+    }
+    .cost-panel-card {
+      background: #f8fafc;
+      border: 1px solid #dbe4f0;
+      border-radius: 10px;
+      padding: 16px;
+    }
+    .cost-variant-table th,
+    .cost-variant-table td {
+      font-size: 0.83rem;
+      padding: 8px 10px;
+      vertical-align: middle;
     }
   </style>
 </head>
@@ -246,7 +259,7 @@
   <div class="content">
 
     <!-- 🔹 Tiêu đề & nút thêm -->
-    <div class="d-flex justify-content-between align-items-center mb-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
       <h4 class="fw-bold m-0">Quản lý sản phẩm</h4>
 
       <!-- Search Box -->
@@ -397,6 +410,20 @@
 
               <!-- ACTIVE STATUS -->
               <span class="badge bg-secondary ms-1" th:if="${!p.active}">Đang ẩn</span>
+
+              <!-- [DEMO-4E] Nhãn nhỏ trạng thái giá nhập (chỉ hiển thị) -->
+              <span class="badge bg-warning-subtle text-warning-emphasis border border-warning ms-1"
+                    th:id="'costRowBadge_' + ${p.id}"
+                    th:if="${p.importPrice == null and (p.variants == null or #lists.isEmpty(p.variants) or #lists.isEmpty(p.variants.?[importPrice != null]))}"
+                    title="Sản phẩm chưa có dữ liệu giá nhập (giá vốn)">
+                Thiếu giá vốn
+              </span>
+              <span class="badge bg-warning-subtle text-warning-emphasis border border-warning ms-1 d-none"
+                    th:id="'costRowBadge_' + ${p.id}"
+                    th:unless="${p.importPrice == null and (p.variants == null or #lists.isEmpty(p.variants) or #lists.isEmpty(p.variants.?[importPrice != null]))}"
+                    title="Sản phẩm chưa có dữ liệu giá nhập (giá vốn)">
+                Thiếu giá vốn
+              </span>
             </td>
             <td><span class="badge bg-light text-dark border" th:text="${p.model}"></span></td>
             <td th:text="${p.brand != null ? p.brand.name : 'Không rõ'}"></td>
@@ -672,7 +699,7 @@
     </div>
 
     <!-- 🔹 Modal sửa sản phẩm -->
-    <div th:each="p : ${products}" th:id="'editModal_' + ${p.id}" class="modal fade" tabindex="-1">
+    <div th:each="p : ${products}" th:id="'editModal_' + ${p.id}" th:attr="data-product-id=${p.id}" class="modal fade product-edit-modal" tabindex="-1">
       <div class="modal-dialog modal-xl modal-dialog-centered">
         <div class="modal-content">
           <form th:action="@{'/admin/products/edit/' + ${p.id}}" method="post" enctype="multipart/form-data">
@@ -768,6 +795,103 @@
                 </div>
 
 
+              </div>
+
+              <hr>
+
+              <!-- 🔹 [DEMO-4E] GIÁ NHẬP (GIÁ VỐN HIỆN HÀNH) – Tách khỏi form sửa sản phẩm, gọi API JSON riêng -->
+              <div sec:authorize="hasAnyRole('ADMIN', 'WAREHOUSE')"
+                   class="cost-panel-card mb-3"
+                   th:id="'costPanel_' + ${p.id}"
+                   th:attr="data-product-id=${p.id}">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                  <div>
+                    <h6 class="fw-bold mb-0">
+                      <i class="bi bi-cash-coin text-success me-1"></i>Giá nhập (giá vốn hiện hành)
+                    </h6>
+                    <small class="text-muted">Cập nhật độc lập qua API giá vốn — không thay đổi giá bán, % giảm giá hay voucher.</small>
+                  </div>
+                  <div th:id="'costStatusWrap_' + ${p.id}" class="d-flex align-items-center gap-2 flex-wrap">
+                    <span class="badge bg-secondary">Đang tải dữ liệu...</span>
+                  </div>
+                </div>
+
+                <!-- Khu vực nhập giá cấp sản phẩm -->
+                <div class="row g-2 align-items-start mt-1">
+                  <div class="col-12 col-md-6">
+                    <label class="form-label fw-semibold small mb-1" th:for="'costInput_' + ${p.id}">
+                      Giá nhập cấp sản phẩm (VNĐ)
+                    </label>
+                    <input type="text"
+                           inputmode="decimal"
+                           autocomplete="off"
+                           class="form-control form-control-sm"
+                           th:id="'costInput_' + ${p.id}"
+                           placeholder="Chưa có dữ liệu (VD: 15000000)">
+                    <div class="form-text" style="font-size: 0.76rem;">
+                      Chỉ nhập chữ số, không dùng dấu chấm/phẩy phân cách hàng nghìn (tối đa 2 số thập phân dùng dấu chấm).
+                    </div>
+                  </div>
+                  <div class="col-12 col-md-6 d-flex flex-wrap align-items-center gap-2 pt-md-4">
+                    <button type="button"
+                            class="btn btn-primary btn-sm fw-semibold"
+                            th:id="'costSaveBtn_' + ${p.id}"
+                            th:attr="data-product-id=${p.id}"
+                            onclick="saveProductImportPrice(this.dataset.productId)">
+                      <i class="bi bi-save me-1"></i>Lưu giá nhập
+                    </button>
+                    <button type="button"
+                            class="btn btn-outline-danger btn-sm"
+                            th:id="'costClearBtn_' + ${p.id}"
+                            th:attr="data-product-id=${p.id}"
+                            onclick="clearProductImportPrice(this.dataset.productId)">
+                      <i class="bi bi-eraser me-1"></i>Xóa giá nhập
+                    </button>
+                  </div>
+                  <div class="col-12">
+                    <div class="form-check">
+                      <input type="checkbox"
+                             class="form-check-input"
+                             th:id="'costConfirmZero_' + ${p.id}">
+                      <label class="form-check-label small text-muted" th:for="'costConfirmZero_' + ${p.id}">
+                        Xác nhận: <strong>Giá vốn bằng 0 – hàng tặng hoặc không phát sinh chi phí mua</strong> (chỉ đánh dấu khi cố ý nhập <code>0</code>; không dùng 0 thay thế dữ liệu thiếu).
+                      </label>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Thông báo lỗi / thành công (không reload trang) -->
+                <div th:id="'costFeedback_' + ${p.id}" class="mt-2 d-none"></div>
+
+                <!-- Thông tin nguồn giá vốn (SP không biến thể) & Dữ liệu giá vốn lịch sử -->
+                <div th:id="'costHistoryBox_' + ${p.id}" class="mt-3 small"></div>
+
+                <!-- Cảnh báo warnings[] từ Backend -->
+                <div th:id="'costWarningsBox_' + ${p.id}" class="mt-2 d-none"></div>
+
+                <!-- Bảng giá nhập theo từng biến thể (chỉ hiện khi hasVariants=true) -->
+                <div th:id="'costVariantsSection_' + ${p.id}" class="mt-3 d-none">
+                  <div class="d-flex flex-wrap justify-content-between align-items-center gap-1 mb-2">
+                    <span class="fw-semibold small text-dark">
+                      <i class="bi bi-layers text-primary me-1"></i>Giá nhập riêng theo từng biến thể
+                    </span>
+                    <small class="text-muted">Biến thể chưa có giá riêng sẽ dùng giá nhập cấp sản phẩm (nếu có).</small>
+                  </div>
+                  <div class="table-responsive">
+                    <table class="table table-bordered table-sm bg-white mb-0 cost-variant-table">
+                      <thead class="table-light">
+                        <tr>
+                          <th>Biến thể</th>
+                          <th style="min-width: 195px;">Giá nhập riêng (VNĐ)</th>
+                          <th>Giá vốn hiệu lực</th>
+                          <th>Nguồn giá vốn</th>
+                          <th class="text-center" style="min-width: 120px;">Thao tác</th>
+                        </tr>
+                      </thead>
+                      <tbody th:id="'costVariantsBody_' + ${p.id}"></tbody>
+                    </table>
+                  </div>
+                </div>
               </div>
 
               <hr>
@@ -1416,6 +1540,436 @@
       }
     });
   });
+</script>
+
+<!-- Script: [DEMO-4E] Quản lý giá nhập (giá vốn) qua API JSON -->
+<script>
+  (function () {
+    const costInFlight = new Set();
+
+    function getCsrfToken() {
+      return document.querySelector('[name=_csrf]')?.value || '';
+    }
+
+    function escapeCostHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function formatCostVnd(val) {
+      if (val === null || val === undefined || val === '' || Number.isNaN(Number(val))) {
+        return 'Chưa có dữ liệu';
+      }
+      const num = Number(val);
+      return new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 }).format(num) + ' ₫';
+    }
+
+    function formatRawInputNumber(val) {
+      if (val === null || val === undefined || val === '') return '';
+      const num = Number(val);
+      if (Number.isNaN(num)) return String(val);
+      if (Number.isInteger(num)) return String(num);
+      return String(num);
+    }
+
+    function renderStatusBadge(status, priceVal) {
+      if (status === 'SET') {
+        return `<span class="badge bg-success"><i class="bi bi-check-circle me-1"></i>Đã có: ${escapeCostHtml(formatCostVnd(priceVal))}</span>`;
+      }
+      if (status === 'ZERO') {
+        return `<span class="badge bg-warning text-dark border border-warning"><i class="bi bi-gift me-1"></i>Bằng 0 (0 ₫ – hàng tặng)</span>`;
+      }
+      return `<span class="badge bg-secondary-subtle text-secondary border"><i class="bi bi-question-circle me-1"></i>Chưa có dữ liệu</span>`;
+    }
+
+    function renderCostSourceBadge(source) {
+      if (source === 'VARIANT') {
+        return '<span class="badge bg-primary-subtle text-primary border border-primary-subtle">Riêng biến thể (VARIANT)</span>';
+      }
+      if (source === 'PRODUCT') {
+        return '<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle">Dùng giá sản phẩm (PRODUCT)</span>';
+      }
+      return '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning">Thiếu giá vốn (NONE)</span>';
+    }
+
+    function showCostFeedback(productId, kind, msg) {
+      const box = document.getElementById('costFeedback_' + productId);
+      if (!box) return;
+      if (!msg) {
+        box.className = 'mt-2 d-none';
+        box.innerHTML = '';
+        return;
+      }
+      const cls = kind === 'success' ? 'alert-success' : 'alert-danger';
+      const icon = kind === 'success' ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill';
+      box.className = `alert ${cls} py-2 px-3 small mb-0 mt-2`;
+      box.innerHTML = `<i class="bi ${icon} me-1"></i>${escapeCostHtml(msg)}`;
+    }
+
+    function updateRowCostBadge(view) {
+      const badge = document.getElementById('costRowBadge_' + view.productId);
+      if (!badge) return;
+      const missingAll = view.hasVariants
+        ? (view.variantsMissingCost > 0 && view.variantsMissingCost === (view.variants ? view.variants.length : 0))
+        : (view.importPriceStatus === 'MISSING');
+      badge.classList.toggle('d-none', !missingAll);
+    }
+
+    function renderCostView(view, preserveInputOnSuccess) {
+      const pid = view.productId;
+      const statusWrap = document.getElementById('costStatusWrap_' + pid);
+      const inputEl = document.getElementById('costInput_' + pid);
+      const zeroChk = document.getElementById('costConfirmZero_' + pid);
+      const clearBtn = document.getElementById('costClearBtn_' + pid);
+      const historyBox = document.getElementById('costHistoryBox_' + pid);
+      const warningsBox = document.getElementById('costWarningsBox_' + pid);
+      const variantsSection = document.getElementById('costVariantsSection_' + pid);
+      const variantsBody = document.getElementById('costVariantsBody_' + pid);
+
+      if (statusWrap) {
+        let html = renderStatusBadge(view.importPriceStatus, view.importPrice);
+        if (!view.hasVariants) {
+          html += renderCostSourceBadge(view.costSource);
+        }
+        statusWrap.innerHTML = html;
+      }
+
+      if (inputEl && !preserveInputOnSuccess) {
+        if (view.importPriceStatus === 'MISSING') {
+          inputEl.value = '';
+        } else {
+          inputEl.value = formatRawInputNumber(view.importPrice);
+        }
+      }
+
+      if (zeroChk) {
+        zeroChk.checked = (view.importPriceStatus === 'ZERO');
+      }
+
+      if (clearBtn) {
+        clearBtn.disabled = (view.importPriceStatus === 'MISSING');
+      }
+
+      if (historyBox) {
+        const locked = view.revenueItemsWithLockedCost ?? 0;
+        const unlocked = view.revenueItemsWithoutLockedCost ?? 0;
+        const effectiveLine = !view.hasVariants
+          ? `<div class="mb-1"><strong>Giá vốn hiệu lực:</strong> ${view.effectiveImportPrice !== null && view.effectiveImportPrice !== undefined ? escapeCostHtml(formatCostVnd(view.effectiveImportPrice)) : '<span class="text-muted">Chưa có dữ liệu</span>'}</div>`
+          : '';
+        historyBox.innerHTML = `
+          <div class="p-2 bg-white border rounded">
+            ${effectiveLine}
+            <div>
+              <i class="bi bi-clock-history text-primary me-1"></i>
+              <strong>Dữ liệu giá vốn lịch sử:</strong>
+              <span class="badge bg-success-subtle text-success border border-success-subtle me-1">${locked} dòng đã chốt giá vốn</span>
+              <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle">${unlocked} dòng chưa chốt</span>
+            </div>
+            <div class="text-muted mt-1" style="font-size:0.78rem;">
+              Giá vốn đã chốt (<code>orderitem.unit_cost</code>) <strong>không thay đổi</strong> khi sửa giá nhập; các dòng chưa chốt sẽ tính <em>Ước tính (ESTIMATED)</em> theo giá nhập hiện hành.
+            </div>
+          </div>`;
+      }
+
+      if (warningsBox) {
+        const warns = Array.isArray(view.warnings) ? view.warnings : [];
+        if (warns.length > 0) {
+          warningsBox.className = 'alert alert-warning py-2 px-3 small mb-0 mt-2';
+          warningsBox.innerHTML = '<div class="fw-semibold mb-1"><i class="bi bi-exclamation-triangle-fill me-1"></i>Cảnh báo giá vốn:</div>'
+            + '<ul class="mb-0 ps-3">' + warns.map(w => `<li>${escapeCostHtml(w)}</li>`).join('') + '</ul>';
+        } else {
+          warningsBox.className = 'mt-2 d-none';
+          warningsBox.innerHTML = '';
+        }
+      }
+
+      if (variantsSection && variantsBody) {
+        const variants = Array.isArray(view.variants) ? view.variants : [];
+        if (view.hasVariants && variants.length > 0) {
+          variantsSection.classList.remove('d-none');
+          variantsBody.innerHTML = variants.map(v => {
+            const rawVal = (v.importPriceStatus === 'MISSING') ? '' : formatRawInputNumber(v.importPrice);
+            const isZero = v.importPriceStatus === 'ZERO';
+            const effText = (v.effectiveImportPrice !== null && v.effectiveImportPrice !== undefined)
+              ? `<span class="fw-semibold">${escapeCostHtml(formatCostVnd(v.effectiveImportPrice))}</span>`
+              : '<span class="text-muted">Chưa có dữ liệu</span>';
+            const ownStatus = renderStatusBadge(v.importPriceStatus, v.importPrice);
+            const clearDisabled = (v.importPriceStatus === 'MISSING') ? 'disabled' : '';
+            return `
+              <tr data-variant-row="${v.variantId}">
+                <td>
+                  <div class="fw-semibold">${escapeCostHtml(v.label || ('Biến thể #' + v.variantId))}</div>
+                  <div class="mt-1">${ownStatus}</div>
+                </td>
+                <td>
+                  <input type="text"
+                         inputmode="decimal"
+                         autocomplete="off"
+                         class="form-control form-control-sm"
+                         id="varCostInput_${pid}_${v.variantId}"
+                         value="${escapeCostHtml(rawVal)}"
+                         placeholder="Chưa có dữ liệu">
+                  <div class="form-check mt-1">
+                    <input type="checkbox"
+                           class="form-check-input"
+                           id="varCostZero_${pid}_${v.variantId}"
+                           ${isZero ? 'checked' : ''}>
+                    <label class="form-check-label text-muted" style="font-size:0.74rem;" for="varCostZero_${pid}_${v.variantId}">
+                      Giá vốn = 0 (hàng tặng)
+                    </label>
+                  </div>
+                  <div id="varCostErr_${pid}_${v.variantId}" class="small mt-1 d-none"></div>
+                </td>
+                <td>${effText}</td>
+                <td>${renderCostSourceBadge(v.costSource)}</td>
+                <td class="text-center text-nowrap">
+                  <button type="button"
+                          class="btn btn-primary btn-sm"
+                          id="varCostSaveBtn_${pid}_${v.variantId}"
+                          onclick="saveVariantImportPrice('${pid}', '${v.variantId}')">
+                    <i class="bi bi-save"></i> Lưu
+                  </button>
+                  <button type="button"
+                          class="btn btn-outline-danger btn-sm ms-1"
+                          id="varCostClearBtn_${pid}_${v.variantId}"
+                          ${clearDisabled}
+                          onclick="clearVariantImportPrice('${pid}', '${v.variantId}')"
+                          title="Xóa giá riêng của biến thể này">
+                    <i class="bi bi-eraser"></i>
+                  </button>
+                </td>
+              </tr>`;
+          }).join('');
+        } else {
+          variantsSection.classList.add('d-none');
+          variantsBody.innerHTML = '';
+        }
+      }
+
+      updateRowCostBadge(view);
+    }
+
+    async function loadProductCost(productId) {
+      const statusWrap = document.getElementById('costStatusWrap_' + productId);
+      if (statusWrap) {
+        statusWrap.innerHTML = '<span class="badge bg-secondary">Đang tải...</span>';
+      }
+      showCostFeedback(productId, null, '');
+      try {
+        const res = await fetch(`/admin/products/${encodeURIComponent(productId)}/import-price`, {
+          headers: { 'Accept': 'application/json' }
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showCostFeedback(productId, 'error', data.message || `Không thể tải giá nhập (HTTP ${res.status}).`);
+          return;
+        }
+        renderCostView(data, false);
+      } catch (e) {
+        showCostFeedback(productId, 'error', 'Không thể kết nối máy chủ để tải dữ liệu giá nhập.');
+      }
+    }
+
+    window.saveProductImportPrice = async function (productId) {
+      const key = 'prod_' + productId;
+      if (costInFlight.has(key)) return;
+
+      const inputEl = document.getElementById('costInput_' + productId);
+      const zeroChk = document.getElementById('costConfirmZero_' + productId);
+      const saveBtn = document.getElementById('costSaveBtn_' + productId);
+      if (!inputEl) return;
+
+      const rawValue = inputEl.value.trim();
+      const payload = { importPrice: rawValue };
+      if (zeroChk && zeroChk.checked) {
+        payload.confirmZero = true;
+      }
+
+      costInFlight.add(key);
+      const origHtml = saveBtn ? saveBtn.innerHTML : '';
+      if (saveBtn) {
+        saveBtn.disabled = true;
+        saveBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Đang lưu...';
+      }
+      showCostFeedback(productId, null, '');
+
+      try {
+        const res = await fetch(`/admin/products/${encodeURIComponent(productId)}/import-price`, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'X-CSRF-TOKEN': getCsrfToken()
+          },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showCostFeedback(productId, 'error', data.message || `Lưu giá nhập thất bại (HTTP ${res.status}).`);
+          return;
+        }
+        renderCostView(data, false);
+        showCostFeedback(productId, 'success',
+          data.importPriceStatus === 'ZERO'
+            ? 'Đã lưu giá nhập bằng 0 ₫ (đã xác nhận hàng tặng / không phát sinh chi phí mua).'
+            : `Đã lưu giá nhập thành công: ${formatCostVnd(data.importPrice)}.`);
+      } catch (e) {
+        showCostFeedback(productId, 'error', 'Không thể kết nối máy chủ khi lưu giá nhập.');
+      } finally {
+        costInFlight.delete(key);
+        if (saveBtn) {
+          saveBtn.disabled = false;
+          saveBtn.innerHTML = origHtml;
+        }
+      }
+    };
+
+    window.clearProductImportPrice = async function (productId) {
+      const key = 'prod_clear_' + productId;
+      if (costInFlight.has(key)) return;
+      if (!confirm('Xác nhận xóa giá nhập sản phẩm về "Chưa có dữ liệu"? Giá vốn đã chốt của các đơn hàng cũ sẽ không bị thay đổi.')) {
+        return;
+      }
+
+      const clearBtn = document.getElementById('costClearBtn_' + productId);
+      costInFlight.add(key);
+      if (clearBtn) clearBtn.disabled = true;
+      showCostFeedback(productId, null, '');
+
+      try {
+        const res = await fetch(`/admin/products/${encodeURIComponent(productId)}/import-price`, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'X-CSRF-TOKEN': getCsrfToken()
+          },
+          body: JSON.stringify({ clear: true })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showCostFeedback(productId, 'error', data.message || `Xóa giá nhập thất bại (HTTP ${res.status}).`);
+          if (clearBtn) clearBtn.disabled = false;
+          return;
+        }
+        renderCostView(data, false);
+        showCostFeedback(productId, 'success', 'Đã xóa giá nhập sản phẩm về trạng thái "Chưa có dữ liệu".');
+      } catch (e) {
+        showCostFeedback(productId, 'error', 'Không thể kết nối máy chủ khi xóa giá nhập.');
+        if (clearBtn) clearBtn.disabled = false;
+      } finally {
+        costInFlight.delete(key);
+      }
+    };
+
+    window.saveVariantImportPrice = async function (productId, variantId) {
+      const key = `var_${productId}_${variantId}`;
+      if (costInFlight.has(key)) return;
+
+      const inputEl = document.getElementById(`varCostInput_${productId}_${variantId}`);
+      const zeroChk = document.getElementById(`varCostZero_${productId}_${variantId}`);
+      const errBox = document.getElementById(`varCostErr_${productId}_${variantId}`);
+      const saveBtn = document.getElementById(`varCostSaveBtn_${productId}_${variantId}`);
+      if (!inputEl) return;
+
+      const payload = { importPrice: inputEl.value.trim() };
+      if (zeroChk && zeroChk.checked) {
+        payload.confirmZero = true;
+      }
+
+      costInFlight.add(key);
+      const origHtml = saveBtn ? saveBtn.innerHTML : '';
+      if (saveBtn) {
+        saveBtn.disabled = true;
+        saveBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+      }
+      if (errBox) {
+        errBox.className = 'small mt-1 d-none';
+        errBox.textContent = '';
+      }
+      showCostFeedback(productId, null, '');
+
+      try {
+        const res = await fetch(`/admin/products/${encodeURIComponent(productId)}/variants/${encodeURIComponent(variantId)}/import-price`, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'X-CSRF-TOKEN': getCsrfToken()
+          },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          const msg = data.message || `Lưu giá biến thể thất bại (HTTP ${res.status}).`;
+          if (errBox) {
+            errBox.className = 'small text-danger mt-1';
+            errBox.innerHTML = `<i class="bi bi-exclamation-triangle-fill me-1"></i>${escapeCostHtml(msg)}`;
+          }
+          showCostFeedback(productId, 'error', msg);
+          return;
+        }
+        renderCostView(data, false);
+        showCostFeedback(productId, 'success', 'Đã lưu giá nhập riêng cho biến thể thành công.');
+      } catch (e) {
+        showCostFeedback(productId, 'error', 'Không thể kết nối máy chủ khi lưu giá nhập biến thể.');
+      } finally {
+        costInFlight.delete(key);
+        if (saveBtn) {
+          saveBtn.disabled = false;
+          saveBtn.innerHTML = origHtml;
+        }
+      }
+    };
+
+    window.clearVariantImportPrice = async function (productId, variantId) {
+      const key = `var_clear_${productId}_${variantId}`;
+      if (costInFlight.has(key)) return;
+      if (!confirm('Xác nhận xóa giá nhập riêng của biến thể này? Nếu sản phẩm có giá nhập chung, biến thể sẽ dùng giá sản phẩm; ngược lại sẽ về "Thiếu giá vốn".')) {
+        return;
+      }
+
+      costInFlight.add(key);
+      showCostFeedback(productId, null, '');
+      try {
+        const res = await fetch(`/admin/products/${encodeURIComponent(productId)}/variants/${encodeURIComponent(variantId)}/import-price`, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'X-CSRF-TOKEN': getCsrfToken()
+          },
+          body: JSON.stringify({ clear: true })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showCostFeedback(productId, 'error', data.message || `Xóa giá biến thể thất bại (HTTP ${res.status}).`);
+          return;
+        }
+        renderCostView(data, false);
+        showCostFeedback(productId, 'success', 'Đã xóa giá nhập riêng của biến thể.');
+      } catch (e) {
+        showCostFeedback(productId, 'error', 'Không thể kết nối máy chủ khi xóa giá biến thể.');
+      } finally {
+        costInFlight.delete(key);
+      }
+    };
+
+    document.addEventListener('DOMContentLoaded', function () {
+      document.querySelectorAll('.product-edit-modal').forEach(modalEl => {
+        modalEl.addEventListener('show.bs.modal', function () {
+          const pid = modalEl.getAttribute('data-product-id');
+          if (pid && document.getElementById('costPanel_' + pid)) {
+            loadProductCost(pid);
+          }
+        });
+      });
+    });
+  })();
 </script>
 
 </body>
