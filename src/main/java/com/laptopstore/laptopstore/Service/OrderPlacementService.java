@@ -64,6 +64,17 @@ public class OrderPlacementService {
                 orderCodeGenerator::generate);
     }
 
+    /** [DEMO-4F-A] Đặt từ giỏ, đối chiếu dưới khóa với snapshot đã xác nhận và mức giảm voucher đã xem trước. */
+    public Order placeFromCart(User user, String receiverName, String shippingAddress, String receiverPhone,
+                               PaymentMethod paymentMethod, String voucherCode,
+                               com.laptopstore.laptopstore.dto.CheckoutSnapshot expected,
+                               java.math.BigDecimal expectedDiscount) {
+        return executeWithOrderCodeRetry(
+                code -> orderService.createOrderFromCart(user, receiverName, shippingAddress, receiverPhone,
+                        paymentMethod, voucherCode, code, expected, expectedDiscount),
+                orderCodeGenerator::generate);
+    }
+
     public Order placeInstant(User user, Product product, ProductVariant variant, int quantity,
                               String receiverName, String shippingAddress, String receiverPhone,
                               PaymentMethod paymentMethod, String voucherCode) {

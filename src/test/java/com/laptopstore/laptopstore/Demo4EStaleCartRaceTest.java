@@ -4,7 +4,6 @@ import com.laptopstore.laptopstore.Repository.*;
 import com.laptopstore.laptopstore.Service.CartService;
 import com.laptopstore.laptopstore.Service.OrderPlacementService;
 import com.laptopstore.laptopstore.entity.*;
-import com.laptopstore.laptopstore.enums.StockLogType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,6 +33,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * <p>Điểm dừng được điều khiển bằng {@link CountDownLatch} (không dùng sleep): spy trên
  * {@link OrderPlacementService#placeFromCart} chặn A ngay SAU khi controller đã gọi {@code syncCartPrices}
  * và TRƯỚC giao dịch tạo đơn (trước khi khóa giỏ). B chạy trọn vẹn và commit trong lúc A bị chặn.</p>
+ *
+ * <p>[DEMO-4F-A] Thay đổi yêu cầu có chủ đích: ở DEMO-4E, khi tab khác xóa bớt một món, đơn được tạo với các món còn
+ * lại. Từ DEMO-4F, đơn chỉ được tạo đúng nội dung khách đã xác nhận ở trang Checkout (snapshot); giỏ khác đi dưới khóa
+ * → từ chối, không ghi gì, yêu cầu khách xác nhận lại. Request A giờ mở trang Checkout trước để có token snapshot.</p>
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -156,15 +159,21 @@ class Demo4EStaleCartRaceTest {
             aReachedPlacement.countDown();
             assertTrue(releaseA.await(30, TimeUnit.SECONDS), "A không được thả");
             return inv.callRealMethod();
-        }).when(placementSpy).placeFromCart(any(), any(), any(), any(), any(), any());
+        }).when(placementSpy).placeFromCart(any(), any(), any(), any(), any(), any(), any(), any());
+
+        org.springframework.mock.web.MockHttpSession session = new org.springframework.mock.web.MockHttpSession();
+        String token = String.valueOf(mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .get("/checkout").session(session).with(user(buyer.getUsername()).roles("USER")))
+                .andReturn().getModelAndView().getModel().get("checkoutToken"));
 
         ExecutorService pool = Executors.newSingleThreadExecutor();
         try {
             Future<MvcResult> a = pool.submit(() -> {
-                var req = post("/checkout/place").with(csrf()).with(user(buyer.getUsername()).roles("USER"))
+                var req = post("/checkout/place").session(session).with(csrf()).with(user(buyer.getUsername()).roles("USER"))
                         .param("addressId", address.getId().toString())
-                        .param("paymentMethod", "COD");
-                if (voucherCode != null) req = req.param("voucherCode", voucherCode);
+                        .param("paymentMethod", "COD")
+                        .param("checkoutToken", token);
+                if (voucherCode != null) req = req.param("voucherCode", voucherCode).param("expectedDiscount", "100000");
                 return mockMvc.perform(req).andReturn();
             });
             assertTrue(aReachedPlacement.await(30, TimeUnit.SECONDS), "A phải tới điểm dừng (sau syncCartPrices)");
@@ -187,27 +196,25 @@ class Demo4EStaleCartRaceTest {
         }
     }
 
-    private void assertOrderedOnlyKeepItem(MvcResult a, long ordersBefore, long paymentsBefore) {
+    /** [DEMO-4F-A] Giỏ dưới khóa khác snapshot -> từ chối, không ghi dữ liệu, giỏ còn nguyên món chưa bị xóa. */
+    private void assertRejectedBecauseItemRemoved(MvcResult a, long ordersBefore, long paymentsBefore, long logsBefore) {
         int status = a.getResponse().getStatus();
         assertNotEquals(500, status, "Không được HTTP 500");
         assertEquals(302, status);
-        String url = a.getResponse().getRedirectedUrl();
-        assertNotNull(url);
-        assertTrue(url.startsWith("/otp/verify?orderId="), "Đơn được tạo với các món CÒN trong giỏ: " + url);
-        Long orderId = Long.valueOf(url.substring(url.indexOf('=') + 1));
+        assertEquals("/checkout", a.getResponse().getRedirectedUrl(), "Quay về Checkout để khách xác nhận lại");
+        Object err = a.getFlashMap().get("error");
+        assertNotNull(err);
+        assertTrue(err.toString().contains("Đã bị xóa khỏi giỏ"), err.toString());
+        assertEquals(Boolean.TRUE, a.getFlashMap().get("checkoutChanged"));
 
-        assertEquals(ordersBefore + 1, orderRepository.count(), "Đúng 1 đơn");
-        assertEquals(paymentsBefore + 1, paymentRepository.count(), "Đúng 1 Payment");
-        List<OrderItem> items = orderItemRepository.findByOrder_Id(orderId);
-        assertEquals(1, items.size(), "Chỉ đặt món còn trong giỏ");
-        assertEquals(keepVariant.getId(), items.get(0).getVariant().getId(), "Không đặt món đã bị xóa khỏi giỏ");
-        assertEquals(1, items.get(0).getQuantity());
-        assertEquals(1, reserved(keepVariant), "Giữ kho món còn lại đúng 1 lần");
+        assertEquals(ordersBefore, orderRepository.count(), "Không tạo đơn");
+        assertEquals(paymentsBefore, paymentRepository.count(), "Không tạo Payment");
+        assertEquals(logsBefore, stockLogRepository.count(), "Không ghi StockLog");
+        assertEquals(0, reserved(keepVariant), "Không giữ kho món còn lại");
         assertEquals(0, reserved(removeVariant), "Không giữ kho món đã bị xóa");
-        long reserveLogs = stockLogRepository.findByOrder_Id(orderId).stream()
-                .filter(l -> l.getType() == StockLogType.RESERVE).count();
-        assertEquals(1, reserveLogs, "Một StockLog RESERVE cho đúng một dòng");
-        assertTrue(cartItemRepository.findByCart_Id(keepItem.getCart().getId()).isEmpty(), "Giỏ được dọn sạch");
+        List<CartItem> left = cartItemRepository.findByCart_Id(keepItem.getCart().getId());
+        assertEquals(1, left.size(), "Giỏ giữ nguyên món còn lại để khách xác nhận lại");
+        assertEquals(keepVariant.getId(), left.get(0).getVariant().getId());
     }
 
     // ───────────────────────── kịch bản ─────────────────────────
@@ -216,8 +223,9 @@ class Demo4EStaleCartRaceTest {
     void otherTabRemovesOneItemWithoutVoucher() throws Exception {
         long ordersBefore = orderRepository.count();
         long paymentsBefore = paymentRepository.count();
+        long logsBefore = stockLogRepository.count();
         MvcResult a = checkoutWhileOtherTabRuns(null, () -> removeViaOtherTab(removeItem));
-        assertOrderedOnlyKeepItem(a, ordersBefore, paymentsBefore);
+        assertRejectedBecauseItemRemoved(a, ordersBefore, paymentsBefore, logsBefore);
     }
 
     @Test
@@ -225,9 +233,10 @@ class Demo4EStaleCartRaceTest {
         Voucher v = voucher(5);
         long ordersBefore = orderRepository.count();
         long paymentsBefore = paymentRepository.count();
+        long logsBefore = stockLogRepository.count();
         MvcResult a = checkoutWhileOtherTabRuns(v.getCode(), () -> removeViaOtherTab(removeItem));
-        assertOrderedOnlyKeepItem(a, ordersBefore, paymentsBefore);
-        assertEquals(4, voucherRepository.findById(v.getId()).orElseThrow().getQuantity(), "Voucher trừ đúng 1 lần");
+        assertRejectedBecauseItemRemoved(a, ordersBefore, paymentsBefore, logsBefore);
+        assertEquals(5, voucherRepository.findById(v.getId()).orElseThrow().getQuantity(), "Không trừ voucher");
     }
 
     @Test

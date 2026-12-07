@@ -123,11 +123,20 @@ class Demo4EWebDoubleSubmitTest {
             String username = u.getUsername();
             String addressId = a.getId().toString();
             String voucherCode = voucher.getCode();
+            // [DEMO-4F-A] Hai lần bấm của cùng một form: cùng session, cùng token snapshot, cùng mức giảm đã xem trước
+            org.springframework.mock.web.MockHttpSession session = new org.springframework.mock.web.MockHttpSession();
+            Object token = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/checkout")
+                            .session(session).with(user(username).roles("USER")))
+                    .andReturn().getModelAndView().getModel().get("checkoutToken");
+            assertNotNull(token);
 
             List<MvcResult> results = runConcurrently(2, () -> mockMvc.perform(post("/checkout/place")
+                    .session(session)
                     .with(csrf()).with(user(username).roles("USER"))
                     .param("addressId", addressId)
                     .param("paymentMethod", "COD")
+                    .param("checkoutToken", token.toString())
+                    .param("expectedDiscount", "100000")
                     .param("voucherCode", voucherCode)).andReturn());
 
             int toOtp = 0, toCheckout = 0;
@@ -142,7 +151,11 @@ class Demo4EWebDoubleSubmitTest {
                     toCheckout++;
                     Object err = r.getFlashMap().get("error");
                     assertNotNull(err, "Request bị từ chối phải có thông báo");
-                    assertTrue(err.toString().contains("Giỏ hàng trống"), err.toString());
+                    // [DEMO-4F-A] Request trùng có thể bị chặn ở 3 lớp tùy thời điểm so với request thắng:
+                    // dưới khóa giỏ (giỏ đã trống), kiểm tra sớm snapshot (món đã rời giỏ), hoặc token đã tiêu thụ.
+                    String e = err.toString();
+                    assertTrue(e.contains("Giỏ hàng trống") || e.contains("Đã bị xóa khỏi giỏ")
+                            || e.contains("đã được sử dụng"), e);
                 } else {
                     fail("Vòng " + round + ": redirect không mong đợi " + url);
                 }

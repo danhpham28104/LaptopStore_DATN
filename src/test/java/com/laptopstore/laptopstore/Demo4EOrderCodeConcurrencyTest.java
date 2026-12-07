@@ -472,17 +472,24 @@ class Demo4EOrderCodeConcurrencyTest {
         a.setUser(buyer);
         a = addressRepository.save(a);
         long ordersBefore = orderRepository.count();
+        // [DEMO-4F-A] Form Checkout mang token snapshot phát hành lúc mở trang
+        org.springframework.mock.web.MockHttpSession session = new org.springframework.mock.web.MockHttpSession();
+        String token = String.valueOf(mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .get("/checkout").session(session).with(user(buyer.getUsername()).roles("USER")))
+                .andReturn().getModelAndView().getModel().get("checkoutToken"));
 
-        mockMvc.perform(post("/checkout/place").with(csrf()).with(user(buyer.getUsername()).roles("USER"))
+        mockMvc.perform(post("/checkout/place").session(session).with(csrf()).with(user(buyer.getUsername()).roles("USER"))
                         .param("addressId", a.getId().toString())
-                        .param("paymentMethod", "COD"))
+                        .param("paymentMethod", "COD")
+                        .param("checkoutToken", token))
                 .andExpect(redirectedUrlPattern("/otp/verify?orderId=*"));
         assertEquals(ordersBefore + 1, orderRepository.count());
 
-        // Gửi lại form (F5 / bấm lại) -> giỏ đã trống, không tạo đơn thứ hai, không lỗi 500
-        mockMvc.perform(post("/checkout/place").with(csrf()).with(user(buyer.getUsername()).roles("USER"))
+        // Gửi lại form (F5 / bấm lại) -> token đã tiêu thụ, không tạo đơn thứ hai, không lỗi 500
+        mockMvc.perform(post("/checkout/place").session(session).with(csrf()).with(user(buyer.getUsername()).roles("USER"))
                         .param("addressId", a.getId().toString())
-                        .param("paymentMethod", "COD"))
+                        .param("paymentMethod", "COD")
+                        .param("checkoutToken", token))
                 .andExpect(redirectedUrl("/checkout"));
         assertEquals(ordersBefore + 1, orderRepository.count());
         assertEquals(1, reservedOf(v));

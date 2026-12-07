@@ -24,6 +24,8 @@ public class CheckoutController {
     @Autowired private OrderService orderService;
     /** [DEMO-4E-A] Tạo đơn qua facade có thử lại an toàn khi trùng order_code. */
     @Autowired private com.laptopstore.laptopstore.Service.OrderPlacementService orderPlacementService;
+    /** [DEMO-4F-A] Snapshot nội dung Checkout khách đã xác nhận (lưu ở session, client chỉ giữ token). */
+    @Autowired private com.laptopstore.laptopstore.Service.CheckoutSnapshotService checkoutSnapshotService;
     @Autowired private ProductService productService;
     @Autowired private UserRepository userRepository;
     @Autowired private AddressService addressService;
@@ -63,6 +65,11 @@ public class CheckoutController {
         model.addAttribute("user", user);
         model.addAttribute("cart", cart);
         model.addAttribute("expectedSubtotal", cart.getSubtotal());
+        // [DEMO-4F-A] Ảnh chụp đúng nội dung đang hiển thị; form gửi lại token này khi đặt hàng
+        com.laptopstore.laptopstore.dto.CheckoutSnapshot snapshot =
+                checkoutSnapshotService.create(request.getSession(), user, cart);
+        model.addAttribute("checkoutToken", snapshot.getToken());
+        model.addAttribute("checkoutSnapshot", snapshot);
         model.addAttribute("pageTitle", "Thanh toán – LaptopStore");
 
         // 🔹 Track BEGIN_CHECKOUT
@@ -167,6 +174,8 @@ public class CheckoutController {
                              @RequestParam(required = false) BigDecimal expectedSubtotal,
                              @RequestParam(required = false) BigDecimal expectedUnitPrice,
                              @RequestParam(required = false, defaultValue = "false") boolean confirmPriceChange,
+                             @RequestParam(required = false) String checkoutToken,
+                             @RequestParam(required = false) String expectedDiscount,
                              Principal principal,
                              HttpServletRequest request,
                              RedirectAttributes redirectAttributes) {
@@ -234,22 +243,47 @@ public class CheckoutController {
             else {
                 Cart cart = cartService.getOrCreateCart(user);
                 List<String> priceChanges = cartService.syncCartPrices(cart);
-                boolean subtotalDrifted = (expectedSubtotal != null && expectedSubtotal.compareTo(cart.getSubtotal()) != 0);
 
-                if ((!priceChanges.isEmpty() || subtotalDrifted) && !confirmPriceChange) {
-                    String warningMsg = !priceChanges.isEmpty()
-                            ? String.join(" ", priceChanges) + " Vui lòng kiểm tra lại tổng tiền và xác nhận trước khi đặt hàng!"
-                            : "Giá sản phẩm trong giỏ hàng vừa được cập nhật mới. Vui lòng kiểm tra lại tổng tiền và xác nhận trước khi đặt hàng!";
-                    redirectAttributes.addFlashAttribute("priceChangeWarning", warningMsg);
+                // Giá vừa đổi (khách chưa thấy giá mới) -> luồng xác nhận đổi giá có sẵn (DEMO-2)
+                if (!priceChanges.isEmpty() && !confirmPriceChange) {
+                    redirectAttributes.addFlashAttribute("priceChangeWarning",
+                            String.join(" ", priceChanges) + " Vui lòng kiểm tra lại tổng tiền và xác nhận trước khi đặt hàng!");
+                    redirectAttributes.addFlashAttribute("priceChanged", true);
+                    return "redirect:/checkout";
+                }
+
+                // [DEMO-4F-A] Bắt buộc có snapshot hợp lệ của đúng user
+                com.laptopstore.laptopstore.dto.CheckoutSnapshot snapshot =
+                        checkoutSnapshotService.require(request.getSession(false), checkoutToken, user);
+                // Kiểm tra sớm (ngoài khóa) để báo đúng khác biệt; kiểm tra quyết định nằm trong giao dịch, dưới khóa giỏ
+                List<String> earlyDiffs = snapshot.differencesFrom(
+                        com.laptopstore.laptopstore.dto.CheckoutSnapshot.linesOf(cart.getItems()));
+                if (!earlyDiffs.isEmpty()) {
+                    throw new com.laptopstore.laptopstore.Service.CheckoutSnapshotService.CheckoutSnapshotMismatchException(earlyDiffs);
+                }
+
+                boolean subtotalDrifted = (expectedSubtotal != null && expectedSubtotal.compareTo(cart.getSubtotal()) != 0);
+                if (subtotalDrifted && !confirmPriceChange) {
+                    redirectAttributes.addFlashAttribute("priceChangeWarning",
+                            "Giá sản phẩm trong giỏ hàng vừa được cập nhật mới. Vui lòng kiểm tra lại tổng tiền và xác nhận trước khi đặt hàng!");
                     redirectAttributes.addFlashAttribute("priceChanged", true);
                     return "redirect:/checkout";
                 }
 
                 order = orderPlacementService.placeFromCart(user,
-                        receiverName, fullAddress, receiverPhone, paymentMethod, voucherCode);
+                        receiverName, fullAddress, receiverPhone, paymentMethod, voucherCode,
+                        snapshot, parseExpectedDiscount(expectedDiscount));
+                checkoutSnapshotService.consume(request.getSession(false), checkoutToken);
             }
         } catch (IllegalStateException ex) {
             redirectAttributes.addFlashAttribute("error", ex.getMessage());
+            // [DEMO-4F-A] Cho giao diện biết cần xác nhận lại nội dung mới (danh sách khác biệt nếu có)
+            if (ex instanceof com.laptopstore.laptopstore.Service.CheckoutSnapshotService.CheckoutSnapshotMismatchException m) {
+                redirectAttributes.addFlashAttribute("checkoutChanged", true);
+                redirectAttributes.addFlashAttribute("checkoutChanges", m.getDifferences());
+            } else if (ex instanceof com.laptopstore.laptopstore.Service.CheckoutSnapshotService.CheckoutSnapshotInvalidException) {
+                redirectAttributes.addFlashAttribute("checkoutChanged", true);
+            }
             if (productId != null) {
                 return "redirect:/product/" + productId;
             }
@@ -271,6 +305,17 @@ public class CheckoutController {
         return "redirect:/otp/verify?orderId=" + order.getId();
     }
 
+
+    /** [DEMO-4F-A] Mức giảm đã xem trước: rỗng = không có; sai định dạng = coi như khác (yêu cầu xác nhận lại). */
+    private static BigDecimal parseExpectedDiscount(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String v = raw.trim();
+        if (!v.matches("^\\d{1,17}(\\.\\d{1,2})?$")) {
+            throw new com.laptopstore.laptopstore.Service.CheckoutSnapshotService.CheckoutSnapshotMismatchException(
+                    java.util.List.of("Mức giảm giá đã xem trước không hợp lệ"));
+        }
+        return new BigDecimal(v);
+    }
 
     @GetMapping("/sepay")
     public String sepayPayment(@RequestParam Long orderId, Model model, Principal principal) {

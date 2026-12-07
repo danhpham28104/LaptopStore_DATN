@@ -693,6 +693,31 @@ public class OrderService {
             String voucherCode,
             String orderCode
     ) {
+        return createOrderFromCart(user, receiverName, shippingAddress, receiverPhone, paymentMethod, voucherCode,
+                orderCode, null, null);
+    }
+
+    /**
+     * [DEMO-4F-A] Tạo đơn từ giỏ và ĐỐI CHIẾU DƯỚI KHÓA với nội dung khách đã xác nhận.
+     *
+     * @param expected         snapshot từ trang Checkout ({@code null} = không đối chiếu – chỉ dùng cho mã nội bộ/test
+     *                         service; luồng web luôn truyền snapshot)
+     * @param expectedDiscount mức giảm voucher khách đã xem trước; bắt buộc khi có {@code voucherCode} và có snapshot
+     * @throws CheckoutSnapshotService.CheckoutSnapshotMismatchException khi khác – toàn bộ giao dịch rollback: không Order,
+     *         Payment, giữ kho, StockLog, VoucherUsage, không trừ lượt voucher, không xóa CartItem
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Order createOrderFromCart(
+            User user,
+            String receiverName,
+            String shippingAddress,
+            String receiverPhone,
+            PaymentMethod paymentMethod,
+            String voucherCode,
+            String orderCode,
+            com.laptopstore.laptopstore.dto.CheckoutSnapshot expected,
+            BigDecimal expectedDiscount
+    ) {
         // [DEMO-4E-A] Khóa giỏ hàng: hai request đặt hàng trùng nhau (double-click/F5) chạy tuần tự,
         // request sau thấy giỏ đã trống -> không tạo đơn thứ hai, không giữ kho/trừ voucher lần hai.
         Cart staleOrLocked = cartRepository.findByUserIdForUpdate(user.getId())
@@ -706,8 +731,14 @@ public class OrderService {
         // Cách xử lý: flush (không có thay đổi nào bị mất), tách Cart cũ (cascade DETACH tách luôn items cũ),
         // rồi đọc lại Cart dưới khóa đang giữ -> Cart và collection mới đúng trạng thái DB tại thời điểm khóa.
         // Không dùng refresh(): cascade REFRESH chạm vào CartItem đã bị xóa -> EntityNotFoundException.
+        // [DEMO-4F-A] Mở rộng từ detach(Cart) sang clear(): không chỉ Cart mà cả Product/ProductVariant/Voucher do
+        // controller hoặc @ModelAttribute toàn cục (GlobalAttributes "vouchers") nạp trước đó cũng có thể cũ.
+        // FOR UPDATE trên thực thể đã được quản lý KHÔNG nạp lại trạng thái -> giá/mức giảm/tồn giữ chỗ cũ
+        // (đã tái hiện: đổi giá/voucher trong khe race vẫn tạo đơn theo giá trị cũ). clear() buộc mọi lần đọc sau đây
+        // (đều dưới khóa) lấy trạng thái DB. An toàn: applyVoucherIfValid vốn đã clear giữa giao dịch
+        // (clearAutomatically), và không thực thể nào được truyền vào đây được ghi lại qua cascade.
         entityManager.flush();
-        entityManager.detach(staleOrLocked);
+        entityManager.clear();
         Cart cart = cartRepository.findByUserIdForUpdate(user.getId())
                 .orElseThrow(() -> new IllegalStateException("Không tìm thấy giỏ hàng"));
         // Sao chép ngay để khởi tạo collection trong phiên này (VoucherRepository @Modifying(clearAutomatically)
@@ -715,6 +746,20 @@ public class OrderService {
         List<CartItem> cartItems = new ArrayList<>(cart.getItems());
         if (cartItems.isEmpty()) {
             throw new IllegalStateException("Giỏ hàng trống hoặc đơn hàng vừa được tạo. Vui lòng kiểm tra mục Đơn hàng của tôi.");
+        }
+
+        // [DEMO-4F-A] Đối chiếu dưới khóa, TRƯỚC mọi thao tác ghi (giữ kho, voucher, Payment, StockLog, xóa giỏ).
+        // Đơn giá so sánh chính là đơn giá sẽ ghi vào OrderItem (Product.getFinalPrice() của cùng thực thể).
+        if (expected != null) {
+            if (!expected.getUserId().equals(user.getId())) {
+                throw new CheckoutSnapshotService.CheckoutSnapshotMismatchException(
+                        List.of("Phiên thanh toán không thuộc tài khoản hiện tại"));
+            }
+            List<String> diffs = expected.differencesFrom(com.laptopstore.laptopstore.dto.CheckoutSnapshot.linesOf(cartItems));
+            if (!diffs.isEmpty()) {
+                log.warn("[Checkout][SNAPSHOT-MISMATCH] user={} | {}", user.getId(), diffs);
+                throw new CheckoutSnapshotService.CheckoutSnapshotMismatchException(diffs);
+            }
         }
 
         Order order = new Order();
@@ -803,6 +848,11 @@ public class OrderService {
         order.setInventoryReserved(true);
 
         total = applyVoucherIfValid(order, total, voucherCode);
+        // [DEMO-4F-A] Mức giảm thực tế phải đúng mức khách đã xem trước. Lệch -> ném lỗi, giao dịch rollback
+        // (kể cả lượt voucher vừa trừ, kho vừa giữ).
+        if (expected != null) {
+            verifyExpectedDiscount(voucherCode, order.getDiscount(), expectedDiscount);
+        }
         order.setTotalAmount(total);
 
         Payment payment = new Payment();
@@ -1049,6 +1099,29 @@ public class OrderService {
         order.setDiscount(discount);
 
         return total.subtract(discount).max(BigDecimal.ZERO);
+    }
+
+    /** [DEMO-4F-A] Có voucher thì bắt buộc có mức giảm đã xem trước và phải trùng mức giảm tính dưới khóa. */
+    static void verifyExpectedDiscount(String voucherCode, BigDecimal actualDiscount, BigDecimal expectedDiscount) {
+        boolean hasVoucher = voucherCode != null && !voucherCode.isBlank();
+        BigDecimal actual = actualDiscount != null ? actualDiscount : BigDecimal.ZERO;
+        if (!hasVoucher) {
+            if (expectedDiscount != null && expectedDiscount.signum() != 0) {
+                throw new CheckoutSnapshotService.CheckoutSnapshotMismatchException(
+                        List.of("Mã giảm giá đã bị gỡ khỏi đơn"));
+            }
+            return;
+        }
+        if (expectedDiscount == null) {
+            throw new CheckoutSnapshotService.CheckoutSnapshotMismatchException(
+                    List.of("Mã giảm giá '" + voucherCode.trim() + "' chưa được áp dụng để xem mức giảm trước khi đặt hàng"));
+        }
+        if (actual.compareTo(expectedDiscount) != 0) {
+            throw new CheckoutSnapshotService.CheckoutSnapshotMismatchException(
+                    List.of("Mức giảm của mã '" + voucherCode.trim() + "' thay đổi: "
+                            + expectedDiscount.setScale(0, java.math.RoundingMode.HALF_UP).toPlainString() + " ₫ → "
+                            + actual.setScale(0, java.math.RoundingMode.HALF_UP).toPlainString() + " ₫"));
+        }
     }
 
     /**

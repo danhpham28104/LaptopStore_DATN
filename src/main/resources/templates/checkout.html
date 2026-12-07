@@ -59,6 +59,15 @@
             <i class="bi bi-exclamation-triangle-fill me-2"></i><span th:text="${error}"></span>
             <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
           </div>
+          <!-- [DEMO-4F-A] Nội dung đơn đã đổi so với lúc khách xác nhận (data contract: checkoutChanged, checkoutChanges) -->
+          <div th:if="${checkoutChanged}" id="checkoutChangedAlert" class="alert alert-warning mb-3" role="alert">
+            <i class="bi bi-arrow-repeat me-2"></i>
+            <strong>Đơn hàng đã được cập nhật theo giỏ hàng hiện tại.</strong>
+            Vui lòng kiểm tra lại sản phẩm, số lượng, giá và mã giảm giá trước khi đặt hàng.
+            <ul th:if="${checkoutChanges != null and !#lists.isEmpty(checkoutChanges)}" class="mb-0 mt-2">
+              <li th:each="c : ${checkoutChanges}" th:text="${c}"></li>
+            </ul>
+          </div>
           <div th:if="${priceChangeWarning}" class="alert alert-warning mb-3" role="alert">
             <i class="bi bi-info-circle-fill me-2"></i>
             <strong>Thông báo cập nhật giá:</strong>
@@ -68,6 +77,10 @@
           <form th:action="@{/checkout/place}" method="post" class="checkout-form">
             <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}" />
             <input type="hidden" name="expectedSubtotal" th:value="${expectedSubtotal != null ? expectedSubtotal : cart.subtotal}" />
+            <!-- [DEMO-4F-A] Token tham chiếu snapshot phía server; giá/dòng hàng KHÔNG gửi từ client -->
+            <input type="hidden" name="checkoutToken" id="checkoutToken" th:value="${checkoutToken}" />
+            <!-- [DEMO-4F-A] Mức giảm khách đã xem trước; JS điền khi áp mã thành công, xóa khi gỡ/đổi mã -->
+            <input type="hidden" name="expectedDiscount" id="expectedDiscountInput" value="" />
 
             <!-- 🧾 CHỌN ĐỊA CHỈ -->
             <div class="checkout-section mb-4">
@@ -280,6 +293,12 @@
   const totalDisplay = document.getElementById("totalDisplay");
   const applyBtn = document.getElementById("applyVoucherBtn");
   const clearBtn = document.getElementById("clearVoucherBtn");
+  const expectedDiscountInput = document.getElementById("expectedDiscountInput");
+
+  // [DEMO-4F-A] Đổi mã sau khi đã xem trước → mức giảm cũ không còn giá trị
+  input.addEventListener('input', function () {
+    if (expectedDiscountInput) expectedDiscountInput.value = "";
+  });
 
   // =============================
   // 👉 Áp dụng voucher
@@ -303,6 +322,7 @@
 
           // Ẩn nút xóa
           clearBtn.style.display = "none";
+          if (expectedDiscountInput) expectedDiscountInput.value = "";
         } else {
 
           msg.innerHTML = `<span class='text-success fw-bold'>${data.message}</span>`;
@@ -315,9 +335,12 @@
 
           // 🔥 Hiện nút xóa voucher
           clearBtn.style.display = "block";
+          // [DEMO-4F-A] Ghi lại mức giảm khách đã thấy để server đối chiếu khi đặt hàng
+          if (expectedDiscountInput) expectedDiscountInput.value = String(discount);
         }
       })
       .catch(() => {
+        if (expectedDiscountInput) expectedDiscountInput.value = "";
         msg.innerHTML = "<span class='text-danger'>Không thể kiểm tra mã giảm giá lúc này.</span>";
       });
   });
@@ -329,6 +352,7 @@
 
     // Xóa input
     input.value = "";
+    if (expectedDiscountInput) expectedDiscountInput.value = "";
 
     // Xóa message
     msg.innerHTML = "";

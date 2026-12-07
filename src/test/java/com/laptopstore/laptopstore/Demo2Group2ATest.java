@@ -142,14 +142,22 @@ class Demo2Group2ATest {
 
         assertEquals(ordersBefore, orderRepository.count(), "Không được tạo đơn khi giá vừa đổi mà khách chưa xác nhận");
 
+        // [DEMO-4F-A] Khách được đưa lại trang Checkout (thấy giá mới) -> form mang token snapshot mới
+        org.springframework.mock.web.MockHttpSession session = new org.springframework.mock.web.MockHttpSession();
+        String token = String.valueOf(mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .get("/checkout").session(session).with(user(buyer1.getUsername()).roles("USER")))
+                .andReturn().getModelAndView().getModel().get("checkoutToken"));
+
         // Sau khi khách xác nhận (confirmPriceChange=true) -> tạo đơn với giá mới 22tr từ Backend
         mockMvc.perform(post("/checkout/place")
+                        .session(session)
                         .with(user(buyer1.getUsername()).roles("USER"))
                         .with(csrf())
                         .param("addressId", addr1.getId().toString())
                         .param("paymentMethod", "COD")
                         .param("expectedSubtotal", "22000000")
-                        .param("confirmPriceChange", "true"))
+                        .param("confirmPriceChange", "true")
+                        .param("checkoutToken", token))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrlPattern("/otp/verify?orderId=*"));
 
