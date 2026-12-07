@@ -1,0 +1,2 @@
+<th:block xmlns:th="http://www.thymeleaf.org" th:each="p : ${products}" th:with="q=${@pricing.of(p)}">[[${p.id}]]|[[${q.regularPrice}]]|[[${q.effectivePrice}]]|[[${q.promoted()}]]|<th:block th:if="${q.promoted()}">[[${q.promotion.name}]]</th:block>;
+</th:block>

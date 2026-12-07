@@ -68,6 +68,9 @@ public class SecurityConfig {
                 .requestMatchers("/admin/analytics/vouchers", "/admin/api/analytics/vouchers/**").hasAnyRole("ADMIN", "SALE")
                 .requestMatchers("/admin/analytics/**", "/admin/api/analytics/**").hasRole("ADMIN")
 
+                // ─── [DEMO-5A] KHUYẾN MÃI: chỉ ADMIN (đặt trước luật /admin/** chung) ───
+                .requestMatchers("/admin/promotions", "/admin/promotions/**", "/admin/api/promotions", "/admin/api/promotions/**").hasRole("ADMIN")
+
                 // ─── EXPORT CSV ───
                 .requestMatchers("/admin/export/products").hasAnyRole("ADMIN", "WAREHOUSE")
                 .requestMatchers("/admin/export/orders", "/admin/export/revenue").hasAnyRole("ADMIN", "SALE")

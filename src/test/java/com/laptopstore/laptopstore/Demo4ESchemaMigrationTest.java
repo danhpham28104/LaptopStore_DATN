@@ -238,7 +238,8 @@ class Demo4ESchemaMigrationTest {
             assertFalse(ctx.getBean(DemoH2SchemaMigrator.class).getLastReport().anyApplied());
         }
         try (Connection c = open(db)) {
-            assertEquals(List.of("4E.1=ALREADY_PRESENT", "4E.2=ALREADY_PRESENT", "4F.1=ALREADY_PRESENT"), history(c)); // [DEMO-4F-B] thêm bước 4F.1
+            assertEquals(List.of("4E.1=ALREADY_PRESENT", "4E.2=ALREADY_PRESENT", "4F.1=ALREADY_PRESENT",
+                    "5A.1=ALREADY_PRESENT", "5A.2=ALREADY_PRESENT"), history(c)); // [DEMO-4F-B] thêm 4F.1, [DEMO-5A] thêm 5A.1, 5A.2
         }
         assertEquals(0, backups(), "Không thay đổi schema thì không tạo bản sao lưu");
         assertEquals(0, alreadyExistsErrors(db), () -> "Dialect mới: Hibernate không còn cố CREATE lại bảng đã có: " + alreadyExistsLines(db));
@@ -290,7 +291,8 @@ class Demo4ESchemaMigrationTest {
             assertEquals(before, snapshot(c), "Không mất/sửa Order, OrderItem, Payment");
             assertEquals(2, count(c, "SELECT COUNT(*) FROM orderitem WHERE unit_cost IS NULL"),
                     "Dòng cũ giữ NULL (sẽ được tính ESTIMATED), không bịa giá vốn");
-            assertEquals(List.of("4E.1=APPLIED", "4E.2=ALREADY_PRESENT", "4F.1=ALREADY_PRESENT"), history(c)); // [DEMO-4F-B] Hibernate (cấu hình cũ) đã tạo bảng mới
+            assertEquals(List.of("4E.1=APPLIED", "4E.2=ALREADY_PRESENT", "4F.1=ALREADY_PRESENT",
+                    "5A.1=ALREADY_PRESENT", "5A.2=ALREADY_PRESENT"), history(c)); // [DEMO-4F-B][DEMO-5A] Hibernate (cấu hình cũ) đã tạo bảng mới
         }
         assertEquals(errorsAfterOld, alreadyExistsErrors(db), "Không phát sinh lỗi CREATE TABLE mới");
         assertEquals(1, backups());
@@ -301,7 +303,8 @@ class Demo4ESchemaMigrationTest {
         }
         try (Connection c = open(db)) {
             assertEquals(before, snapshot(c));
-            assertEquals(List.of("4E.1=APPLIED", "4E.2=ALREADY_PRESENT", "4F.1=ALREADY_PRESENT"), history(c)); // [DEMO-4F-B] Hibernate (cấu hình cũ) đã tạo bảng mới
+            assertEquals(List.of("4E.1=APPLIED", "4E.2=ALREADY_PRESENT", "4F.1=ALREADY_PRESENT",
+                    "5A.1=ALREADY_PRESENT", "5A.2=ALREADY_PRESENT"), history(c)); // [DEMO-4F-B][DEMO-5A] Hibernate (cấu hình cũ) đã tạo bảng mới
         }
         assertEquals(1, backups());
     }

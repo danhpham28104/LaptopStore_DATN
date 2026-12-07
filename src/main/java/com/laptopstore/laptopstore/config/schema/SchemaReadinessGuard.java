@@ -42,15 +42,16 @@ public class SchemaReadinessGuard {
 
     public record Result(String databaseProduct, int tablesChecked, int columnsChecked,
                          List<String> missingTables, List<String> missingColumns, boolean orderCodeUnique,
-                         boolean idempotencyKeyUnique) {
+                         boolean idempotencyKeyUnique, boolean promotionUsageUnique) {
         /** Tương thích DEMO-4E: chỉ kiểm tra UNIQUE mã đơn. */
         public Result(String databaseProduct, int tablesChecked, int columnsChecked,
                       List<String> missingTables, List<String> missingColumns, boolean orderCodeUnique) {
-            this(databaseProduct, tablesChecked, columnsChecked, missingTables, missingColumns, orderCodeUnique, true);
+            this(databaseProduct, tablesChecked, columnsChecked, missingTables, missingColumns, orderCodeUnique, true, true);
         }
 
         public boolean ok() {
-            return missingTables.isEmpty() && missingColumns.isEmpty() && orderCodeUnique && idempotencyKeyUnique;
+            return missingTables.isEmpty() && missingColumns.isEmpty() && orderCodeUnique && idempotencyKeyUnique
+                    && promotionUsageUnique;
         }
 
         public String describeProblems() {
@@ -59,6 +60,7 @@ public class SchemaReadinessGuard {
             if (!missingColumns.isEmpty()) parts.add("thiếu cột " + missingColumns);
             if (!orderCodeUnique) parts.add("thiếu UNIQUE(orders.order_code)");
             if (!idempotencyKeyUnique) parts.add("thiếu UNIQUE(checkout_idempotency.user_id, idem_key)");
+            if (!promotionUsageUnique) parts.add("thiếu UNIQUE(promotion_usage.campaign_id, order_id)");
             return String.join("; ", parts);
         }
     }
@@ -88,7 +90,7 @@ public class SchemaReadinessGuard {
         }
         String msg = "[SchemaGuard] Schema " + r.databaseProduct() + " chưa sẵn sàng: " + r.describeProblems()
                 + ". KHÔNG tự sửa database. Sao lưu rồi chạy migration theo "
-                + "GD2_Demo/18_DEMO4E_Database_Migration_Guide.md và 23_DEMO4F_Database_Migration_Guide.md (hoặc đặt app.schema.guard.mode=warn nếu chấp nhận rủi ro).";
+                + "GD2_Demo/18_DEMO4E_Database_Migration_Guide.md và 23_DEMO4F_Database_Migration_Guide.md, 29_DEMO5A_Database_Migration_Guide.md (hoặc đặt app.schema.guard.mode=warn nếu chấp nhận rủi ro).";
         if (mode == Mode.FAIL) {
             throw new IllegalStateException(msg);
         }
@@ -157,7 +159,11 @@ public class SchemaReadinessGuard {
             if (idemTable != null) {
                 idemUnique = DemoH2SchemaMigrator.hasUniqueIndexOn(c, idemTable, IDEMPOTENCY_UNIQUE_COLUMNS);
             }
-            return new Result(product, required.size(), columns, missingTables, missingColumns, unique, idemUnique);
+            // [DEMO-5A] Bảo đảm cuối cùng: một đơn không bao giờ bị ghi hai lượt cho cùng chương trình
+            String usageTable = actualTableNames.get("promotion_usage");
+            boolean promoUnique = usageTable == null
+                    || DemoH2SchemaMigrator.hasUniqueIndexOn(c, usageTable, DemoH2SchemaMigrator.PROMOTION_USAGE_UNIQUE);
+            return new Result(product, required.size(), columns, missingTables, missingColumns, unique, idemUnique, promoUnique);
         } catch (SQLException ex) {
             throw new IllegalStateException("[SchemaGuard] Không đọc được metadata database: " + ex.getMessage(), ex);
         }
