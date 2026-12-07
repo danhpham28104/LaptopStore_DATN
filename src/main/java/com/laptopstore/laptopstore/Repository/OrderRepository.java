@@ -32,7 +32,13 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     @Query("SELECT o.id FROM Order o WHERE o.orderCode = :code")
     Optional<Long> findIdByOrderCode(@Param("code") String code);
 
-    @Query("SELECT o.id FROM Order o WHERE o.orderStatus = :status AND o.paymentDeadline < :now ORDER BY o.id")
+    /** [DEMO-5A-E] Bỏ qua đơn chờ đối soát đã nhả hàng: không còn việc gì cho bộ quét, chỉ chờ nhân viên. */
+    @Query("""
+        SELECT o.id FROM Order o LEFT JOIN o.payment p
+        WHERE o.orderStatus = :status AND o.paymentDeadline < :now
+          AND (o.inventoryReserved = true OR p IS NULL OR p.receivedAmount IS NULL OR p.receivedAmount <= 0)
+        ORDER BY o.id
+    """)
     List<Long> findOverdueOrderIds(@Param("status") OrderStatus status, @Param("now") LocalDateTime now);
 
     /**

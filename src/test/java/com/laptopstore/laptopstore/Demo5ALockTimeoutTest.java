@@ -165,4 +165,30 @@ class Demo5ALockTimeoutTest extends Demo5ASupport {
         assertEquals(503, imp.getResponse().getStatus());
         assertEquals(50, variantRepository.findById(laptopVariant.getId()).orElseThrow().getStock());
     }
+
+    /** [DEMO-5A-E] Tiền về cho đơn đã nhả hàng giữ, nhưng sản phẩm đang bị khóa lâu: rollback cả bằng chứng lẫn trạng thái, gửi lại thì đủ. */
+    @Test
+    void t06_webhook_phai_giu_lai_hang_ma_san_pham_bi_khoa() throws Exception {
+        Order o = orderService.createOrderInstant(buyer, laptop, laptopVariant, 1, "A", "B", "0901234567", PaymentMethod.SEPAY, null);
+        String first = "{\"id\":\"A" + sfx + "\",\"orderCode\":\"" + o.getOrderCode() + "\",\"amount\":5000000}";
+        assertEquals(200, perform(signed(first)).getResponse().getStatus());
+        jdbc.update("UPDATE orders SET payment_deadline = ? WHERE id = ?", java.sql.Timestamp.valueOf(java.time.LocalDateTime.now().minusMinutes(5)), o.getId());
+        orderService.cancelIfPaymentOverdue(o.getId());
+        assertEquals(0, reserved(laptopVariant));
+        MockHttpServletRequestBuilder second = signed("{\"id\":\"B" + sfx + "\",\"orderCode\":\"" + o.getOrderCode() + "\",\"amount\":15000000}");
+        assertEquals(503, whileLocked("product", laptop.getId(), second).getResponse().getStatus());
+        assertEquals(5_000_000, paymentRepository.findByOrder_Id(o.getId()).getReceivedAmount().longValueExact());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM payment_transaction WHERE order_id = ?", Integer.class, o.getId()));
+        assertEquals(200, perform(second).getResponse().getStatus());
+        assertEquals(PaymentStatus.PAID, paymentRepository.findByOrder_Id(o.getId()).getStatus());
+        assertEquals(20_000_000, paymentRepository.findByOrder_Id(o.getId()).getReceivedAmount().longValueExact());
+        assertEquals(1, reserved(laptopVariant));
+    }
+
+    private MockHttpServletRequestBuilder signed(String body) throws Exception {
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec("test-webhook-secret".getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        return post("/payment/webhook/sepay").contentType(MediaType.APPLICATION_JSON).content(body)
+                .header("X-SePay-Signature", HexFormat.of().formatHex(mac.doFinal(body.getBytes(StandardCharsets.UTF_8))));
+    }
 }

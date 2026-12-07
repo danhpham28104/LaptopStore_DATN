@@ -2,16 +2,22 @@ package com.laptopstore.laptopstore.Service;
 
 import com.laptopstore.laptopstore.Repository.OrderRepository;
 import com.laptopstore.laptopstore.Repository.PaymentRepository;
+import com.laptopstore.laptopstore.Repository.PaymentTransactionRepository;
 import com.laptopstore.laptopstore.entity.Order;
 import com.laptopstore.laptopstore.entity.Payment;
+import com.laptopstore.laptopstore.entity.PaymentTransaction;
 import com.laptopstore.laptopstore.enums.OrderStatus;
 import com.laptopstore.laptopstore.enums.PaymentStatus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.text.NumberFormat;
@@ -32,6 +38,11 @@ public class PaymentStatusCheckService {
     @Autowired private PaymentRepository paymentRepository;
     @Autowired private OrderRepository orderRepository;
     @Autowired private OrderService orderService;
+    @Autowired private PaymentTransactionRepository ledger;
+    private TransactionTemplate transactions;
+
+    @Autowired
+    void setTransactionManager(PlatformTransactionManager tm) { this.transactions = new TransactionTemplate(tm); }
 
     public record WebhookProcessResult(boolean accepted, String outcome, String message) {}
 
@@ -65,123 +76,149 @@ public class PaymentStatusCheckService {
     }
 
     /**
-     * Xử lý Webhook thanh toán SePay. Đơn được KHÓA và đọc lại trước mọi quyết định, nên chạy tuần tự với hủy đơn/dọn quá hạn:
+     * Xử lý Webhook thanh toán SePay. Đơn được KHÓA và đọc lại trước mọi quyết định, nên chạy tuần tự với hủy đơn/dọn quá hạn/nhân viên.
+     *
+     * <p>[DEMO-5A-E] Mỗi lần tiền vào = một dòng {@link PaymentTransaction} (UNIQUE mã giao dịch), ghi cùng giao dịch database với
+     * {@code Payment.receivedAmount}. Quy tắc theo TỔNG đã nhận của đơn:</p>
      * <ol>
-     *   <li>Giao dịch trùng (theo transactionId, kể cả giao dịch chỉ được ghi chú đối soát) → DUPLICATE, không cộng tiền lần hai.</li>
-     *   <li>Đơn đã thanh toán / đã hủy / sai trạng thái / sai số tiền mà VẪN nhận được tiền → cộng vào receivedAmount và GHI THÊM
-     *       ghi chú đối soát; không xác nhận. Đơn đã hủy → REFUND_PENDING (cần hoàn tiền, chưa phải đã hoàn).</li>
-     *   <li>Chỉ khi đơn đang chờ thanh toán và số tiền khớp chính xác mới PAID + chuyển Chờ xác nhận.</li>
+     *   <li>Mã giao dịch đã biết → DUPLICATE, không tác động gì.</li>
+     *   <li>Không khớp đơn nào → vẫn lưu bằng chứng (UNMATCHED).</li>
+     *   <li>Đơn đã thanh toán / đã hủy / không chờ thanh toán (gồm COD) → chỉ ghi nhận tiền để đối soát. Đơn đã hủy → REFUND_PENDING
+     *       (cần hoàn, chưa phải đã hoàn), không hồi sinh.</li>
+     *   <li>Đơn chờ thanh toán: giao dịch này, hoặc tổng đã nhận, khớp CHÍNH XÁC tiền phải trả → PAID (phải còn giữ/giữ lại được hàng).
+     *       Không khớp → UNDERPAID / OVERPAID, chờ nhân viên, không tự hủy (D-7).</li>
      * </ol>
-     * Dấu vết tiền đã nhận không bao giờ bị ghi đè hay chuyển thành FAILED.
      */
-    @Transactional
     public WebhookProcessResult handlePaymentWebhook(String orderCode, String transactionId, String status, long amount) {
         logger.info("🪝 Webhook received: orderCode={}, status={}, transactionId={}, amount={}",
                 orderCode, status, transactionId, amount);
 
-        if (orderCode == null || orderCode.isBlank()) {
-            return new WebhookProcessResult(false, "INVALID_ORDER_CODE", "Thiếu mã đơn hàng trong webhook.");
-        }
         if (transactionId == null || transactionId.isBlank()) {
             return new WebhookProcessResult(false, "MISSING_TRANSACTION_ID", "Thiếu mã giao dịch (transactionId) để chống xử lý trùng.");
         }
         String txn = transactionId.trim();
-
-        Long orderId = orderRepository.findIdByOrderCode(orderCode.trim()).orElse(null);
-        if (orderId == null) {
-            logger.warn("⚠️ Order not found for webhook orderCode={}", orderCode);
-            return paymentRepository.existsByTransactionId(txn) ? duplicate(txn)
-                    : new WebhookProcessResult(false, "ORDER_NOT_FOUND", "Không tìm thấy đơn hàng " + orderCode);
+        if (txn.length() > PaymentTransaction.TXN_MAX) {
+            return new WebhookProcessResult(false, "INVALID_TRANSACTION_ID", "Mã giao dịch dài quá " + PaymentTransaction.TXN_MAX + " ký tự.");
         }
-        Order order = orderService.lockOrder(orderId);
-        Payment payment = order.getPayment();
-        if (payment == null) {
-            logger.warn("⚠️ Payment record not found for orderCode={}", orderCode);
-            return new WebhookProcessResult(false, "PAYMENT_NOT_FOUND", "Không tìm thấy bản ghi thanh toán cho đơn " + orderCode);
-        }
-        // Kiểm tra trùng DƯỚI KHÓA: hai bản của cùng một webhook đến đồng thời chỉ một bản được ghi nhận
-        if (payment.knowsTransaction(txn) || paymentRepository.existsByTransactionId(txn)) {
-            return duplicate(txn);
-        }
-
         boolean failed = "FAILED".equalsIgnoreCase(status);
         if (!failed && !"SUCCESS".equalsIgnoreCase(status) && !"PAID".equalsIgnoreCase(status)) {
             return new WebhookProcessResult(false, "UNSUPPORTED_STATUS", "Trạng thái webhook không hợp lệ: " + status);
         }
-        NumberFormat nf = NumberFormat.getNumberInstance(new Locale("vi", "VN"));
-        long expectedAmount = order.getTotalAmount() != null ? order.getTotalAmount().longValue() : 0L;
-
-        // Đã thanh toán rồi: không đổi trạng thái, nhưng tiền nhận thêm phải có dấu vết để hoàn
-        if (payment.getStatus() != null && payment.getStatus().isPaid()) {
-            if (!failed) {
-                recordMoney(payment, amount, String.format("CẦN ĐỐI SOÁT (Nhận thêm tiền khi đơn đã thanh toán): %s ₫ (TXN=%s).",
-                        nf.format(amount), txn));
-            }
-            logger.info("ℹ️ Order {} is already paid; webhook transactionId={} noted", orderCode, txn);
-            return new WebhookProcessResult(true, "ALREADY_PAID", "Đơn hàng đã được thanh toán trước đó.");
+        if (!failed && amount <= 0) {
+            return new WebhookProcessResult(false, "INVALID_AMOUNT", "Số tiền giao dịch không hợp lệ.");
         }
-
-        if (failed) {
-            // Chỉ đơn đang chờ thanh toán trực tuyến mới phụ thuộc cổng thanh toán (không hủy nhầm đơn COD / đơn đã xử lý)
-            if (order.getOrderStatus() != OrderStatus.CHO_THANH_TOAN) {
-                return new WebhookProcessResult(false, "INVALID_ORDER_STATE", "Đơn hàng không ở trạng thái Chờ thanh toán.");
-            }
-            // KHÔNG ghi txn như giao dịch đã nhận tiền: nếu cổng báo lại chính mã đó là SUCCESS thì tiền phải được ghi nhận, không phải "trùng"
-            payment.addReconciliationNote("Thanh toán thất bại từ cổng SePay (mã " + txn + ").");
-            orderService.cancelOrder(orderId);
-            return new WebhookProcessResult(true, "FAILED", "Đã ghi nhận thanh toán thất bại và hủy đơn.");
+        String code = orderCode == null ? "" : orderCode.trim();
+        try {
+            return transactions.execute(s -> process(code, txn, failed, amount));
+        } catch (DataIntegrityViolationException race) {
+            // Cùng mã giao dịch đến đồng thời cho HAI ĐƠN khác nhau (khóa đơn không tuần tự hóa được): UNIQUE chặn bản thứ hai
+            if (ledger.existsByTransactionId(txn)) return duplicate(txn);
+            throw race;
         }
-
-        // Giao dịch đến muộn sau khi đơn đã hủy -> KHÔNG chuyển PAID; đánh dấu cần hoàn tiền
-        if (order.getOrderStatus() == OrderStatus.DA_HUY) {
-            recordMoney(payment, amount, String.format(
-                    "CẦN ĐỐI SOÁT (Giao dịch đến muộn sau khi đơn đã hủy): nhận %s ₫ (TXN=%s). Không tự động xác nhận đơn.",
-                    nf.format(amount), txn));
-            if (payment.hasReceivedMoney()) payment.setStatus(PaymentStatus.REFUND_PENDING);
-            if (payment.getTransactionId() == null) payment.setTransactionId(txn);
-            logger.warn("⚠️ Late payment webhook after cancellation for order={} | txn={} | amount={}", orderCode, txn, amount);
-            return new WebhookProcessResult(false, "LATE_AFTER_CANCEL",
-                    "Đơn hàng đã bị hủy trước khi nhận giao dịch. Đã lưu ghi chú đối soát hoàn tiền thủ công.");
-        }
-
-        if (order.getOrderStatus() != OrderStatus.CHO_THANH_TOAN) {
-            recordMoney(payment, amount, String.format("CẦN ĐỐI SOÁT (Webhook đến khi đơn đang ở trạng thái %s): nhận %s ₫ (TXN=%s).",
-                    order.getOrderStatus().getDisplayName(), nf.format(amount), txn));
-            return new WebhookProcessResult(false, "INVALID_ORDER_STATE", "Đơn hàng không ở trạng thái Chờ thanh toán.");
-        }
-
-        // Đối soát CHÍNH XÁC số tiền (không tự xác nhận khi thiếu hoặc thừa tiền!)
-        if (amount < expectedAmount) {
-            recordMoney(payment, amount, String.format(
-                    "CẦN ĐỐI SOÁT (Thanh toán thiếu tiền): nhận %s ₫ / cần %s ₫ (TXN=%s). Chưa tự động xác nhận.",
-                    nf.format(amount), nf.format(expectedAmount), txn));
-            logger.warn("⚠️ Underpayment detected for order={}: received={}, expected={}", orderCode, amount, expectedAmount);
-            return new WebhookProcessResult(false, "UNDERPAID",
-                    "Số tiền chuyển khoản nhỏ hơn tổng đơn hàng. Đã ghi nhận chờ đối soát thủ công.");
-        }
-        if (amount > expectedAmount) {
-            recordMoney(payment, amount, String.format(
-                    "CẦN ĐỐI SOÁT (Thanh toán thừa tiền): nhận %s ₫ / cần %s ₫ (TXN=%s). Chưa tự động xác nhận.",
-                    nf.format(amount), nf.format(expectedAmount), txn));
-            logger.warn("⚠️ Overpayment detected for order={}: received={}, expected={}", orderCode, amount, expectedAmount);
-            return new WebhookProcessResult(false, "OVERPAID",
-                    "Số tiền chuyển khoản lớn hơn tổng đơn hàng. Đã ghi nhận chờ đối soát thủ công.");
-        }
-
-        // Số tiền khớp chính xác 100% -> xác nhận thanh toán thật (simulatedDemo = false)
-        payment.setStatus(PaymentStatus.PAID);
-        payment.setTransactionId(txn);
-        payment.setSimulatedDemo(false);
-        recordMoney(payment, amount, "Thanh toán SePay thật đã xác nhận khớp số tiền qua Webhook (TXN=" + txn + ").");
-        orderService.confirmQrPayment(orderId, "SePay Webhook");
-        logger.info("✅ Real SePay payment confirmed for order={} | txn={} | amount={}", orderCode, txn, amount);
-        return new WebhookProcessResult(true, "PAID", "Thanh toán khớp số tiền và đã được xác nhận.");
     }
 
-    private static void recordMoney(Payment payment, long amount, String note) {
-        logger.info("[Payment][RECONCILE] payment#{}: {}", payment.getId(), note); // bản đầy đủ, cột ghi chú chỉ 500 ký tự
-        payment.addReceived(BigDecimal.valueOf(amount));
-        payment.addReconciliationNote(note);
+    private WebhookProcessResult process(String code, String txn, boolean failed, long rawAmount) {
+        Long orderId = code.isEmpty() ? null : orderRepository.findIdByOrderCode(code).orElse(null);
+        Order order = orderId == null ? null : orderService.lockOrder(orderId);
+        Payment payment = order == null ? null : order.getPayment();
+
+        // Kiểm tra trùng DƯỚI KHÓA. Giao dịch từng lưu UNMATCHED mà nay khớp được đơn thì không phải trùng: tiền chưa từng được tính cho ai.
+        PaymentTransaction known = ledger.findForUpdate(txn).orElse(null);
+        if (known != null && (known.getOrderId() != null || payment == null)) return duplicate(txn);
+        if (paymentRepository.existsByTransactionId(txn) || (payment != null && payment.knowsTransaction(txn))) { // dữ liệu trước DEMO-5A-E
+            return duplicate(txn);
+        }
+        BigDecimal amount = BigDecimal.valueOf(rawAmount);
+
+        if (payment == null) {
+            if (!failed) {
+                ledger.saveAndFlush(new PaymentTransaction(txn, "SEPAY", amount, code));
+                logger.warn("⚠️ [Payment][UNMATCHED] txn={} amount={} không khớp đơn nào (orderCode={})", txn, rawAmount, code);
+            }
+            if (order != null) return new WebhookProcessResult(false, "PAYMENT_NOT_FOUND", "Không tìm thấy bản ghi thanh toán cho đơn " + code);
+            return code.isEmpty() ? new WebhookProcessResult(false, "INVALID_ORDER_CODE", "Thiếu mã đơn hàng trong webhook.")
+                    : new WebhookProcessResult(false, "ORDER_NOT_FOUND", "Không tìm thấy đơn hàng " + code);
+        }
+        if (failed) return handleFailed(order, payment, txn);
+
+        PaymentTransaction row = known != null ? known : new PaymentTransaction(txn, "SEPAY", amount, code);
+        boolean paidBefore = payment.getStatus() != null && payment.getStatus().isPaid();
+        payment.addReceived(row.getAmount());
+        BigDecimal got = payment.getReceivedAmount(), due = PaymentReconciliation.due(order);
+        String money = vnd(row.getAmount()) + " ₫ (TXN=" + txn + ")";
+
+        WebhookProcessResult result;
+        if (paidBefore) {
+            result = record(order, row, got, "EXTRA_AFTER_PAID", true, "ALREADY_PAID", "Đơn hàng đã được thanh toán trước đó.",
+                    "CẦN ĐỐI SOÁT (Nhận thêm tiền khi đơn đã thanh toán): " + money + ".");
+        } else if (order.getOrderStatus() == OrderStatus.DA_HUY) {
+            result = record(order, row, got, "LATE_AFTER_CANCEL", false, "LATE_AFTER_CANCEL",
+                    "Đơn hàng đã bị hủy trước khi nhận giao dịch. Đã lưu ghi chú đối soát hoàn tiền thủ công.",
+                    "CẦN ĐỐI SOÁT (Giao dịch đến muộn sau khi đơn đã hủy): nhận " + money + ". Không tự động xác nhận đơn.");
+            payment.setStatus(PaymentStatus.REFUND_PENDING);
+            if (payment.getTransactionId() == null) payment.setTransactionId(txn);
+        } else if (order.getOrderStatus() != OrderStatus.CHO_THANH_TOAN) {
+            result = record(order, row, got, "WRONG_STATE", false, "INVALID_ORDER_STATE", "Đơn hàng không ở trạng thái Chờ thanh toán.",
+                    "CẦN ĐỐI SOÁT (Webhook đến khi đơn đang ở trạng thái " + order.getOrderStatus().getDisplayName() + "): nhận " + money + ".");
+        } else if (row.getAmount().compareTo(due) != 0 && got.compareTo(due) != 0) {
+            boolean under = got.compareTo(due) < 0;
+            result = record(order, row, got, under ? "UNDERPAID" : "OVERPAID", false, under ? "UNDERPAID" : "OVERPAID",
+                    (under ? "Tổng tiền đã nhận nhỏ hơn" : "Tổng tiền đã nhận lớn hơn") + " tổng đơn hàng. Đã ghi nhận chờ đối soát thủ công.",
+                    "CẦN ĐỐI SOÁT (Thanh toán " + (under ? "thiếu" : "thừa") + " tiền): nhận " + money + ", tổng " + vnd(got) + " / cần " + vnd(due)
+                            + " ₫. Chưa tự động xác nhận.");
+        } else if (!orderService.reserveInventoryIfNeeded(order, "SePay Webhook")) {
+            // Đủ tiền nhưng hàng đã nhả và bán hết: giữ tiền làm bằng chứng, KHÔNG nhận là đã thanh toán xong cho món không giao được
+            result = record(order, row, got, "OUT_OF_STOCK", false, "OUT_OF_STOCK", "Đã nhận tiền nhưng không còn đủ hàng. Chờ nhân viên xử lý.",
+                    "CẦN ĐỐI SOÁT (Đủ tiền nhưng hết hàng): nhận " + money + ", tổng " + vnd(got) + " / cần " + vnd(due) + " ₫.");
+        } else {
+            payment.setStatus(PaymentStatus.PAID);
+            payment.setTransactionId(txn);
+            payment.setSimulatedDemo(false);
+            result = record(order, row, got, "PAID", true, "PAID", "Thanh toán khớp số tiền và đã được xác nhận.",
+                    "Thanh toán SePay thật đã xác nhận khớp số tiền qua Webhook (TXN=" + txn + ").");
+            orderService.confirmQrPayment(order.getId(), "SePay Webhook");
+        }
+        logger.info("[Payment][RECEIVED] order={} txn={} amount={} total={} due={} -> {}", code, txn, rawAmount, got, due, result.outcome());
+        return result;
+    }
+
+    private WebhookProcessResult record(Order order, PaymentTransaction row, BigDecimal receivedTotal, String ledgerOutcome,
+                                        boolean accepted, String outcome, String message, String note) {
+        row.attach(order, ledgerOutcome, receivedTotal);
+        ledger.saveAndFlush(row); // UNIQUE(transaction_id) bảo vệ ngay tại đây, trước khi đổi trạng thái đơn
+        order.getPayment().addReconciliationNote(note);
+        return new WebhookProcessResult(accepted, outcome, message);
+    }
+
+    private WebhookProcessResult handleFailed(Order order, Payment payment, String txn) {
+        if (payment.getStatus() != null && payment.getStatus().isPaid()) {
+            return new WebhookProcessResult(true, "ALREADY_PAID", "Đơn hàng đã được thanh toán trước đó.");
+        }
+        // Chỉ đơn đang chờ thanh toán trực tuyến mới phụ thuộc cổng thanh toán (không hủy nhầm đơn COD / đơn đã xử lý)
+        if (order.getOrderStatus() != OrderStatus.CHO_THANH_TOAN) {
+            return new WebhookProcessResult(false, "INVALID_ORDER_STATE", "Đơn hàng không ở trạng thái Chờ thanh toán.");
+        }
+        // KHÔNG ghi txn như giao dịch đã nhận tiền: nếu cổng báo lại chính mã đó là SUCCESS thì tiền phải được ghi nhận, không phải "trùng"
+        payment.addReconciliationNote("Thanh toán thất bại từ cổng SePay (mã " + txn + ").");
+        if (payment.hasReceivedMoney()) { // [D-7] đã có tiền: không tự hủy
+            return new WebhookProcessResult(true, "FAILED", "Đã ghi nhận giao dịch thất bại; đơn đang chờ đối soát nên không tự hủy.");
+        }
+        orderService.cancelOrder(order.getId());
+        return new WebhookProcessResult(true, "FAILED", "Đã ghi nhận thanh toán thất bại và hủy đơn.");
+    }
+
+    /** [DEMO-5A-E] Ghi sổ giao dịch mô phỏng DEMO, để lịch sử của đơn đầy đủ. Gọi dưới khóa đơn, trước khi đổi trạng thái. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordDemoPayment(Order order, String txn) {
+        Payment payment = order.getPayment();
+        payment.addReceived(order.getTotalAmount());
+        PaymentTransaction row = new PaymentTransaction(txn, "DEMO", order.getTotalAmount(), order.getOrderCode());
+        row.attach(order, "PAID", payment.getReceivedAmount());
+        ledger.saveAndFlush(row);
+    }
+
+    private static String vnd(BigDecimal v) {
+        return NumberFormat.getNumberInstance(new Locale("vi", "VN")).format(v);
     }
 
     private static WebhookProcessResult duplicate(String txn) {

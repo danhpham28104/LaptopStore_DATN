@@ -52,7 +52,11 @@ public class AdminOrderController {
                 boolean isOnline = pay != null && (pay.getMethod() == com.laptopstore.laptopstore.enums.PaymentMethod.SEPAY
                         || pay.getMethod() == com.laptopstore.laptopstore.enums.PaymentMethod.QR_CODE);
                 boolean isPaid = pay != null && pay.getStatus() != null && pay.getStatus().isPaid();
-                if (isOnline && !isPaid) continue;
+                // [DEMO-5A-E] … trừ khi tiền đã nhận đủ/thừa và đang chờ nhân viên đối soát
+                boolean enoughReceived = pay != null && pay.hasReceivedMoney()
+                        && com.laptopstore.laptopstore.Service.PaymentReconciliation.received(pay)
+                        .compareTo(com.laptopstore.laptopstore.Service.PaymentReconciliation.due(o)) >= 0;
+                if (isOnline && !isPaid && !enoughReceived) continue;
             }
             allowed.add(st);
         }

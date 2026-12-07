@@ -331,8 +331,9 @@ class Demo5AHardeningConcurrencyTest extends Demo5ASupport {
         assertEquals("UNDERPAID", webhook(o, txn(o, "U"), 400_000).call());
         payments.cleanupOverduePayments();
         scheduler.releaseExpiredReservations();
-        assertEquals("DA_HUY", status(o));
-        assertEquals(PaymentStatus.REFUND_PENDING, pay(o).getStatus());
+        // [DEMO-5A-E] Chính sách D-7 người dùng đã chọn: đã nhận tiền thì KHÔNG tự hủy (trước đó: DA_HUY / REFUND_PENDING)
+        assertEquals("CHO_THANH_TOAN", status(o));
+        assertEquals(PaymentStatus.PENDING, pay(o).getStatus());
         money("400000", pay(o).getReceivedAmount());
         assertTrue(pay(o).getReconciliationNote().contains(txn(o, "U")), pay(o).getReconciliationNote());
         assertStock(p, null, 10, 0);
@@ -408,7 +409,8 @@ class Demo5AHardeningConcurrencyTest extends Demo5ASupport {
         Order o = sepay(p, false);
         assertEquals("UNDERPAID", webhook(o, txn(o, "U"), 400_000).call());
         payments.handlePaymentWebhook(o.getOrderCode(), txn(o, "F"), "FAILED", 0);
-        assertEquals(PaymentStatus.REFUND_PENDING, pay(o).getStatus());
+        assertEquals("CHO_THANH_TOAN", status(o)); // [DEMO-5A-E] D-7: đã có tiền thì không tự hủy (trước đó: REFUND_PENDING)
+        assertEquals(PaymentStatus.PENDING, pay(o).getStatus());
         money("400000", pay(o).getReceivedAmount());
         assertTrue(pay(o).getReconciliationNote().contains(txn(o, "U")), pay(o).getReconciliationNote());
     }

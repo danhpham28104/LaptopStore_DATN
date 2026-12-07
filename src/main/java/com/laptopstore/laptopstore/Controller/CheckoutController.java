@@ -395,6 +395,11 @@ public class CheckoutController {
             return "redirect:/orders/" + orderId;
         }
 
+        // [DEMO-5A-E, D-7] Đã có tiền vào nhưng chưa khớp: không mời quét lại QR với TOÀN BỘ số tiền; cửa hàng sẽ đối soát
+        if (com.laptopstore.laptopstore.Service.PaymentReconciliation.awaiting(order)) {
+            return "redirect:/orders/" + orderId;
+        }
+
         // Nếu đơn đã hủy -> chuyển về chi tiết đơn hàng
         if (order.getOrderStatus() == com.laptopstore.laptopstore.enums.OrderStatus.DA_HUY) {
             return "redirect:/orders/" + orderId;

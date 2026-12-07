@@ -239,7 +239,7 @@ class Demo4ESchemaMigrationTest {
         }
         try (Connection c = open(db)) {
             assertEquals(List.of("4E.1=ALREADY_PRESENT", "4E.2=ALREADY_PRESENT", "4F.1=ALREADY_PRESENT",
-                    "5A.1=ALREADY_PRESENT", "5A.2=ALREADY_PRESENT"), history(c)); // [DEMO-4F-B] thêm 4F.1, [DEMO-5A] thêm 5A.1, 5A.2
+                    "5A.1=ALREADY_PRESENT", "5A.2=ALREADY_PRESENT", "5AE.1=ALREADY_PRESENT"), history(c)); // [DEMO-4F-B] thêm 4F.1, [DEMO-5A] thêm 5A.1, 5A.2
         }
         assertEquals(0, backups(), "Không thay đổi schema thì không tạo bản sao lưu");
         assertEquals(0, alreadyExistsErrors(db), () -> "Dialect mới: Hibernate không còn cố CREATE lại bảng đã có: " + alreadyExistsLines(db));
@@ -292,7 +292,7 @@ class Demo4ESchemaMigrationTest {
             assertEquals(2, count(c, "SELECT COUNT(*) FROM orderitem WHERE unit_cost IS NULL"),
                     "Dòng cũ giữ NULL (sẽ được tính ESTIMATED), không bịa giá vốn");
             assertEquals(List.of("4E.1=APPLIED", "4E.2=ALREADY_PRESENT", "4F.1=ALREADY_PRESENT",
-                    "5A.1=ALREADY_PRESENT", "5A.2=ALREADY_PRESENT"), history(c)); // [DEMO-4F-B][DEMO-5A] Hibernate (cấu hình cũ) đã tạo bảng mới
+                    "5A.1=ALREADY_PRESENT", "5A.2=ALREADY_PRESENT", "5AE.1=ALREADY_PRESENT"), history(c)); // [DEMO-4F-B][DEMO-5A] Hibernate (cấu hình cũ) đã tạo bảng mới
         }
         assertEquals(errorsAfterOld, alreadyExistsErrors(db), "Không phát sinh lỗi CREATE TABLE mới");
         assertEquals(1, backups());
@@ -304,7 +304,7 @@ class Demo4ESchemaMigrationTest {
         try (Connection c = open(db)) {
             assertEquals(before, snapshot(c));
             assertEquals(List.of("4E.1=APPLIED", "4E.2=ALREADY_PRESENT", "4F.1=ALREADY_PRESENT",
-                    "5A.1=ALREADY_PRESENT", "5A.2=ALREADY_PRESENT"), history(c)); // [DEMO-4F-B][DEMO-5A] Hibernate (cấu hình cũ) đã tạo bảng mới
+                    "5A.1=ALREADY_PRESENT", "5A.2=ALREADY_PRESENT", "5AE.1=ALREADY_PRESENT"), history(c)); // [DEMO-4F-B][DEMO-5A] Hibernate (cấu hình cũ) đã tạo bảng mới
         }
         assertEquals(1, backups());
     }

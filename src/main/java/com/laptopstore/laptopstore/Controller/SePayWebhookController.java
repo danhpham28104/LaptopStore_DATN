@@ -50,7 +50,7 @@ public class SePayWebhookController {
             @RequestBody String rawBody,
             HttpServletRequest request
     ) {
-        log.info("Webhook từ SePay: signature={}, rawBody={}", signature, rawBody);
+        log.info("Webhook từ SePay (length={})", rawBody.length()); // không ghi chữ ký và nội dung giao dịch vào log
 
         // 🔹 1. Xác thực HMAC-SHA256 Signature
         if (!paymentService.validateWebhookSignature(rawBody, signature)) {
@@ -75,13 +75,17 @@ public class SePayWebhookController {
             return ResponseEntity.badRequest().body("INVALID_PAYLOAD");
         }
 
-        if (payload == null || !payload.containsKey("description") || !payload.containsKey("trans_amount")) {
+        if (payload == null || payload.get("description") == null || payload.get("trans_amount") == null) {
             return ResponseEntity.badRequest().body("INVALID_PAYLOAD");
         }
 
+        if (PaymentWebhookController.isOutgoing(payload)) {
+            return ResponseEntity.ok("IGNORED_OUTGOING"); // [DEMO-5A-E] tiền ra, không phải tiền nhận
+        }
+
         // 🔹 Idempotency check
-        String transactionId = payload.containsKey("id") ? payload.get("id").toString()
-                : (payload.containsKey("transactionId") ? payload.get("transactionId").toString() : null);
+        Object rawId = payload.get("id") != null ? payload.get("id") : payload.get("transactionId");
+        String transactionId = rawId == null ? null : rawId.toString();
 
         if (transactionId == null || transactionId.isBlank()) {
             // Cổng không gửi mã giao dịch: dùng dấu vân tay nội dung để bản gửi lại của CÙNG webhook vẫn bị nhận ra là trùng
@@ -115,7 +119,8 @@ public class SePayWebhookController {
         }
         return switch (result.outcome()) {
             case "DUPLICATE" -> ResponseEntity.ok("Already processed");
-            case "ORDER_NOT_FOUND" -> ResponseEntity.ok("ORDER_NOT_FOUND");
+            case "ORDER_NOT_FOUND" -> ResponseEntity.ok("ORDER_NOT_FOUND"); // tiền vẫn được lưu ở payment_transaction (UNMATCHED)
+            case "INVALID_AMOUNT", "INVALID_TRANSACTION_ID" -> ResponseEntity.badRequest().body(result.outcome());
             case "UNDERPAID", "OVERPAID" -> ResponseEntity.ok("INVALID_AMOUNT");
             case "PAID" -> {
                 Order paid = orderService.getByOrderCode(orderCode);

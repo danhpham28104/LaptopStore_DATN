@@ -42,16 +42,16 @@ public class SchemaReadinessGuard {
 
     public record Result(String databaseProduct, int tablesChecked, int columnsChecked,
                          List<String> missingTables, List<String> missingColumns, boolean orderCodeUnique,
-                         boolean idempotencyKeyUnique, boolean promotionUsageUnique) {
+                         boolean idempotencyKeyUnique, boolean promotionUsageUnique, boolean paymentTransactionUnique) {
         /** Tương thích DEMO-4E: chỉ kiểm tra UNIQUE mã đơn. */
         public Result(String databaseProduct, int tablesChecked, int columnsChecked,
                       List<String> missingTables, List<String> missingColumns, boolean orderCodeUnique) {
-            this(databaseProduct, tablesChecked, columnsChecked, missingTables, missingColumns, orderCodeUnique, true, true);
+            this(databaseProduct, tablesChecked, columnsChecked, missingTables, missingColumns, orderCodeUnique, true, true, true);
         }
 
         public boolean ok() {
             return missingTables.isEmpty() && missingColumns.isEmpty() && orderCodeUnique && idempotencyKeyUnique
-                    && promotionUsageUnique;
+                    && promotionUsageUnique && paymentTransactionUnique;
         }
 
         public String describeProblems() {
@@ -61,6 +61,7 @@ public class SchemaReadinessGuard {
             if (!orderCodeUnique) parts.add("thiếu UNIQUE(orders.order_code)");
             if (!idempotencyKeyUnique) parts.add("thiếu UNIQUE(checkout_idempotency.user_id, idem_key)");
             if (!promotionUsageUnique) parts.add("thiếu UNIQUE(promotion_usage.campaign_id, order_id)");
+            if (!paymentTransactionUnique) parts.add("thiếu UNIQUE(payment_transaction.transaction_id)");
             return String.join("; ", parts);
         }
     }
@@ -90,7 +91,7 @@ public class SchemaReadinessGuard {
         }
         String msg = "[SchemaGuard] Schema " + r.databaseProduct() + " chưa sẵn sàng: " + r.describeProblems()
                 + ". KHÔNG tự sửa database. Sao lưu rồi chạy migration theo "
-                + "GD2_Demo/18_DEMO4E_Database_Migration_Guide.md và 23_DEMO4F_Database_Migration_Guide.md, 29_DEMO5A_Database_Migration_Guide.md (hoặc đặt app.schema.guard.mode=warn nếu chấp nhận rủi ro).";
+                + "GD2_Demo/18_DEMO4E_Database_Migration_Guide.md và 23_DEMO4F_Database_Migration_Guide.md, 29_DEMO5A_Database_Migration_Guide.md, 38_DEMO5AE_Database_Migration_Guide.md (hoặc đặt app.schema.guard.mode=warn nếu chấp nhận rủi ro).";
         if (mode == Mode.FAIL) {
             throw new IllegalStateException(msg);
         }
@@ -163,7 +164,10 @@ public class SchemaReadinessGuard {
             String usageTable = actualTableNames.get("promotion_usage");
             boolean promoUnique = usageTable == null
                     || DemoH2SchemaMigrator.hasUniqueIndexOn(c, usageTable, DemoH2SchemaMigrator.PROMOTION_USAGE_UNIQUE);
-            return new Result(product, required.size(), columns, missingTables, missingColumns, unique, idemUnique, promoUnique);
+            // [DEMO-5A-E] Một giao dịch ngân hàng chỉ được tính tiền một lần
+            String txnTable = actualTableNames.get("payment_transaction");
+            boolean txnUnique = txnTable == null || DemoH2SchemaMigrator.hasSingleColumnUniqueIndex(c, txnTable, "transaction_id");
+            return new Result(product, required.size(), columns, missingTables, missingColumns, unique, idemUnique, promoUnique, txnUnique);
         } catch (SQLException ex) {
             throw new IllegalStateException("[SchemaGuard] Không đọc được metadata database: " + ex.getMessage(), ex);
         }

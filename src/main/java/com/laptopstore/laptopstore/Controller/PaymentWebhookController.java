@@ -79,6 +79,9 @@ public class PaymentWebhookController {
                                 "message", "Thiếu mã giao dịch (transactionId)"));
             }
 
+            if (isOutgoing(payload)) { // [DEMO-5A-E] SePay báo cả tiền RA (ví dụ cửa hàng hoàn tiền cho khách): không phải tiền nhận
+                return ResponseEntity.ok(Map.of("success", true, "outcome", "IGNORED_OUTGOING", "message", "Bỏ qua giao dịch tiền ra."));
+            }
             String orderCode = extractString(payload, "orderCode", "code", "content");
             String status = extractString(payload, "status");
             if (status == null || status.isBlank()) {
@@ -98,7 +101,7 @@ public class PaymentWebhookController {
             if ("ORDER_NOT_FOUND".equals(result.outcome()) || "PAYMENT_NOT_FOUND".equals(result.outcome())) {
                 return ResponseEntity.status(HttpStatus.NOT_FOUND).body(resp);
             }
-            if ("INVALID_ORDER_CODE".equals(result.outcome()) || "UNSUPPORTED_STATUS".equals(result.outcome())) {
+            if (java.util.Set.of("INVALID_ORDER_CODE", "UNSUPPORTED_STATUS", "INVALID_AMOUNT", "INVALID_TRANSACTION_ID").contains(result.outcome())) {
                 return ResponseEntity.badRequest().body(resp);
             }
             return ResponseEntity.ok(resp);
@@ -108,10 +111,15 @@ public class PaymentWebhookController {
             logger.warn("⏳ SEPAY webhook deferred: {}", busy.getMessage());
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                     .body(Map.of("success", false, "outcome", "RETRY_LATER", "message", "Hệ thống đang bận, vui lòng gửi lại."));
-        } catch (Exception e) {
-            logger.error("❌ Error processing SEPAY webhook: {}", e.getMessage(), e);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            logger.warn("❌ SEPAY webhook không phải JSON hợp lệ");
             return ResponseEntity.badRequest()
                     .body(Map.of("success", false, "message", "Lỗi phân tích dữ liệu webhook."));
+        } catch (Exception e) {
+            // [DEMO-5A-E] Lỗi của MÌNH, đã rollback: báo 500 để cổng gửi lại, đừng đổ cho dữ liệu (400) rồi mất giao dịch
+            logger.error("❌ Error processing SEPAY webhook: {}", e.getMessage(), e);
+            return ResponseEntity.internalServerError()
+                    .body(Map.of("success", false, "outcome", "RETRY_LATER", "message", "Hệ thống gặp lỗi, vui lòng gửi lại."));
         }
     }
 
@@ -181,7 +189,9 @@ public class PaymentWebhookController {
         if (fresh.getPaymentDeadline() != null) {
             remainingSeconds = Math.max(0L, Duration.between(LocalDateTime.now(), fresh.getPaymentDeadline()).getSeconds());
         }
-        boolean expired = !paid && (fresh.getOrderStatus() == OrderStatus.DA_HUY
+        // [DEMO-5A-E, D-7] Đã có tiền vào: đơn không bị hủy vì quá hạn nên không được báo "đã hủy" cho khách
+        boolean awaiting = com.laptopstore.laptopstore.Service.PaymentReconciliation.awaiting(fresh);
+        boolean expired = !paid && !awaiting && (fresh.getOrderStatus() == OrderStatus.DA_HUY
                 || (fresh.getPaymentDeadline() != null && remainingSeconds <= 0));
 
         Map<String, Object> body = new HashMap<>();
@@ -191,6 +201,7 @@ public class PaymentWebhookController {
         body.put("paymentStatus", payment != null && payment.getStatus() != null ? payment.getStatus().name() : "PENDING");
         body.put("paid", paid);
         body.put("expired", expired);
+        body.put("awaitingReconciliation", awaiting);
         body.put("remainingSeconds", remainingSeconds);
         body.put("simulatedDemo", payment != null && payment.isSimulatedDemo());
         body.put("reconciliationNote", payment != null && payment.getReconciliationNote() != null ? payment.getReconciliationNote() : "");
@@ -257,13 +268,19 @@ public class PaymentWebhookController {
         }
 
         if (order.getPaymentDeadline() != null && LocalDateTime.now().isAfter(order.getPaymentDeadline())) {
+            boolean awaiting = com.laptopstore.laptopstore.Service.PaymentReconciliation.awaiting(order);
             paymentStatusCheckService.checkPaymentStatusForOrder(orderId);
-            redirectAttributes.addFlashAttribute("errorMessage",
-                    "Đơn hàng đã quá thời hạn thanh toán 15 phút và đã bị hủy.");
+            redirectAttributes.addFlashAttribute("errorMessage", awaiting
+                    ? "Đơn hàng đã quá thời hạn thanh toán và đang chờ cửa hàng đối soát số tiền đã nhận."
+                    : "Đơn hàng đã quá thời hạn thanh toán 15 phút và đã bị hủy.");
             return "redirect:/orders/" + orderId;
         }
 
         if ("FAIL".equalsIgnoreCase(outcome)) {
+            if (payment.hasReceivedMoney()) { // [DEMO-5A-E, D-7] không hủy đơn đã có tiền vì một giao dịch khác thất bại
+                redirectAttributes.addFlashAttribute("errorMessage", "Đơn hàng đã nhận được tiền và đang chờ đối soát, không thể mô phỏng thất bại.");
+                return "redirect:/orders/" + orderId;
+            }
             payment.setSimulatedDemo(true);
             payment.setStatus(PaymentStatus.FAILED);
             payment.setTransactionId("DEMO_FAIL_" + order.getOrderCode() + "_" + UUID.randomUUID().toString().substring(0, 6));
@@ -279,8 +296,8 @@ public class PaymentWebhookController {
         // Thành công (DEMO): tách biệt rõ bằng simulatedDemo = true và prefix DEMO_SEPAY_
         payment.setSimulatedDemo(true);
         payment.setStatus(PaymentStatus.PAID);
-        payment.addReceived(order.getTotalAmount());
         payment.setTransactionId("DEMO_SEPAY_" + order.getOrderCode() + "_" + UUID.randomUUID().toString().substring(0, 6));
+        paymentStatusCheckService.recordDemoPayment(order, payment.getTransactionId());
         payment.addReconciliationNote("GIAO DỊCH MÔ PHỎNG (DEMO) – Xác nhận giả lập bởi " + principal.getName() + " (không có chuyển khoản ngân hàng thật).");
         paymentRepository.save(payment);
 
@@ -301,17 +318,18 @@ public class PaymentWebhookController {
         return null;
     }
 
+    /** Số tiền VND nguyên; -1 nếu thiếu hoặc không hợp lệ (không âm thầm cắt phần lẻ hay coi là 0). */
     private long extractAmount(Map<String, Object> payload) {
         Object val = payload.get("amount");
         if (val == null) val = payload.get("transferAmount");
-        if (val instanceof Number num) {
-            return num.longValue();
+        try {
+            return val == null ? -1L : new java.math.BigDecimal(val.toString().trim()).longValueExact();
+        } catch (NumberFormatException | ArithmeticException invalid) {
+            return -1L;
         }
-        if (val != null) {
-            try {
-                return Long.parseLong(val.toString().trim());
-            } catch (NumberFormatException ignored) {}
-        }
-        return 0L;
+    }
+
+    static boolean isOutgoing(Map<String, Object> payload) {
+        return "out".equalsIgnoreCase(String.valueOf(payload.get("transferType")));
     }
 }
