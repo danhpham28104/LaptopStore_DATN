@@ -71,6 +71,9 @@ public class SecurityConfig {
                 // ─── [DEMO-5A] KHUYẾN MÃI: chỉ ADMIN (đặt trước luật /admin/** chung) ───
                 .requestMatchers("/admin/promotions", "/admin/promotions/**", "/admin/api/promotions", "/admin/api/promotions/**").hasRole("ADMIN")
 
+                // ─── [DEMO-5A-E] ĐỐI SOÁT THANH TOÁN: cùng vai trò với trang Đơn hàng ───
+                .requestMatchers("/admin/reconciliation", "/admin/reconciliation/**", "/admin/api/reconciliation", "/admin/api/reconciliation/**").hasAnyRole("ADMIN", "SALE")
+
                 // ─── EXPORT CSV ───
                 .requestMatchers("/admin/export/products").hasAnyRole("ADMIN", "WAREHOUSE")
                 .requestMatchers("/admin/export/orders", "/admin/export/revenue").hasAnyRole("ADMIN", "SALE")
