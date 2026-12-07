@@ -413,6 +413,30 @@ class Demo5AHardeningConcurrencyTest extends Demo5ASupport {
         assertTrue(pay(o).getReconciliationNote().contains(txn(o, "U")), pay(o).getReconciliationNote());
     }
 
+    @Test
+    void h18_huy_qua_han_chi_dung_cho_don_dang_cho_thanh_toan_va_that_su_qua_han() {
+        Product p = simple("H18");
+        Order notYet = sepay(p, false), gone = sepay(p, true), cod = cod(buyer, p, null);
+        jdbc.update("UPDATE orders SET payment_deadline = ? WHERE id = ?", Timestamp.valueOf(LocalDateTime.now().minusDays(1)), cod.getId());
+        orderService.cancelOrder(gone.getId());
+        for (Order o : List.of(notYet, gone, cod)) {
+            String before = status(o);
+            assertFalse(orderService.cancelIfPaymentOverdue(o.getId()));
+            assertEquals(before, status(o));
+            assertNull(pay(o).getReconciliationNote());
+        }
+        assertStock(p, null, 10, 2);
+    }
+
+    @Test
+    void h19_cong_bao_that_bai_roi_bao_thanh_cong_cung_ma_thi_tien_van_duoc_ghi_nhan() throws Exception {
+        Product p = simple("H19");
+        Order o = sepay(p, false);
+        payments.handlePaymentWebhook(o.getOrderCode(), txn(o, "T"), "FAILED", 0);
+        assertEquals("LATE_AFTER_CANCEL", webhook(o, txn(o, "T"), 1_000_000).call());
+        assertLate(o, p);
+    }
+
     // ───────────── R5 – tồn kho giữa các đơn khác nhau ─────────────
 
     @ParameterizedTest
@@ -541,6 +565,49 @@ class Demo5AHardeningConcurrencyTest extends Demo5ASupport {
         assertEquals(1, reserved(laptopVariant));
         assertEquals(1, reserved(v2));
         assertEquals(2, productRepository.findById(laptop.getId()).orElseThrow().getReservedStock());
+    }
+
+    /** Tab khác xóa một món trong lúc checkout đang chờ khóa sản phẩm (MySQL trước đây: HTTP 500). */
+    @Test
+    void h42_mon_trong_gio_bi_xoa_khi_dang_cho_khoa() throws Exception {
+        Product p = simple("H42");
+        addToCart(buyer, p, null, 1);
+        addToCart(buyer, laptop, laptopVariant, 1);
+        MockHttpSession s = new MockHttpSession();
+        String token = openCheckout(s, buyer);
+        Long item = jdbc.queryForObject("SELECT i.id FROM cartitem i JOIN cart c ON c.id = i.cart_id WHERE c.user_id = ? AND i.product_id = ?",
+                Long.class, buyer.getId(), p.getId());
+        Counts before = counts();
+        Future<MvcResult>[] f = new Future[1];
+        tx.executeWithoutResult(st -> {
+            jdbc.queryForList("SELECT id FROM product WHERE id = ? FOR UPDATE", Math.min(p.getId(), laptop.getId()));
+            f[0] = pool.submit(() -> perform(placeCart(s, buyer, address, token)));
+            waitBlocked(1);
+            try { pool.submit(() -> jdbc.update("DELETE FROM cartitem WHERE id = ?", item)).get(5, TimeUnit.SECONDS); } catch (Exception e) { throw new IllegalStateException(e); }
+        });
+        assertRejected(f[0].get(60, TimeUnit.SECONDS), before);
+    }
+
+    @Test
+    void h43_thu_lai_co_gioi_han_va_chi_khi_thu_lai_co_ich() {
+        Order done = new Order();
+        java.util.function.BiFunction<Integer, Integer, int[]> run = (errorCode, failures) -> {
+            int[] calls = {0};
+            try {
+                placement.executeWithOrderCodeRetry(code -> {
+                    if (calls[0]++ < failures) throw new org.springframework.dao.CannotAcquireLockException("x", new java.sql.SQLException("x", "40001", errorCode));
+                    return done;
+                }, () -> "DH20000101-0001");
+                return new int[]{calls[0], 1};
+            } catch (org.springframework.dao.ConcurrencyFailureException e) {
+                return new int[]{calls[0], 0};
+            }
+        };
+        assertArrayEquals(new int[]{3, 1}, run.apply(1213, 2), "deadlock MySQL: thử lại tới khi được");
+        assertArrayEquals(new int[]{3, 0}, run.apply(1213, 99), "tối đa 3 lần");
+        assertArrayEquals(new int[]{2, 1}, run.apply(40001, 1), "deadlock H2");
+        assertArrayEquals(new int[]{1, 0}, run.apply(1205, 1), "hết giờ chờ khóa MySQL: không bắt khách chờ thêm");
+        assertArrayEquals(new int[]{1, 0}, run.apply(50200, 1), "hết giờ chờ khóa H2");
     }
 
     // ───────────── đối soát tổng thể ─────────────

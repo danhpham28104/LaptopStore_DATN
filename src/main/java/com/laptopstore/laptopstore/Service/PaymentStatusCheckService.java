@@ -126,8 +126,8 @@ public class PaymentStatusCheckService {
             if (order.getOrderStatus() != OrderStatus.CHO_THANH_TOAN) {
                 return new WebhookProcessResult(false, "INVALID_ORDER_STATE", "Đơn hàng không ở trạng thái Chờ thanh toán.");
             }
-            payment.setTransactionId(txn);
-            payment.addReconciliationNote("Thanh toán thất bại từ cổng SePay (TXN=" + txn + ").");
+            // KHÔNG ghi txn như giao dịch đã nhận tiền: nếu cổng báo lại chính mã đó là SUCCESS thì tiền phải được ghi nhận, không phải "trùng"
+            payment.addReconciliationNote("Thanh toán thất bại từ cổng SePay (mã " + txn + ").");
             orderService.cancelOrder(orderId);
             return new WebhookProcessResult(true, "FAILED", "Đã ghi nhận thanh toán thất bại và hủy đơn.");
         }

@@ -291,6 +291,9 @@ public class OtpController {
                     "redirectUrl", redirectUrl
             ));
 
+        } catch (org.springframework.dao.ConcurrencyFailureException busy) {
+            return ResponseEntity.status(503)
+                    .body(Map.of("success", false, "message", "Đơn hàng đang được xử lý nên chưa xác thực được. Vui lòng gửi lại mã OTP mới và thử lại."));
         } catch (OtpValidationException | IllegalStateException e) {
             return ResponseEntity.badRequest()
                     .body(Map.of("success", false, "message", e.getMessage()));
