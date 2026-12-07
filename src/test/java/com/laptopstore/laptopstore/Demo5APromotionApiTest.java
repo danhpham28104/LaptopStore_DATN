@@ -195,6 +195,54 @@ class Demo5APromotionApiTest extends Demo5ASupport {
         assertError(admin(body(post(BASE), content)), 400, "MALFORMED_JSON");
     }
 
+    /** [hardening R7] Không được ÂM THẦM hiểu khác điều Admin gửi: giờ UTC thành giờ Việt Nam, 1.9 lượt thành 1 lượt. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "startAt    | \"2026-12-20T01:00:00Z\"",
+            "startAt    | \"2026-12-20T01:00:00.000Z\"",
+            "endAt      | \"2099-12-20T01:00:00+07:00\"",
+            "endAt      | \"2099-12-20T01:00:00[Asia/Ho_Chi_Minh]\"",
+            "endAt      | [2099,12,20,1,0]",
+            "endAt      | 4102444800000",
+            "usageLimit | 1.9",
+            "usageLimit | 1.0",
+            "usageLimit | \"1.9\"",
+            "usageLimit | true",
+            "priority   | 2.5",
+            "version    | 0.9",
+            "targets    | [{\"type\":\"PRODUCT\",\"id\":1.7}]"
+    })
+    void h10_ambiguousTypesAreRejectedNotCoerced(String field, String rawJson) throws Exception {
+        com.fasterxml.jackson.databind.node.ObjectNode n = json.valueToTree(valid());
+        n.put(field, "__X__");
+        long before = campaignRepository.count();
+        assertError(admin(body(post(BASE), n.toString().replace("\"__X__\"", rawJson))), 400, "MALFORMED_JSON");
+        assertEquals(before, campaignRepository.count());
+    }
+
+    @Test
+    void h11_normalInputStillAccepted() throws Exception {
+        Map<String, Object> m = valid();
+        m.put("startAt", "2026-12-20T08:00");           // <input type="datetime-local">
+        m.put("endAt", "2099-12-20T08:00:00");
+        m.put("usageLimit", "50");
+        m.put("priority", "");
+        MvcResult r = admin(body(post(BASE), json.writeValueAsString(m)));
+        assertEquals(201, r.getResponse().getStatus(), r.getResponse().getContentAsString());
+        assertEquals(50, read(r).get("usageLimit").asInt());
+        assertTrue(read(r).get("startAt").asText().startsWith("2026-12-20T08:00"));
+    }
+
+    @Test
+    void h12_usagePageNeverOverflows() throws Exception {
+        PromotionView v = running("PERCENT", "10", null, productTarget(laptop));
+        for (String page : List.of("99999999", "2147483647", "-2147483648")) {
+            MvcResult r = admin(get(BASE + "/" + v.id() + "/usage").param("page", page));
+            assertEquals(200, r.getResponse().getStatus(), page);
+            assertEquals(0, read(r).get("rows").size());
+        }
+    }
+
     @Test
     void h07_badPathsAndMethodsNeverReturn500() throws Exception {
         assertError(admin(get(BASE + "/abc")), 400, "INVALID_PARAMETER");

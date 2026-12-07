@@ -302,8 +302,8 @@ public class CheckoutController {
                         snapshot, parseExpectedDiscount(expectedDiscount));
                 checkoutSnapshotService.consume(request.getSession(false), checkoutToken);
             }
-        } catch (IllegalStateException ex) {
-            redirectAttributes.addFlashAttribute("error", ex.getMessage());
+        } catch (IllegalStateException | org.springframework.dao.ConcurrencyFailureException ex) {
+            redirectAttributes.addFlashAttribute("error", com.laptopstore.laptopstore.Service.UserMessages.of(ex));
             // [DEMO-4F-A] Cho giao diện biết cần xác nhận lại nội dung mới (danh sách khác biệt nếu có)
             if (ex instanceof com.laptopstore.laptopstore.Service.CheckoutSnapshotService.CheckoutSnapshotMismatchException m) {
                 redirectAttributes.addFlashAttribute("checkoutChanged", true);

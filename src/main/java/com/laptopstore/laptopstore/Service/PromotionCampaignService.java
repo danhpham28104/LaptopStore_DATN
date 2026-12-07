@@ -225,7 +225,7 @@ public class PromotionCampaignService {
     @Transactional(readOnly = true)
     public PromotionView.Usage usage(Long id, int page) {
         PromotionCampaign c = load(id);
-        Page<PromotionUsage> rows = usages.findByCampaignIdOrderByIdDesc(id, PageRequest.of(Math.max(0, page), 50));
+        Page<PromotionUsage> rows = usages.findByCampaignIdOrderByIdDesc(id, PageRequest.of(Math.max(0, Math.min(page, 1_000_000)), 50));
         return new PromotionView.Usage(c.getUsedCount(), c.getUsageLimit(),
                 c.getUsageLimit() == null ? null : Math.max(0, c.getUsageLimit() - c.getUsedCount()),
                 usages.countByCampaignId(id), usages.sumUnits(id), usages.sumDiscount(id), rows.getNumber(), rows.getTotalPages(),

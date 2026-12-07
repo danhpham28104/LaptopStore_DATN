@@ -100,6 +100,22 @@ public class GlobalExceptionHandler {
         return mav;
     }
 
+    /** [DEMO-5A hardening, R8] Tranh chấp dữ liệu (hết giờ chờ khóa, deadlock): tình huống bình thường khi đông khách → 503, không phải 500. */
+    @ExceptionHandler(org.springframework.dao.ConcurrencyFailureException.class)
+    public Object handleBusy(org.springframework.dao.ConcurrencyFailureException ex, HttpServletRequest request) {
+        log.warn("[Busy] URI={} | {}", request != null ? request.getRequestURI() : "N/A", ex.getMessage());
+        String msg = com.laptopstore.laptopstore.Service.UserMessages.BUSY;
+        if (isApiRequest(request)) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(Map.of("success", false, "status", 503, "message", msg));
+        }
+        ModelAndView mav = new ModelAndView("error");
+        mav.setStatus(HttpStatus.SERVICE_UNAVAILABLE);
+        mav.addObject("statusCode", 503);
+        mav.addObject("message", msg);
+        return mav;
+    }
+
     @ExceptionHandler(Exception.class)
     public Object handleGenericException(Exception ex, HttpServletRequest request) {
         // [DEMO-4E-A] Lỗi framework đã mang sẵn mã 4xx (415 sai Content-Type, 405 sai method, 400 thiếu tham số...)

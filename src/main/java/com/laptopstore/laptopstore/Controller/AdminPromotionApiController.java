@@ -25,7 +25,7 @@ import java.util.Map;
  *
  * <p>Lỗi: {@code {"success":false,"status":400,"code":"VALIDATION_FAILED","message":"…","fieldErrors":{"name":"…"}}}.
  * Mã: {@code VALIDATION_FAILED}, {@code MALFORMED_JSON}, {@code INVALID_PARAMETER} (400) · {@code NOT_FOUND} (404) ·
- * {@code STALE_VERSION}, {@code CAMPAIGN_ACTIVE}, {@code INVALID_STATE} (409).</p>
+ * {@code STALE_VERSION}, {@code CAMPAIGN_ACTIVE}, {@code INVALID_STATE} (409) · {@code BUSY} (503, chưa làm gì – thử lại).</p>
  */
 @RestController
 @RequestMapping(value = "/admin/api/promotions", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -106,10 +106,16 @@ public class AdminPromotionApiController {
                 "Chương trình vừa được người khác thay đổi. Vui lòng tải lại trước khi lưu.", Map.of());
     }
 
+    /** [hardening R8] Hết giờ chờ khóa / deadlock: giao dịch đã rollback. (Xung đột version là lớp con, đã có handler riêng ở trên.) */
+    @ExceptionHandler(org.springframework.dao.ConcurrencyFailureException.class)
+    public ResponseEntity<Map<String, Object>> busy(org.springframework.dao.ConcurrencyFailureException ex) {
+        return error(HttpStatus.SERVICE_UNAVAILABLE, "BUSY", com.laptopstore.laptopstore.Service.UserMessages.BUSY, Map.of());
+    }
+
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<Map<String, Object>> malformed(HttpMessageNotReadableException ex) {
         return error(HttpStatus.BAD_REQUEST, "MALFORMED_JSON",
-                "Dữ liệu gửi lên không đúng định dạng JSON (ngày giờ dạng 2026-12-20T08:00:00, số không kèm ký tự).", Map.of());
+                "Dữ liệu gửi lên không đúng định dạng JSON (ngày giờ Việt Nam dạng 2026-12-20T08:00:00, không kèm Z hay múi giờ; số lượng là số nguyên).", Map.of());
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
