@@ -1,77 +1,43 @@
 package com.laptopstore.laptopstore.Service;
 
-import org.springframework.stereotype.Service;
+import com.laptopstore.laptopstore.config.DemoEnvironment;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
 
 /**
- * SMS Service - Mock để gửi OTP qua SMS
- * 
- * Ban đầu in ra console để test.
- * Sau này có thể thay bằng Twilio, AWS SNS, hay SMS API khác.
+ * Gửi SMS. CHƯA có nhà cung cấp SMS nào được tích hợp: ở máy trình diễn cô lập lời gọi chỉ được ghi nhận (mã hiện trên trang OTP demo), ngoài ra báo
+ * chưa gửi được. [DEMO-5C-0] Không bao giờ ghi mã OTP hay số điện thoại đầy đủ ra nhật ký.
  */
 @Service
 public class SmsService {
 
-    private static final Logger logger = LoggerFactory.getLogger(SmsService.class);
-
-    /**
-     * Gửi OTP qua SMS (Mock - in ra console)
-     * 
-     * Trong production, thay bằng:
-     * - Twilio: twilio.getTwilioRestClient().getMessages().create()
-     * - AWS SNS: snsClient.publish()
-     * - Tài nguyên khác
-     */
-    public void sendOtpSms(String phone, String otp) {
-        // 🔹 Mock: In ra console để test
-        String message = String.format(
-            "\n" +
-            "╔════════════════════════════════════════╗\n" +
-            "║         🔐 OTP VERIFICATION            ║\n" +
-            "╠════════════════════════════════════════╣\n" +
-            "║ Phone: %-32s ║\n" +
-            "║ OTP Code: %-29s ║\n" +
-            "║ Valid for 5 minutes                    ║\n" +
-            "║ Do not share this code with anyone     ║\n" +
-            "╚════════════════════════════════════════╝\n",
-            phone,
-            otp
-        );
-
-        logger.info(message);
-        System.out.println(message);
-
-        // 🔹 TODO: Thay bằng code Twilio/AWS SNS thật:
-        /*
-        try {
-            Twilio.init(TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN);
-            Message.creator(
-                    new PhoneNumber("+84" + phone.substring(1)),  // To number
-                    new PhoneNumber("+your-twilio-number"),      // From number
-                    "Your LaptopStore OTP: " + otp + ". Valid for 5 minutes."
-            ).create();
-            
-            logger.info("OTP sent successfully to {}", phone);
-        } catch (Exception e) {
-            logger.error("Failed to send OTP to {}: {}", phone, e.getMessage());
-            throw new RuntimeException("Failed to send OTP");
+    /** Chưa gửi được SMS: khách không thể nhận mã, đừng báo là đã gửi. */
+    public static class SmsUnavailableException extends RuntimeException {
+        SmsUnavailableException() {
+            super("Cửa hàng chưa gửi được SMS xác thực. Đơn hàng của bạn vẫn được lưu, vui lòng liên hệ cửa hàng để được hỗ trợ.");
         }
-        */
     }
 
-    /**
-     * Gửi OTP qua Email (optional - nếu muốn alternative)
-     */
-    public void sendOtpEmail(String email, String otp) {
-        String message = String.format(
-            "Your LaptopStore OTP Code is: %s\n" +
-            "Valid for 5 minutes.\n" +
-            "Do not share this code with anyone.",
-            otp
-        );
-        
-        logger.info("Email OTP to {}: {}", email, message);
-        // TODO: Integrate with EmailService nếu cần
+    private static final Logger logger = LoggerFactory.getLogger(SmsService.class);
+
+    private final DemoEnvironment environment;
+
+    public SmsService(DemoEnvironment environment) {
+        this.environment = environment;
+    }
+
+    public void requireAvailable() {
+        if (!environment.isIsolated()) throw new SmsUnavailableException();
+    }
+
+    public void sendOtpSms(String phone, String otp) {
+        requireAvailable();
+        logger.info("[SMS mô phỏng] Không gửi SMS thật tới {}", mask(phone));
+    }
+
+    /** 0901234567 → 090****567 */
+    public static String mask(String phone) {
+        return phone == null || phone.length() < 8 ? "***" : phone.substring(0, 3) + "****" + phone.substring(phone.length() - 3);
     }
 }

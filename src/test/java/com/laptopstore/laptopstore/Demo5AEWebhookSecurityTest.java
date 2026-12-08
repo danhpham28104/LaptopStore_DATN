@@ -71,7 +71,19 @@ class Demo5AEWebhookSecurityTest extends Demo5ASupport {
         ReflectionTestUtils.setField(auth, "secret", secret);
     }
 
+    /** [DEMO-5C-0] Webhook đóng thì không còn tạo được đơn chuyển khoản: tạo đơn lúc còn mở rồi trả lại đúng cấu hình của từng test. */
     private Order sepay() {
+        Object mode = ReflectionTestUtils.getField(AopTestUtils.<Object>getUltimateTargetObject(paymentService), "webhookMode");
+        Object secret = ReflectionTestUtils.getField(AopTestUtils.<Object>getUltimateTargetObject(paymentService), "webhookSecret");
+        configure("demo", TEST_DEFAULT);
+        try {
+            return newSepayOrder();
+        } finally {
+            configure((String) mode, (String) secret);
+        }
+    }
+
+    private Order newSepayOrder() {
         Order o = orderService.createOrderInstant(buyer, newProduct("W" + Math.abs(System.nanoTime() % 1_000_000), 1_000_000, 0, null, 10), null, 1,
                 "A", "B", "0901234567", PaymentMethod.SEPAY, null);
         jdbc.update("UPDATE orders SET otp_verified = true WHERE id = ?", o.getId());

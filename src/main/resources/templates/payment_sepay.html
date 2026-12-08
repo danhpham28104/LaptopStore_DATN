@@ -161,12 +161,12 @@
             transition: all 0.3s;
         }
 
-        .btn-check {
+        .btn-recheck {
             background: #667eea;
             color: white;
         }
 
-        .btn-check:hover {
+        .btn-recheck:hover {
             background: #5568d3;
             transform: translateY(-2px);
         }
@@ -232,17 +232,29 @@
         <div class="amount-value" th:text="${#numbers.formatDecimal(order.totalAmount, 0, 'COMMA', 0, 'POINT')} + ' ₫'"></div>
     </div>
 
-    <!-- Banner & Nút Mô phỏng Thanh toán SePay (CHỈ hiển thị khi app.demo.payment.enabled=true) -->
-    <div th:if="${demoPaymentEnabled}" id="demoPaymentPanel"
+    <!-- [DEMO-5C-0] Đơn không còn được chuyển khoản (đã có tiền vào, đủ, thừa, hủy, quá hạn): thay toàn bộ phần #payArea bên dưới -->
+    <div id="stopBox" class="alert alert-warning border-warning text-start mb-3" role="alert" style="display:none">
+        <div class="fw-bold mb-2" id="stopText"></div>
+        <div id="stopAmounts">
+            <div class="d-flex justify-content-between"><span>Tổng tiền đơn</span><strong id="amtTotal"></strong></div>
+            <div class="d-flex justify-content-between"><span>Đã nhận</span><strong class="text-success" id="amtReceived"></strong></div>
+            <div class="d-flex justify-content-between" id="rowMissing"><span>Còn thiếu</span><strong class="text-danger" id="amtMissing"></strong></div>
+            <div class="d-flex justify-content-between" id="rowExcess"><span>Chuyển thừa</span><strong class="text-danger" id="amtExcess"></strong></div>
+        </div>
+    </div>
+
+    <div id="payArea">
+    <!-- Chế độ trình diễn: không có QR hay tài khoản nào để chuyển tiền thật -->
+    <div th:unless="${paymentView.qrAllowed}" id="demoPaymentPanel"
          class="alert alert-warning border-warning text-start mb-3" role="alert">
         <div class="fw-bold text-uppercase mb-1">
             ⚠️ CHẾ ĐỘ THANH TOÁN MÔ PHỎNG (DEMO) – KHÔNG CHUYỂN KHOẢN THẬT
         </div>
         <p class="small mb-2">
-            Phiên trình diễn đang bật <code>app.demo.payment.enabled=true</code>. Kết quả xác nhận sẽ được gắn nhãn
+            Đây là phiên trình diễn: không có mã QR và tài khoản ngân hàng thật. Kết quả xác nhận được gắn nhãn
             <strong>GIAO DỊCH MÔ PHỎNG (DEMO)</strong> và tách biệt hoàn toàn với giao dịch ngân hàng thật.
         </p>
-        <div th:if="${!paymentExpired}" class="d-flex flex-wrap gap-2">
+        <div th:if="${demoPaymentEnabled}" class="d-flex flex-wrap gap-2">
             <form th:action="@{/payment/demo/simulate}" method="post" class="d-inline">
                 <input type="hidden" name="orderId" th:value="${order.id}">
                 <input type="hidden" name="outcome" value="SUCCESS">
@@ -259,29 +271,33 @@
                 </button>
             </form>
         </div>
-        <div th:if="${paymentExpired}" class="small text-danger fw-semibold">
-            Đơn hàng đã hết thời hạn thanh toán 15 phút.
+    </div>
+
+    <!-- Tiền thật: QR + tài khoản. Chỉ Backend mới cho phép hiện -->
+    <div th:if="${paymentView.qrAllowed}" id="realPaymentPanel">
+        <div class="qr-section">
+            <p style="color: #666; margin-bottom: 15px;">Quét mã QR để thanh toán</p>
+            <img th:src="${qrUrl}" alt="QR code thanh toán" class="qr-image" id="qrImage">
         </div>
-    </div>
-
-    <!-- QR Code -->
-    <div class="qr-section">
-        <p style="color: #666; margin-bottom: 15px;">Quét mã QR để thanh toán</p>
-        <img th:src="${qrUrl}" alt="QR code thanh toán" class="qr-image">
-    </div>
-
-    <!-- Payment Info -->
-    <div class="info-box">
-        <h5>📱 Cách thanh toán</h5>
-        <p>✓ Mở ứng dụng ngân hàng hoặc ví điện tử</p>
-        <p>✓ Chọn "Quét mã QR"</p>
-        <p>✓ Quét mã ở trên</p>
-        <p>✓ Xác nhận giao dịch đúng số tiền và nội dung chuyển khoản</p>
+        <div class="info-box">
+            <h5>📱 Cách thanh toán</h5>
+            <p>✓ Mở ứng dụng ngân hàng hoặc ví điện tử</p>
+            <p>✓ Chọn "Quét mã QR"</p>
+            <p>✓ Quét mã ở trên</p>
+            <p>✓ Xác nhận giao dịch đúng số tiền và nội dung chuyển khoản</p>
+        </div>
+        <div class="info-box" style="background: #f0f0f0; border-left-color: #666;">
+            <h5>ℹ️ Thông tin chuyển khoản</h5>
+            <p>Ngân hàng: <strong th:text="${bankCode}"></strong> | STK: <strong th:text="${vaAccount}"></strong></p>
+            <p>Nội dung: <strong th:text="${order.orderCode}"></strong></p>
+            <p>Số tiền chính xác: <strong th:text="${paymentView.totalText}"></strong></p>
+        </div>
     </div>
 
     <!-- Countdown -->
     <div class="countdown">
         Thời hạn thanh toán còn lại: <span class="time" id="countdown">--:--</span>
+    </div>
     </div>
 
     <!-- Status Check -->
@@ -301,23 +317,12 @@
 
     <!-- Action Buttons -->
     <div class="action-buttons">
-        <button type="button" class="btn-action btn-check" onclick="checkPaymentStatus(true)">
+        <button type="button" class="btn-action btn-recheck" onclick="checkPaymentStatus(true)">
             <i class="bi bi-arrow-clockwise"></i> Kiểm tra ngay
         </button>
         <a th:href="@{'/orders/' + ${order.id}}" class="btn-action btn-back text-center text-decoration-none">
             <i class="bi bi-arrow-left"></i> Xem đơn hàng
         </a>
-    </div>
-
-    <!-- Info -->
-    <div class="info-box" style="margin-top: 25px; background: #f0f0f0; border-left-color: #666;">
-        <h5>ℹ️ Thông tin chuyển khoản</h5>
-        <p th:if="${bankCode != null and !bankCode.isBlank()}">Ngân hàng: <strong th:text="${bankCode}"></strong> | STK: <strong th:text="${vaAccount}"></strong></p>
-        <p>Nội dung: <strong th:text="${order.orderCode}"></strong></p>
-        <p>Số tiền chính xác: <strong th:text="${#numbers.formatDecimal(order.totalAmount, 0, 'COMMA', 0, 'POINT')} + ' ₫'"></strong></p>
-        <p style="font-size: 12px; color: #666; margin-top: 10px;">
-            💡 Hệ thống tự động kiểm tra trạng thái mà không làm mới lại thời hạn thanh toán
-        </p>
     </div>
 
 </div>
@@ -341,13 +346,9 @@
 
     function init() {
         renderCountdown();
-        if (countdownTime <= 0) {
-            showWarning('⏰ Thời hạn thanh toán đã hết! Đơn hàng sẽ được tự động hủy.');
-            document.getElementById('statusText').textContent = 'Thời hạn thanh toán đã hết';
-            return;
-        }
         startCountdown();
-        checkPaymentStatusAuto();
+        checkInterval = setInterval(() => checkPaymentStatus(false), 5000);
+        checkPaymentStatus(false);
     }
 
     function startCountdown() {
@@ -356,21 +357,37 @@
             renderCountdown();
             if (countdownTime <= 0) {
                 clearInterval(countdownInterval);
-                clearInterval(checkInterval);
-                showWarning('⏰ Thời hạn thanh toán đã hết! Đơn hàng đã quá hạn.');
-                document.getElementById('statusText').textContent = 'Thời hạn thanh toán đã hết';
+                stopPaying('Đơn hàng đã hết thời hạn thanh toán. Vui lòng KHÔNG chuyển khoản cho đơn này.', null);
                 checkPaymentStatus(false);
             }
         }, 1000);
     }
 
-    function checkPaymentStatusAuto() {
-        checkInterval = setInterval(() => {
-            checkPaymentStatus(false);
-        }, 5000);
+    const vnd = n => Number(n || 0).toLocaleString('vi-VN') + ' ₫';
+
+    // [DEMO-5C-0] Ẩn QR, tài khoản và nút thanh toán; gỡ hẳn ảnh QR khỏi trang. Không đảo ngược: muốn thanh toán lại phải hỏi Backend bằng cách mở lại trang.
+    function stopPaying(text, data) {
+        document.getElementById('payArea').style.display = 'none';
+        document.querySelector('.amount-section').style.display = 'none'; // đừng để khách tưởng vẫn phải trả toàn bộ
+        const real = document.getElementById('realPaymentPanel');
+        if (real) real.remove();
+        document.getElementById('warningAlert').style.display = 'none';
+        document.getElementById('stopText').textContent = text;
+        const received = data ? Number(data.receivedAmount || 0) : 0;
+        document.getElementById('stopAmounts').style.display = received > 0 ? '' : 'none';
+        if (received > 0) {
+            document.getElementById('amtTotal').textContent = vnd(data.totalAmount);
+            document.getElementById('amtReceived').textContent = vnd(received);
+            document.getElementById('amtMissing').textContent = vnd(data.missingAmount);
+            document.getElementById('amtExcess').textContent = vnd(data.excessAmount);
+            document.getElementById('rowMissing').classList.toggle('d-none', !(data.missingAmount > 0));
+            document.getElementById('rowExcess').classList.toggle('d-none', !(data.excessAmount > 0));
+        }
+        document.getElementById('stopBox').style.display = 'block';
+        document.getElementById('statusText').textContent = received > 0 ? 'Đang chờ cửa hàng đối soát' : 'Đã dừng thanh toán';
     }
 
-    // Polling JSON thuần — KHÔNG gọi location.reload(), KHÔNG gia hạn lại paymentDeadline
+    // Polling JSON thuần — KHÔNG gọi location.reload(), KHÔNG gia hạn lại paymentDeadline. Mọi quyết định và số tiền do Backend trả về.
     function checkPaymentStatus(showPendingHint) {
         const spinner = document.getElementById('spinner');
         if (spinner) spinner.style.display = 'inline-block';
@@ -379,29 +396,30 @@
             method: 'GET',
             headers: { 'Accept': 'application/json' }
         })
-        .then(response => response.json())
+        .then(response => {
+            if (!response.ok || response.redirected) throw new Error('HTTP ' + response.status);
+            return response.json();
+        })
         .then(data => {
             if (spinner) spinner.style.display = 'none';
+            document.getElementById('warningAlert').style.display = 'none';
             if (typeof data.remainingSeconds === 'number') {
                 countdownTime = data.remainingSeconds;
                 renderCountdown();
             }
-            if (data.paid) {
+            if (data.paid && !data.customerNotice) {
                 showSuccess(data.simulatedDemo);
-            } else if (data.expired) {
-                clearInterval(checkInterval);
+            } else if (data.payable !== true) {
                 clearInterval(countdownInterval);
-                showWarning('⏰ Thời hạn thanh toán đã hết và đơn hàng đã bị hủy.');
-                document.getElementById('statusText').textContent = 'Đơn hàng đã hết hạn thanh toán';
-            } else if (data.reconciliationNote) {
-                showWarning('⚠️ ' + data.reconciliationNote);
+                if (data.expired) clearInterval(checkInterval);
+                stopPaying(data.customerNotice || 'Đơn hàng không còn được thanh toán trực tuyến. Vui lòng KHÔNG chuyển khoản.', data);
             } else if (showPendingHint) {
-                showWarning('⏳ Hệ thống chưa ghi nhận giao dịch thanh toán khớp số tiền.');
+                showWarning('⏳ Hệ thống chưa ghi nhận giao dịch nào cho đơn này.');
             }
         })
-        .catch(error => {
+        .catch(() => {
             if (spinner) spinner.style.display = 'none';
-            console.error('Lỗi kiểm tra trạng thái thanh toán:', error);
+            showWarning('⚠️ Chưa kiểm tra được trạng thái thanh toán. Nếu bạn đã chuyển khoản, vui lòng KHÔNG chuyển lại.');
         });
     }
 
@@ -428,6 +446,7 @@
     }
 
     window.addEventListener('load', init);
+    window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); }); // bấm Back: không dùng lại trang QR cũ trong bộ nhớ trình duyệt
 </script>
 
 </body>

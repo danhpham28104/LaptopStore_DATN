@@ -46,6 +46,7 @@ public class PaymentWebhookController {
     @Autowired private PaymentStatusCheckService paymentStatusCheckService;
     @Autowired private PaymentService paymentService;
     @Autowired private com.laptopstore.laptopstore.Service.SepayWebhookAuthenticator webhookAuthenticator;
+    @Autowired private com.laptopstore.laptopstore.Service.OnlinePaymentGate onlinePaymentGate;
     @Autowired private PaymentRepository paymentRepository;
     @Autowired private OrderRepository orderRepository;
     @Autowired private OrderService orderService;
@@ -218,6 +219,15 @@ public class PaymentWebhookController {
         body.put("expired", expired);
         body.put("awaitingReconciliation", awaiting);
         body.put("remainingSeconds", remainingSeconds);
+        // [DEMO-5C-0] Trang đang mở dựa vào đây để ẩn QR; mọi số tiền do Backend tính
+        com.laptopstore.laptopstore.Service.OnlinePaymentGate.View view = onlinePaymentGate.view(fresh);
+        body.put("payable", view.payable());
+        body.put("qrAllowed", view.qrAllowed());
+        body.put("totalAmount", view.total());
+        body.put("receivedAmount", view.received());
+        body.put("missingAmount", view.missing());
+        body.put("excessAmount", view.excess());
+        body.put("customerNotice", view.notice() != null ? view.notice() : "");
         body.put("simulatedDemo", payment != null && payment.isSimulatedDemo());
         body.put("reconciliationNote", payment != null && payment.getReconciliationNote() != null ? payment.getReconciliationNote() : "");
         return ResponseEntity.ok(body);

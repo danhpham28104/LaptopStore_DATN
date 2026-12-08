@@ -232,6 +232,7 @@ class Demo5AConcurrencyTest extends Demo5ASupport {
         String sql = product.equals("H2")
                 ? "SELECT COUNT(*) FROM INFORMATION_SCHEMA.SESSIONS WHERE BLOCKER_ID IS NOT NULL"
                 : "SELECT COUNT(*) FROM information_schema.innodb_trx WHERE trx_state = 'LOCK WAIT'";
+        java.util.concurrent.locks.LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(150)); // InnoDB lưu đệm innodb_trx 0,1 giây: đọc ngay có thể thấy phiên bị chặn của test TRƯỚC và tưởng kịch bản đã dựng xong
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
         Integer blocked = 0;
         while (System.nanoTime() < deadline) {

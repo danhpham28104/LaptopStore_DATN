@@ -1,5 +1,6 @@
 package com.laptopstore.laptopstore.Service;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -40,9 +41,12 @@ public class PaymentService {
     @Value("${payment.sepay.webhook.mode:disabled}")
     private String webhookMode = "disabled";
 
+    @Autowired(required = false) // null chỉ trong unit test thuần -> coi như không phải môi trường demo
+    private com.laptopstore.laptopstore.config.DemoEnvironment environment;
+
     /** [DEMO-5A-E] Đang nhận tiền thật thì nút mô phỏng luôn tắt, kể cả khi cờ demo bị bật nhầm: không ai được "trả tiền" miễn phí. */
     public boolean isDemoPaymentEnabled() {
-        return demoPaymentEnabled && !"sepay".equalsIgnoreCase(webhookMode == null ? "" : webhookMode.trim());
+        return demoPaymentEnabled && environment != null && environment.isIsolated() && !"sepay".equalsIgnoreCase(webhookMode == null ? "" : webhookMode.trim());
     }
 
     public String getVaAccount() {

@@ -23,6 +23,9 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class OrderControllerTest {
 
+    @Mock
+    private com.laptopstore.laptopstore.Service.OnlinePaymentGate onlinePaymentGate;
+
     @Mock private OrderService orderService;
     @Mock private UserService userService;
     @Mock private OrderStatusHistoryRepository orderStatusHistoryRepository;

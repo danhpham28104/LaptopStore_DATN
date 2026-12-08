@@ -164,12 +164,16 @@
                   <label class="form-check-label" for="cod">Thanh toán khi nhận hàng (COD)</label>
                 </div>
 
-                <!-- ⭐ SePay -->
-                <div class="form-check mb-2">
+                <!-- ⭐ SePay – [DEMO-5C-0] chỉ khi Backend cho phép (OnlinePaymentGate); Backend vẫn chặn lại lúc đặt hàng -->
+                <div class="form-check mb-2" th:if="${onlinePaymentMode != 'CLOSED'}">
                   <input class="form-check-input" type="radio" id="sepay" name="paymentMethod" value="SEPAY">
                   <label class="form-check-label" for="sepay">
                     Thanh toán chuyển khoản QR qua <span class="badge bg-primary ms-1"><i class="bi bi-qr-code-scan me-1"></i>SePay VietQR</span>
+                    <span class="badge bg-warning text-dark ms-1" th:if="${onlinePaymentMode == 'DEMO'}">MÔ PHỎNG – không chuyển tiền thật</span>
                   </label>
+                </div>
+                <div class="alert alert-secondary small mb-0" id="sepayClosedNotice" role="status" th:unless="${onlinePaymentMode != 'CLOSED'}">
+                  <i class="bi bi-info-circle me-1"></i>Chuyển khoản QR đang tạm đóng. Bạn vẫn đặt hàng được với hình thức thanh toán khi nhận hàng (COD).
                 </div>
 
               </div>

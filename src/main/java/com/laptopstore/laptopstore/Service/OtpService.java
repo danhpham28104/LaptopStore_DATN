@@ -29,6 +29,7 @@ public class OtpService {
 
     @Autowired private OtpRepository otpRepository;
     @Autowired private SmsService smsService;
+    @Autowired private com.laptopstore.laptopstore.config.DemoEnvironment environment;
     @Autowired private PasswordEncoder passwordEncoder;
 
     @Value("${otp.length:6}")
@@ -59,8 +60,9 @@ public class OtpService {
         }
     }
 
+    /** [DEMO-5C-0] Cờ demo chỉ có tác dụng trên máy trình diễn cô lập. */
     public boolean isDemoModeEnabled() {
-        return demoOtpEnabled;
+        return demoOtpEnabled && environment.isIsolated();
     }
 
     /**
@@ -105,6 +107,7 @@ public class OtpService {
             throw new OtpValidationException("Số điện thoại người nhận không hợp lệ (cần đúng 10 chữ số bắt đầu bằng 0).");
         }
 
+        smsService.requireAvailable(); // không gửi được thì không tạo mã, cũng không bảo khách "mã cũ còn hiệu lực"
         Optional<OtpVerification> existingOtp = (orderId != null)
                 ? otpRepository.findLatestByPhoneAndOrderId(phone, orderId)
                 : otpRepository.findLatestByPhone(phone);
@@ -121,7 +124,7 @@ public class OtpService {
                     }
                     long expiresIn = existing.getExpiryTime() != null
                             ? Math.max(0, ChronoUnit.SECONDS.between(now, existing.getExpiryTime())) : 0;
-                    return new OtpSendResult(demoOtpEnabled, null, phone, true, secondsWait,
+                    return new OtpSendResult(isDemoModeEnabled(), null, phone, true, secondsWait,
                             existing.getId(), expiresIn, "SENT".equals(existing.getStatus()));
                 }
             }
@@ -144,9 +147,10 @@ public class OtpService {
         otpRepository.save(otpRecord);
 
         smsService.sendOtpSms(phone, otp);
-        logger.info("OTP generated for orderId={} | phone={} | demoMode={}", orderId, phone, demoOtpEnabled);
+        boolean demo = isDemoModeEnabled();
+        logger.info("OTP generated for orderId={} | phone={} | demoMode={}", orderId, SmsService.mask(phone), demo);
 
-        return new OtpSendResult(demoOtpEnabled, demoOtpEnabled ? otp : null, phone, false, otpResendWaitSeconds,
+        return new OtpSendResult(demo, demo ? otp : null, phone, false, otpResendWaitSeconds,
                 otpRecord.getId(), otpExpiryMinutes * 60L, true);
     }
 
@@ -207,7 +211,7 @@ public class OtpService {
         otp.setVerifiedAt(LocalDateTime.now());
         otpRepository.save(otp);
 
-        logger.info("OTP verified successfully for orderId={} | phone={}", orderId, phone);
+        logger.info("OTP verified successfully for orderId={} | phone={}", orderId, SmsService.mask(phone));
         return true;
     }
 

@@ -220,6 +220,9 @@ public class OtpController {
         } catch (OtpValidationException e) {
             return ResponseEntity.badRequest()
                     .body(Map.of("success", false, "message", e.getMessage()));
+        } catch (com.laptopstore.laptopstore.Service.SmsService.SmsUnavailableException e) {
+            return ResponseEntity.status(503)
+                    .body(Map.of("success", false, "message", e.getMessage()));
         } catch (Exception e) {
             return ResponseEntity.status(500)
                     .body(Map.of("success", false, "message", "Không gửi được OTP. Vui lòng thử lại sau."));

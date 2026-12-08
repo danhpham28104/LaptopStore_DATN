@@ -440,11 +440,9 @@
   // ========== Send OTP ==========
   async function sendOtp() {
     try {
-      const response = await fetch(`/otp/send?phone=${encodeURIComponent(phone)}&orderId=${encodeURIComponent(orderId)}`, {
+      const response = await fetch('/otp/send', { // [DEMO-5C-0] không để số điện thoại trên URL (nhật ký truy cập ghi lại URL); Backend tự lấy SĐT của đơn
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        }
+        body: new URLSearchParams({ orderId })
       });
 
       const data = await response.json();
@@ -508,8 +506,9 @@
     if (!resendAllowed) return;
 
     try {
-      const response = await fetch(`/otp/resend?phone=${encodeURIComponent(phone)}&orderId=${encodeURIComponent(orderId)}`, {
-        method: 'POST'
+      const response = await fetch('/otp/resend', {
+        method: 'POST',
+        body: new URLSearchParams({ orderId })
       });
 
       const data = await response.json();

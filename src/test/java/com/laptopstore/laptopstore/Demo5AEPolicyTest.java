@@ -134,6 +134,7 @@ class Demo5AEPolicyTest extends Demo5ASupport {
                 jdbc.queryForList("SELECT id FROM orders WHERE id = ? FOR UPDATE", o.getId());
                 for (Callable<Object> job : List.of(a, b)) {
                     fs.add(pool.submit(job));
+                    if (!h2) LockSupport.parkNanos(150_000_000); // InnoDB lưu đệm innodb_trx 0,1 giây
                     long end = System.nanoTime() + 10_000_000_000L;
                     while (jdbc.queryForObject(blocked, Integer.class) < fs.size()) {
                         if (System.nanoTime() > end) throw new AssertionError("Kịch bản không được dựng đúng");

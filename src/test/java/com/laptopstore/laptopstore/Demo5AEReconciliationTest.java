@@ -173,6 +173,7 @@ class Demo5AEReconciliationTest extends Demo5ASupport {
     private void waitBlocked(int n) {
         String sql = h2() ? "SELECT COUNT(*) FROM INFORMATION_SCHEMA.SESSIONS WHERE BLOCKER_ID IS NOT NULL"
                 : "SELECT COUNT(*) FROM information_schema.innodb_trx WHERE trx_state = 'LOCK WAIT'";
+        if (!h2()) LockSupport.parkNanos(150_000_000); // InnoDB lưu đệm innodb_trx 0,1 giây: đọc ngay có thể thấy phiên bị chặn của test TRƯỚC và tưởng kịch bản đã dựng xong
         long end = System.nanoTime() + 10_000_000_000L;
         while (System.nanoTime() < end) {
             if (jdbc.queryForObject(sql, Integer.class) >= n) return;

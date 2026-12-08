@@ -25,6 +25,7 @@ import java.util.List;
 @RequestMapping("/orders")
 public class OrderController {
 
+    @Autowired private com.laptopstore.laptopstore.Service.OnlinePaymentGate onlinePaymentGate;
     @Autowired
     private OrderService orderService;
     @Autowired
@@ -105,6 +106,8 @@ public class OrderController {
         if (order.getPayment() != null) {
             model.addAttribute("payment", order.getPayment());
         }
+
+        model.addAttribute("paymentView", onlinePaymentGate.view(order));
 
         model.addAttribute("isEligibleForReturn", orderService.isOrderEligibleForReturn(order));
         model.addAttribute("returnWindowDays", orderService.getReturnWindowDays());

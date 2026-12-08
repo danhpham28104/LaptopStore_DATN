@@ -80,6 +80,12 @@ public class SepayWebhookAuthenticator {
                 || (secret.length() >= MIN_SECRET && secret.chars().distinct().count() >= 8 && !TEST_ONLY.matcher(secret).matches());
     }
 
+    /** Đang đặt ở chế độ tiền thật (chưa chắc đã cấu hình đúng – xem {@link #isOpen()}). */
+    public boolean isRealMoney() { return mode() == Mode.SEPAY; }
+
+    /** Webhook có thể nhận và xác thực giao dịch. */
+    public boolean isOpen() { return open(); }
+
     /** Endpoint phụ /api/sepay/webhook có payload không phải của SePay: chỉ phục vụ demo, đóng khi nhận tiền thật. */
     public boolean legacyEndpointAllowed() {
         return mode() != Mode.SEPAY;

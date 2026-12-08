@@ -32,6 +32,7 @@ public class CheckoutController {
     @Autowired private UserRepository userRepository;
     @Autowired private AddressService addressService;
     @Autowired private PaymentService paymentService;
+    @Autowired private com.laptopstore.laptopstore.Service.OnlinePaymentGate onlinePaymentGate;
     @Autowired private com.laptopstore.laptopstore.Service.AnalyticsEventService analyticsEventService;
 
     /**  Trang checkout chính — thanh toán toàn giỏ hàng */
@@ -72,6 +73,7 @@ public class CheckoutController {
                 checkoutSnapshotService.create(request.getSession(), user, cart);
         model.addAttribute("checkoutToken", snapshot.getToken());
         model.addAttribute("checkoutSnapshot", snapshot);
+        model.addAttribute("onlinePaymentMode", onlinePaymentGate.mode().name());
         model.addAttribute("pageTitle", "Thanh toán – LaptopStore");
 
         // 🔹 Track BEGIN_CHECKOUT
@@ -166,6 +168,7 @@ public class CheckoutController {
         model.addAttribute("selectedVariant", selectedVariant); //  để hiển thị trong tóm tắt đơn hàng
         model.addAttribute("variants", product.getVariants());
         model.addAttribute("brand", product.getBrand());
+        model.addAttribute("onlinePaymentMode", onlinePaymentGate.mode().name());
         model.addAttribute("pageTitle", "Mua ngay – " + product.getName());
 
         return "checkout_buynow";
@@ -312,6 +315,11 @@ public class CheckoutController {
                 redirectAttributes.addFlashAttribute("checkoutChanged", true);
             }
             if (productId != null) {
+                // [DEMO-5C-0] Chuyển khoản đang đóng: quay lại đúng trang Mua ngay để chọn COD
+                if (ex instanceof com.laptopstore.laptopstore.Service.OnlinePaymentGate.OnlinePaymentClosedException) {
+                    String url = "redirect:/checkout/buy-now?productId=" + productId + "&quantity=" + quantity;
+                    return variantId != null ? url + "&variantId=" + variantId : url;
+                }
                 // [DEMO-4F-B] Giá đổi dưới khóa -> quay lại trang Mua ngay (khóa mới) với cảnh báo đổi giá như DEMO-2
                 if (ex instanceof com.laptopstore.laptopstore.Service.CheckoutSnapshotService.CheckoutSnapshotMismatchException) {
                     redirectAttributes.addFlashAttribute("priceChangeWarning", ex.getMessage());
@@ -373,44 +381,29 @@ public class CheckoutController {
         return new BigDecimal(v);
     }
 
+    /** Trang thanh toán trực tuyến của một đơn. [DEMO-5C-0] Đơn không còn được thanh toán thì về trang chi tiết – nơi nói rõ lý do và số tiền. */
     @GetMapping("/sepay")
     public String sepayPayment(@RequestParam Long orderId, Model model, Principal principal) {
         if (principal == null) return "redirect:/login";
 
-        Order order = orderService.getOrderById(orderId)
-                .orElseThrow(() -> new RuntimeException("Không tìm thấy đơn hàng"));
-
         // 🛡️ BẢO MẬT: Kiểm tra quyền sở hữu đơn hàng
-        if (order.getUser() == null || !order.getUser().getUsername().equals(principal.getName())) {
+        Order order = orderService.getOrderById(orderId).orElse(null);
+        if (order == null || order.getUser() == null || !order.getUser().getUsername().equals(principal.getName())) {
             return "redirect:/orders?error=unauthorized";
         }
 
         // 🔹 Kiểm tra OTP đã xác thực hay chưa
-        if (!order.getOtpVerified()) {
+        if (!Boolean.TRUE.equals(order.getOtpVerified())) {
             return "redirect:/otp/verify?orderId=" + orderId;
         }
 
-        // Nếu đơn đã thanh toán xong -> chuyển thẳng tới chi tiết đơn hàng
-        if (order.getPayment() != null && order.getPayment().getStatus() != null && order.getPayment().getStatus().isPaid()) {
+        com.laptopstore.laptopstore.Service.OnlinePaymentGate.View view = onlinePaymentGate.view(order);
+        if (!view.payable()) {
             return "redirect:/orders/" + orderId;
         }
 
-        // [DEMO-5A-E, D-7] Đã có tiền vào nhưng chưa khớp: không mời quét lại QR với TOÀN BỘ số tiền; cửa hàng sẽ đối soát
-        if (com.laptopstore.laptopstore.Service.PaymentReconciliation.awaiting(order)) {
-            return "redirect:/orders/" + orderId;
-        }
-
-        // Nếu đơn đã hủy -> chuyển về chi tiết đơn hàng
-        if (order.getOrderStatus() == com.laptopstore.laptopstore.enums.OrderStatus.DA_HUY) {
-            return "redirect:/orders/" + orderId;
-        }
-
-        // 🔹 Tạo QR code thanh toán đọc từ cấu hình payment.sepay.*
-        String orderCode = order.getOrderCode();
-        String qrUrl = paymentService.generatePaymentQR(
-                order.getTotalAmount().longValue(),
-                orderCode
-        );
+        // Số tiền trong QR do Backend tính ngay lúc hiển thị; chế độ demo không có QR/tài khoản nào để chuyển tiền
+        String qrUrl = view.qrAllowed() ? paymentService.generatePaymentQR(view.total().longValueExact(), order.getOrderCode()) : null;
 
         // 🔹 CHỈ khởi tạo paymentDeadline lần đầu khi còn null (KHÔNG gia hạn lại mỗi lần refresh/polling!)
         boolean needSave = false;
@@ -418,38 +411,26 @@ public class CheckoutController {
             order.setPaymentDeadline(java.time.LocalDateTime.now().plusMinutes(paymentService.getPaymentDeadlineMinutes()));
             needSave = true;
         }
-        if (order.getPayment() != null && (order.getPayment().getQrCodeUrl() == null || order.getPayment().getQrCodeUrl().isBlank())) {
+        if (qrUrl != null && (order.getPayment().getQrCodeUrl() == null || order.getPayment().getQrCodeUrl().isBlank())) {
             order.getPayment().setQrCodeUrl(qrUrl);
-            order.getPayment().setQrCodeData(paymentService.generateQrData(
-                    order.getTotalAmount().longValue(),
-                    orderCode
-            ));
+            order.getPayment().setQrCodeData(paymentService.generateQrData(view.total().longValueExact(), order.getOrderCode()));
             needSave = true;
         }
         if (needSave) {
             orderService.saveOrder(order);
         }
 
-        long remainingSeconds = 0;
-        if (order.getPaymentDeadline() != null) {
-            remainingSeconds = Math.max(0L, java.time.Duration.between(java.time.LocalDateTime.now(), order.getPaymentDeadline()).getSeconds());
-        }
-
         model.addAttribute("order", order);
+        model.addAttribute("paymentView", view);
         model.addAttribute("qrUrl", qrUrl);
-        model.addAttribute("remainingSeconds", remainingSeconds);
-        model.addAttribute("paymentExpired", remainingSeconds <= 0);
+        model.addAttribute("remainingSeconds", Math.max(0L, java.time.Duration.between(java.time.LocalDateTime.now(), order.getPaymentDeadline()).getSeconds()));
         model.addAttribute("demoPaymentEnabled", paymentService.isDemoPaymentEnabled());
-        model.addAttribute("bankCode", paymentService.getBankCode());
-        model.addAttribute("vaAccount", paymentService.getVaAccount());
-        model.addAttribute("pageTitle", "Thanh toán SePay – " + orderCode);
+        if (qrUrl != null) {
+            model.addAttribute("bankCode", paymentService.getBankCode());
+            model.addAttribute("vaAccount", paymentService.getVaAccount());
+        }
+        model.addAttribute("pageTitle", "Thanh toán SePay – " + order.getOrderCode());
 
         return "payment_sepay";
     }
-
-
-
-
-
-
 }

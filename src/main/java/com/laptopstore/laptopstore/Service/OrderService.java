@@ -77,6 +77,14 @@ public class OrderService {
     @jakarta.persistence.PersistenceContext private jakarta.persistence.EntityManager entityManager;
 
 
+    /** [DEMO-5C-0] null chỉ trong unit test Mockito thuần. */
+    @Autowired(required = false) private OnlinePaymentGate onlinePaymentGate;
+
+    /** [DEMO-5C-0] Mọi đường tạo đơn đều qua đây: chưa nhận được chuyển khoản thì không tạo đơn chờ chuyển khoản. */
+    private void requireOnlinePaymentAllowed(PaymentMethod method) {
+        if (onlinePaymentGate != null) onlinePaymentGate.requireAllowed(method);
+    }
+
     @Value("${order.return-window-days:7}")
     private int returnWindowDays = 7;
 
@@ -869,6 +877,7 @@ public class OrderService {
             com.laptopstore.laptopstore.dto.CheckoutSnapshot expected,
             BigDecimal expectedDiscount
     ) {
+        requireOnlinePaymentAllowed(paymentMethod);
         // [DEMO-4E-A] Khóa giỏ hàng: hai request đặt hàng trùng nhau (double-click/F5) chạy tuần tự,
         // request sau thấy giỏ đã trống -> không tạo đơn thứ hai, không giữ kho/trừ voucher lần hai.
         Cart staleOrLocked = cartRepository.findByUserIdForUpdate(user.getId())
@@ -1125,6 +1134,7 @@ public class OrderService {
         if (user == null) throw new RuntimeException("Người dùng không hợp lệ");
         if (product == null) throw new RuntimeException("Sản phẩm không tồn tại");
         if (quantity < 1) throw new IllegalArgumentException("Số lượng đặt hàng phải lớn hơn hoặc bằng 1!");
+        requireOnlinePaymentAllowed(paymentMethod);
 
         // [DEMO-4F-B] Product/Variant truyền vào do controller nạp (OSIV) có thể cũ; FOR UPDATE trên thực thể đang được
         // quản lý không nạp lại trạng thái -> giữ kho ghi đè giá trị cũ (mất cập nhật khi 2 người mua cùng lúc).

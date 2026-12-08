@@ -14,6 +14,10 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
 
+/**
+ * Dữ liệu mẫu. [DEMO-5C-0] Chính sách: CHỈ TẠO, KHÔNG BAO GIỜ SỬA bản ghi đã có – khởi động lại không được đảo ngược việc cửa hàng đã làm (sửa, tắt, dùng
+ * hết, xóa). Voucher mẫu chỉ được tạo một lần duy nhất khi database còn trống, để voucher đã xóa không sống lại.
+ */
 @Configuration
 @RequiredArgsConstructor
 @ConditionalOnProperty(prefix = "app.seed", name = "demo", havingValue = "true")
@@ -29,23 +33,24 @@ public class DemoDataSeeder {
     @Bean
     CommandLineRunner seedDemoData() {
         return args -> {
+            boolean newDatabase = productRepository.count() == 0 && voucherRepository.count() == 0;
 
             /* ===================== 1. ROLES ===================== */
-            Role roleAdmin = upsertRole("ROLE_ADMIN", "Administrator");
-            Role roleUser  = upsertRole("ROLE_USER", "Normal user");
+            Role roleAdmin = createRoleIfMissing("ROLE_ADMIN", "Administrator");
+            Role roleUser  = createRoleIfMissing("ROLE_USER", "Normal user");
 
             /* ===================== 2. ADMIN ===================== */
-            upsertAdmin(roleAdmin);
+            createAdminIfMissing(roleAdmin);
 
             /* ===================== 3. BRANDS ===================== */
-            Brand dell   = upsertBrand("Dell", "dell.png", "Laptop Dell chính hãng");
-            Brand hp     = upsertBrand("HP", "hp.png", "Laptop HP chính hãng");
-            Brand lenovo = upsertBrand("Lenovo", "lenovo.png", "Laptop Lenovo");
-            Brand asus   = upsertBrand("ASUS", "asus.png", "Laptop ASUS");
-            Brand acer   = upsertBrand("Acer", "acer.png", "Laptop Acer");
-            Brand msi    = upsertBrand("MSI", "msi.png", "Laptop MSI");
-            Brand apple  = upsertBrand("Apple", "apple.png", "MacBook chính hãng");
-            Brand lg     = upsertBrand("LG", "lg.png", "Laptop LG Gram");
+            Brand dell   = createBrandIfMissing("Dell", "dell.png", "Laptop Dell chính hãng");
+            Brand hp     = createBrandIfMissing("HP", "hp.png", "Laptop HP chính hãng");
+            Brand lenovo = createBrandIfMissing("Lenovo", "lenovo.png", "Laptop Lenovo");
+            Brand asus   = createBrandIfMissing("ASUS", "asus.png", "Laptop ASUS");
+            Brand acer   = createBrandIfMissing("Acer", "acer.png", "Laptop Acer");
+            Brand msi    = createBrandIfMissing("MSI", "msi.png", "Laptop MSI");
+            Brand apple  = createBrandIfMissing("Apple", "apple.png", "MacBook chính hãng");
+            Brand lg     = createBrandIfMissing("LG", "lg.png", "Laptop LG Gram");
 
             /* ===================== 4. PRODUCTS ===================== */
 
@@ -304,7 +309,7 @@ public class DemoDataSeeder {
             );
 
             /* ===================== 5. VOUCHERS ===================== */
-            upsertVoucher(
+            if (newDatabase) createVoucher(
                     "WELCOME10",
                     new BigDecimal("10"),
                     "PERCENT",
@@ -318,63 +323,38 @@ public class DemoDataSeeder {
         };
     }
 
-    private Role upsertRole(String name, String description) {
-        return roleRepository.findByName(name)
-                .map(r -> {
-                    r.setDescription(description);
-                    return roleRepository.save(r);
-                })
-                .orElseGet(() -> {
-                    Role r = new Role();
-                    r.setName(name);
-                    r.setDescription(description);
-                    return roleRepository.save(r);
-                });
+    private Role createRoleIfMissing(String name, String description) {
+        return roleRepository.findByName(name).orElseGet(() -> {
+            Role r = new Role();
+            r.setName(name);
+            r.setDescription(description);
+            return roleRepository.save(r);
+        });
     }
 
-private void upsertAdmin(Role adminRole) {
-    User admin = userRepository.findByUsername("admin")
-            .orElseGet(() -> {
-                User u = new User();
-                u.setUsername("admin");
-                u.setEmail("admin@techstore.com");
-                return u;
-            });
-
-    boolean isNew = (admin.getId() == null);
-    if (isNew) {
+    private void createAdminIfMissing(Role adminRole) {
+        if (userRepository.findByUsername("admin").isPresent()) return;
+        User admin = new User();
+        admin.setUsername("admin");
+        admin.setEmail("admin@techstore.com");
         admin.setFullName("Administrator");
         admin.setPhone("0000000000");
         admin.setPassword(passwordEncoder.encode("admin123"));
-    } else if (admin.getPassword() == null || admin.getPassword().isBlank()) {
-        admin.setPassword(passwordEncoder.encode("admin123"));
-    }
-    admin.setDeleted(false);
-    admin.setEnabled(true);
-
-    if (admin.getRoles() == null || admin.getRoles().stream().noneMatch(r -> "ROLE_ADMIN".equalsIgnoreCase(r.getName()))) {
+        admin.setDeleted(false);
+        admin.setEnabled(true);
         admin.setRoles(Set.of(adminRole));
+        userRepository.save(admin);
     }
-    userRepository.save(admin);
-}
 
-
-    private Brand upsertBrand(String name, String logoFileName, String description) {
-        return brandRepository.findByName(name)
-                .map(b -> {
-                    b.setLogo(logoFileName);
-                    b.setDescription(description);
-                    b.setActive(true);
-                    return brandRepository.save(b);
-                })
-                .orElseGet(() -> {
-                    Brand b = new Brand();
-                    b.setName(name);
-                    b.setLogo(logoFileName);
-                    b.setDescription(description);
-                    b.setActive(true);
-                    return brandRepository.save(b);
-                });
+    private Brand createBrandIfMissing(String name, String logoFileName, String description) {
+        return brandRepository.findByName(name).orElseGet(() -> {
+            Brand b = new Brand();
+            b.setName(name);
+            b.setLogo(logoFileName);
+            b.setDescription(description);
+            b.setActive(true);
+            return brandRepository.save(b);
+        });
     }
 
     private static record VariantSpec(String color, String storage, int stock, String image) {}
@@ -439,7 +419,7 @@ private void upsertAdmin(Role adminRole) {
         productRepository.save(p);
     }
 
-    private void upsertVoucher(
+    private void createVoucher(
             String code,
             BigDecimal discountValue,
             String discountType,
@@ -450,13 +430,8 @@ private void upsertAdmin(Role adminRole) {
             boolean active,
             String description
     ) {
-        Voucher v = voucherRepository.findByCode(code)
-                .orElseGet(() -> {
-                    Voucher nv = new Voucher();
-                    nv.setCode(code);
-                    return nv;
-                });
-
+        Voucher v = new Voucher();
+        v.setCode(code);
         v.setDiscountValue(discountValue);
         v.setDiscountType(discountType);
         v.setMinOrderValue(minOrderValue);

@@ -28,7 +28,8 @@ public class EmailService {
     public void sendEmail(String to, String subject, String contentText) {
         try {
             if (sendGridKey == null || sendGridKey.isBlank() || "MOCK_KEY".equals(sendGridKey)) {
-                log.info("📧 [MOCK EMAIL] To: {} | Subject: {}\nContent:\n{}", to, subject, contentText);
+                // [DEMO-5C-0] Nội dung có thể chứa mã đặt lại mật khẩu: không ghi ra nhật ký
+                log.info("📧 [MOCK EMAIL] To: {} | Subject: {}", mask(to), subject);
                 return;
             }
 
@@ -44,10 +45,15 @@ public class EmailService {
             request.setBody(mail.build());
 
             sg.api(request);
-            log.info("✅ SendGrid Email sent to {}", to);
+            log.info("✅ SendGrid Email sent to {}", mask(to));
         } catch (Exception e) {
-            log.error("❌ Error sending email to {}: {}", to, e.getMessage());
+            log.error("❌ Error sending email to {}: {}", mask(to), e.getMessage());
         }
+    }
+
+    private static String mask(String email) {
+        int at = email == null ? -1 : email.indexOf('@');
+        return at < 1 ? "***" : email.charAt(0) + "***" + email.substring(at);
     }
 
     @Async
