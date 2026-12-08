@@ -32,8 +32,11 @@ public class BusinessAnalysisService {
         AnalysisException(int status, String code, String message) { super(message); this.status = status; this.code = code; }
     }
 
-    /** @param period THIS_MONTH | LAST_7 | LAST_30 | LAST_MONTH | THIS_QUARTER | CUSTOM (kèm from, to) */
-    public record PreviewRequest(String mode, String period, String from, String to, String question) {}
+    /**
+     * @param period  THIS_MONTH | LAST_7 | LAST_30 | LAST_MONTH | THIS_QUARTER | CUSTOM (kèm from, to)
+     * @param replace chỉ dùng cho lịch sử: đây là lần đổi kỳ của bản xem trước vừa hiện
+     */
+    public record PreviewRequest(String mode, String period, String from, String to, String question, Boolean replace) {}
 
     /**
      * @param token    vé để gửi; {@code null} = không gửi được (chưa cấu hình Gemini hoặc chưa đủ dữ liệu)

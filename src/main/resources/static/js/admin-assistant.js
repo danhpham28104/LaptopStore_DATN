@@ -26,8 +26,16 @@
     log.append(row);
     return b;
   }
-  function toBottom() { log.scrollTop = log.scrollHeight; }
-  function toTopOf(b) { log.scrollTop = Math.max(0, b.parentElement.offsetTop - log.offsetTop - 70); } // câu trả lời dài: đọc từ đầu
+  let quiet = false; // đang dựng lại lịch sử: không cuộn theo từng tin
+  function toBottom() { if (!quiet) log.scrollTop = log.scrollHeight; }
+  function toTopOf(b) { if (!quiet) log.scrollTop = Math.max(0, b.parentElement.offsetTop - log.offsetTop - 70); } // câu trả lời dài: đọc từ đầu
+
+  /** Thời gian gửi/nhận. Đặt bằng thuộc tính nên không lẫn vào nội dung khi sao chép. */
+  function stamp(b, at) {
+    const d = at ? new Date(at) : new Date(), two = n => String(n).padStart(2, '0'), today = d.toDateString() === new Date().toDateString();
+    b.dataset.time = two(d.getHours()) + ':' + two(d.getMinutes()) + (today ? '' : ' ' + two(d.getDate()) + '/' + two(d.getMonth() + 1));
+    return b;
+  }
 
   function button(cls, text) {
     const c = el('button', cls, text);
@@ -53,8 +61,8 @@
     return w;
   }
 
-  function render(a) {
-    const b = bubble('bot'), tags = el('div', 'as-tags');
+  function render(a, at) {
+    const b = stamp(bubble('bot'), at), tags = el('div', 'as-tags');
     tags.append(el('span', 'as-tag', a.intentLabel));
     if (a.period) tags.append(el('span', 'as-tag period', '📅 ' + a.period.label + ' · ' + a.period.text));
     if (a.understoodBy === 'GEMINI') tags.append(el('span', 'as-tag gemini', '✨ Gemini hiểu câu hỏi'));
@@ -116,7 +124,7 @@
     if (!question) { input.focus(); return; }
     if (busy) { hint('Trợ lý đang xử lý yêu cầu trước, vui lòng đợi một chút…'); return; }
     const mine = session;
-    bubble('me').textContent = question;
+    stamp(bubble('me')).textContent = question;
     input.value = '';
     grow();
     const wait = bubble('bot'), dots = el('span', 'as-dots');
@@ -174,11 +182,90 @@
   function openAnalysis(a, question) { // [5B+] câu hỏi phân tích mở: hệ thống trả số liệu trước, rồi mời dùng Gemini
     document.dispatchEvent(new CustomEvent('assistant:analysis', { detail: { mode: a.intent, period: 'CUSTOM', from: a.period.from, to: a.period.to, question } }));
   }
+  // ───────── lịch sử trong phiên đăng nhập (lưu ở máy chủ; trình duyệt không giữ gì) ─────────
+  const renderers = {
+    USER: (text, at) => { stamp(bubble('me'), at).textContent = text; },
+    ANSWER: (a, at) => { render(a, at); previousIntent = a.intent; },
+    NOTICE: (text, at) => { stamp(bubble('err'), at).append(el('div', 'as-text', text)); }
+    // PREVIEW và REPORT do admin-analysis.js thêm vào
+  };
+  let polling = false;
+
+  function draw(h) {
+    welcome();
+    quiet = true;
+    if (h.trimmed) log.append(el('div', 'as-trimmed', 'Các tin nhắn cũ nhất đã được bỏ bớt.'));
+    h.entries.forEach(e => {
+      try { if (!renderers[e.kind]) throw new Error('chưa có bộ hiển thị ' + e.kind); renderers[e.kind](e.data, e.at); }
+      catch (x) { console.error(x); stamp(bubble('err'), e.at).append(el('div', 'as-text', 'Không hiển thị lại được một nội dung. Nội dung vẫn còn trong phiên, hãy tải lại trang.')); }
+    });
+    quiet = false;
+    const mine = log.querySelectorAll('.as-msg.me'), last = mine[mine.length - 1];
+    if (last) { log.style.scrollBehavior = 'auto'; log.scrollTop = Math.max(0, last.offsetTop - log.offsetTop - 12); log.style.scrollBehavior = ''; }
+  }
+
+  async function loadHistory() {
+    const abort = new AbortController(), timer = setTimeout(() => abort.abort(), 10000);
+    try {
+      const r = await fetch('/admin/api/assistant/history', { headers: { Accept: 'application/json' }, cache: 'no-store', redirect: 'manual', signal: abort.signal });
+      if (r.ok) return await r.json();
+      const e = new Error('history');
+      e.denied = r.type === 'opaqueredirect' || r.status === 401 || r.status === 403;
+      throw e;
+    } finally { clearTimeout(timer); }
+  }
+
+  /** Mở trang, F5, Back/Forward: dựng lại đúng những gì đã có. Còn việc đang chạy dở (Gemini chưa trả lời xong) thì chờ rồi dựng lại. */
+  async function restore() {
+    polling = false;
+    setBusy(true);
+    let h;
+    try { h = await loadHistory(); } catch (e) {
+      welcome();
+      setBusy(false);
+      error(e.denied ? 'Phiên đăng nhập đã hết hạn hoặc tài khoản không có quyền. Vui lòng tải lại trang và đăng nhập lại.' : 'Chưa tải lại được hội thoại trước đó. Bạn vẫn hỏi được câu mới; tải lại trang để thử lại.');
+      return;
+    }
+    draw(h);
+    if (!h.pending.length) { setBusy(false); return; }
+    const mine = session, p = h.pending[0], wait = bubble('bot'), dots = el('span', 'as-dots');
+    if (p.question) { const q = stamp(bubble('me'), p.since); q.textContent = p.question; log.insertBefore(q.parentElement, wait.parentElement); }
+    dots.append(el('span'), el('span'), el('span'));
+    wait.append(dots, el('span', 'small text-muted', ' ' + p.label));
+    toBottom();
+    polling = true;
+    for (let i = 0; i < 60 && polling && mine === session; i++) {
+      await new Promise(r => setTimeout(r, 2000));
+      if (!polling || mine !== session) return;
+      try { h = await loadHistory(); } catch (e) { continue; }
+      if (!polling || mine !== session) return;
+      if (!h.pending.length) { polling = false; draw(h); setBusy(false); refreshStatus(); return; }
+    }
+    if (mine === session) { polling = false; wait.parentElement.remove(); setBusy(false); error('Yêu cầu trước chưa có kết quả. Vui lòng tải lại trang sau ít phút.'); }
+  }
+
+  async function clearChat() {
+    const b = $('clearBtn');
+    b.disabled = true;
+    try {
+      const r = await fetch('/admin/api/assistant/history', { method: 'DELETE', redirect: 'manual', headers: { Accept: 'application/json', [meta('_csrf_header')]: meta('_csrf') } });
+      if (!r.ok) throw new Error(r.status);
+      const waiting = polling;
+      polling = false;
+      welcome();
+      if (waiting) setBusy(false);
+    } catch (e) {
+      error('Chưa xóa được hội thoại. Vui lòng tải lại trang rồi thử lại.');
+    } finally { b.disabled = false; }
+  }
+
   form.addEventListener('submit', e => { e.preventDefault(); ask(input.value); });
   input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); ask(input.value); } }); // 229: đang gõ dấu (Unikey/IME)
   input.addEventListener('input', grow);
-  $('clearBtn').addEventListener('click', welcome);
+  $('clearBtn').addEventListener('click', clearChat);
+  window.addEventListener('pageshow', e => { if (e.persisted) restore(); }); // Back/Forward lấy trang từ bộ nhớ đệm: đọc lại để không hiện nội dung của phiên đã đăng xuất
   STARTERS.concat(MORE).forEach(s => $('quick').append(button('as-quick', s)));
   welcome();
-  window.Assistant = { ready: true, el, icon, bubble, render, table, error, hint, toTopOf, toBottom, setBusy, meta, refreshStatus, isBusy: () => busy, session: () => session };
+  window.Assistant = { ready: true, renderers, stamp, el, icon, bubble, render, table, error, hint, toTopOf, toBottom, setBusy, meta, refreshStatus, isBusy: () => busy, session: () => session };
+  restore();
 })();

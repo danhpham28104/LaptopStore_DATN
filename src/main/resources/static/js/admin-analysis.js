@@ -75,7 +75,7 @@
     if (!PERIODS[q.period]) { const o = el('option', '', 'Theo câu hỏi'); o.value = q.period; s.append(o); }
     Object.keys(PERIODS).forEach(k => { const o = el('option', '', PERIODS[k]); o.value = k; s.append(o); });
     s.value = q.period;
-    s.addEventListener('change', () => preview({ ...q, period: s.value }));
+    s.addEventListener('change', () => preview({ ...q, period: s.value, replace: true }));
     w.append(s);
     return w;
   }
@@ -95,18 +95,29 @@
     return w;
   }
 
-  function consent(p, q) {
-    const b = A.bubble('bot'), picker = periodPicker(q);
-    b.append(head(p), picker);
-    b.append(el('div', 'as-text', p.token ? 'Đây là số liệu hệ thống vừa tính. Xem lại, rồi đồng ý hoặc từ chối gửi cho Gemini ở cuối khung này.' : p.reason));
+  function facts(b, p) {
     const f = el('div', 'as-block fact'), g = el('div', 'as-metrics');
     p.kpi.forEach(m => { const x = el('div', 'as-metric'); x.append(el('div', 'l', m.label), el('div', 'v', m.display)); g.append(x); });
     f.append(heading('database-check', 'Số liệu từ hệ thống'), g);
     b.append(f);
     if (p.limits.length) { const l = el('div', 'as-block tip'); l.append(heading('info-circle', 'Giới hạn của dữ liệu'), list(p.limits, 'an-list')); b.append(l); }
+  }
 
+  const STATES = { WAITING: 'Bản xem trước này chưa gửi đi đâu. Muốn Gemini phân tích, hãy bấm nút phân tích lại để lấy số liệu mới.', SENT: 'Bạn đã đồng ý gửi số liệu tổng hợp này cho Gemini.', DECLINED: 'Bạn đã chọn không gửi số liệu ra ngoài.' };
+  /** Bản xem trước trong lịch sử: chỉ để đọc. Không có vé nên không gửi lại được, và không hỏi đồng ý lần nữa. */
+  function oldPreview(p, at) {
+    const b = A.stamp(A.bubble('bot'), at);
+    b.append(head(p), el('div', 'as-text', STATES[p.state] || p.reason));
+    facts(b, p);
+  }
+
+  function consent(p, q) {
+    const b = A.bubble('bot'), picker = periodPicker(q);
+    b.append(head(p), picker);
+    b.append(el('div', 'as-text', p.token ? 'Đây là số liệu hệ thống vừa tính. Xem lại, rồi đồng ý hoặc từ chối gửi cho Gemini ở cuối khung này.' : p.reason));
+    facts(b, p);
     if (!p.token) {
-      const row = el('div', 'an-row'), own = btn('btn-outline-secondary', 'Xem báo cáo do hệ thống lập', () => system(p, p.reason));
+      const row = el('div', 'an-row'), own = btn('btn-outline-secondary', 'Xem báo cáo do hệ thống lập', () => system(p, 'UNAVAILABLE', p.reason));
       closeOpenCard = () => picker.remove();
       row.append(own);
       b.append(row);
@@ -137,7 +148,7 @@
     send.disabled = true;
     send.classList.remove('as-busy'); // chỉ mở khi đã tích đồng ý, không mở theo trạng thái bận
     ok.addEventListener('change', () => { send.disabled = !ok.checked; });
-    const own = btn('btn-outline-secondary', 'Không gửi – xem báo cáo hệ thống', () => { lock('Bạn đã chọn không gửi số liệu ra ngoài.'); system(p, 'Đã chọn không gửi cho Gemini.'); });
+    const own = btn('btn-outline-secondary', 'Không gửi – xem báo cáo hệ thống', () => { lock('Bạn đã chọn không gửi số liệu ra ngoài.'); system(p, 'DECLINED', 'Đã chọn không gửi cho Gemini.'); });
     const row = el('div', 'an-row');
     row.append(send, own);
     c.append(lab, row);
@@ -166,13 +177,20 @@
     const b = A.bubble('err'), row = el('div', 'an-row');
     b.append(el('div', 'as-text', 'Gemini chưa phân tích được: ' + r.message + ' Không có nhận định AI nào được tạo.'));
     row.append(btn('btn-outline-danger', r.retryable ? 'Thử lại' : 'Xem trước lại', e => { e.currentTarget.disabled = true; if (A.isBusy()) return; r.retryable ? run(p, q) : preview(q); }));
-    row.append(btn('btn-outline-secondary', 'Xem báo cáo hệ thống', () => system(p, 'Gemini chưa phân tích được.')));
+    row.append(btn('btn-outline-secondary', 'Xem báo cáo hệ thống', () => system(p, 'FAILED', 'Gemini chưa phân tích được.')));
     b.append(row);
     A.toBottom();
   }
 
-  function system(p, why) {
-    A.render({ ...p.report, answer: why + ' Báo cáo dưới đây do hệ thống lập, không có phân tích của AI.\n\n' + p.report.answer });
+  async function system(p, reason, why) {
+    if (A.isBusy()) return;
+    const mine = A.session();
+    A.setBusy(true);
+    let a = null;
+    try { a = await post('system-report', { reason }, 15000); } catch (e) { /* vẫn xem được báo cáo đã có sẵn, chỉ không vào lịch sử */ }
+    A.setBusy(false);
+    if (mine !== A.session()) return;
+    if (a) A.render(a); else A.render({ ...p.report, answer: why + ' Báo cáo dưới đây do hệ thống lập, không có phân tích của AI.\n\n' + p.report.answer });
   }
 
   // ───────── kết quả ─────────
@@ -221,8 +239,8 @@
     return w;
   }
 
-  function report(r) {
-    const b = A.bubble('bot');
+  function report(r, at) {
+    const b = A.stamp(A.bubble('bot'), at);
     b.classList.add('an-report');
     const tags = head(r);
     tags.append(el('span', 'as-tag gemini', '✨ ' + r.model));
@@ -266,12 +284,14 @@
   }
 
   function go(mode, button) {
-    if (!A.isBusy()) A.bubble('me').textContent = button.textContent.trim(); // như một câu hỏi trong hội thoại
+    if (!A.isBusy()) A.stamp(A.bubble('me')).textContent = button.textContent.trim(); // như một câu hỏi trong hội thoại
     preview({ mode, period: 'LAST_30' });
   }
   const wire = (id, mode) => { const b = document.getElementById(id); b.addEventListener('click', () => go(mode, b)); };
   wire('anAnalysis', 'ANALYSIS');
   wire('anStrategy', 'STRATEGY');
   document.addEventListener('assistant:analysis', e => preview(e.detail));
+  A.renderers.PREVIEW = oldPreview;
+  A.renderers.REPORT = report;
   window.AssistantAnalysis = true;
 })();

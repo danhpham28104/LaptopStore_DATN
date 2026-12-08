@@ -38,6 +38,11 @@ public record AssistantAnswer(String intent, String intentLabel, String answer, 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Ai(String status, String message) {}
 
+    /** Cùng số liệu, thêm lời dẫn ở đầu. */
+    public AssistantAnswer withLead(String lead) {
+        return new AssistantAnswer(intent, intentLabel, lead + answer, period, asOf, metrics, tables, insights, notes, source, links, understoodBy, ai, suggestions);
+    }
+
     AssistantAnswer with(String understoodBy, Ai ai) {
         return new AssistantAnswer(intent, intentLabel, answer, period, asOf, metrics, tables, insights, notes, source, links, understoodBy, ai, suggestions);
     }

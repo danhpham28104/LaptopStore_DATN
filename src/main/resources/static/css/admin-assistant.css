@@ -113,3 +113,8 @@ body { background:#f5f7fb; font-family:'Segoe UI', system-ui, sans-serif; color:
   .an-plan thead { display:none; } .an-plan table, .an-plan tbody, .an-plan tr, .an-plan td { display:block; } .an-plan tr { padding:8px 4px; border-top:1px solid var(--as-line); }
   .an-plan td { border:0; padding:2px 8px; min-width:0; } .an-plan td::before { content:attr(data-label) ": "; font-size:.74rem; color:var(--as-mute); font-weight:600; }
 }
+
+/* [DEMO-5B+] Lịch sử hội thoại */
+.as-bubble[data-time]::after { content:attr(data-time); display:block; margin-top:6px; font-size:.7rem; color:var(--as-mute); text-align:right; }
+.as-msg.me .as-bubble[data-time]::after { color:#cbd5e1; margin-top:2px; }
+.as-trimmed { text-align:center; font-size:.78rem; color:var(--as-mute); margin-bottom:14px; }
