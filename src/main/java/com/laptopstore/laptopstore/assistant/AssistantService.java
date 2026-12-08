@@ -106,6 +106,7 @@ public class AssistantService {
                 case "FAILED" -> " Gemini hiện không phản hồi nên tôi chỉ hiểu các nhóm câu hỏi như bên dưới.";
                 default -> " Bạn thử hỏi theo các mẫu bên dưới nhé.";
             });
+            case VOUCHERS, VOUCHER_STRATEGY -> data.answer(new AssistantDataService.Query(intent, period, second, limit, q), today); // "voucher hết hạn 31/12" hỏi về hạn dùng, không phải số liệu tương lai
             default -> future ? text(intent, "Khoảng thời gian bạn hỏi chưa tới nên chưa có số liệu.")
                     : data.answer(new AssistantDataService.Query(intent, period, second, limit, q), today);
         };

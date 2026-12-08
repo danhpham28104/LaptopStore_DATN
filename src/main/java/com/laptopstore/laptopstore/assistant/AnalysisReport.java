@@ -12,11 +12,12 @@ import java.util.Map;
  *
  * @param status   {@code DONE} | {@code GEMINI_OFF} | {@code GEMINI_FAILED}. Chỉ {@code DONE} mới có nội dung của Gemini
  * @param rejected số câu của Gemini bị loại vì nêu số không kiểm chứng được, dự báo, hoặc sai quy định
+ * @param rejectedBy lý do loại → số câu
  * @param limits   giới hạn dữ liệu do Java phát hiện
  * @param caveats  giới hạn do Gemini tự nêu
  */
 public record AnalysisReport(String status, String message, boolean retryable, String mode, String modeLabel, PeriodView period, String model, LocalDateTime asOf,
-                             List<Section> sections, List<Action> now, List<Action> plan, List<Scenario> scenarios, List<String> limits, List<List<Segment>> caveats, int rejected, String dashboard) {
+                             List<Section> sections, List<Action> now, List<Action> plan, List<Scenario> scenarios, List<String> limits, List<List<Segment>> caveats, int rejected, Map<String, Integer> rejectedBy, String dashboard) {
 
     /** @param metric mã số liệu; {@code null} = chữ của Gemini */
     public record Segment(String text, String metric, String hint) {}

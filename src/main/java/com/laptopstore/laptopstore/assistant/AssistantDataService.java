@@ -67,10 +67,11 @@ public class AssistantDataService {
     private final ProductRepository products;
     private final OrderRepository orders;
     private final OrderItemRepository orderItems;
+    private final VoucherSummaryService vouchers;
 
     public AssistantDataService(SalesMetricsService sales, InventoryMetricsService inventory, ReconciliationQueryService reconciliation,
                                 PromotionCampaignService promotions, PricingService pricing, ProductRepository products, OrderRepository orders,
-                                OrderItemRepository orderItems) {
+                                OrderItemRepository orderItems, VoucherSummaryService vouchers) {
         this.sales = sales;
         this.inventory = inventory;
         this.reconciliation = reconciliation;
@@ -79,6 +80,7 @@ public class AssistantDataService {
         this.products = products;
         this.orders = orders;
         this.orderItems = orderItems;
+        this.vouchers = vouchers;
     }
 
     public AssistantAnswer answer(Query q, LocalDate today) {
@@ -94,6 +96,8 @@ public class AssistantDataService {
             case PROMOTIONS -> promotions();
             case PROMOTION_USAGE -> promotionUsage(today);
             case ON_SALE -> onSale(q);
+            case VOUCHERS -> vouchers(q);
+            case VOUCHER_STRATEGY -> voucherStrategy(q, today);
             case BUSINESS_SUMMARY, ANALYSIS, STRATEGY -> summary(q, today);
             case PRIORITIES -> priorities(today);
             default -> throw new IllegalArgumentException("Không có dữ liệu cho " + q.intent());
@@ -274,8 +278,11 @@ public class AssistantDataService {
             d.insight("danger", "Ưu tiên nhập: " + selling.stream().limit(3).map(r -> r.getProductName() + " (bán " + r.getSold30d() + " máy/30 ngày, còn " + r.getAvailable() + ")")
                     .collect(Collectors.joining("; ")) + ".");
         }
-        long idle = rows.stream().filter(r -> urgent(r) && r.getSold30d() == 0).count();
-        if (idle > 0) d.insight("info", idle + " sản phẩm thiếu hàng nhưng 30 ngày qua không bán được máy nào; nên cân nhắc trước khi nhập.");
+        // Hết hàng thì không có máy để bán: số bán bằng 0 KHÔNG nói lên nhu cầu, càng không phải hàng ế
+        long out = rows.stream().filter(r -> r.isActive() && r.getStatus() == StockStatus.OUT_OF_STOCK && r.getSold30d() == 0).count();
+        if (out > 0) d.insight("info", out + " sản phẩm đang hết hàng nên không có máy để bán; chưa đủ căn cứ để biết khách có cần hay không. Nên xem lịch sử bán trước khi hết hàng và nhu cầu khách hỏi rồi mới quyết định nhập lại.");
+        long low = rows.stream().filter(r -> urgent(r) && r.getStatus() != StockStatus.OUT_OF_STOCK && r.getSold30d() == 0).count();
+        if (low > 0) d.insight("info", low + " sản phẩm còn ít máy và chưa có đơn tính doanh thu trong 30 ngày; nên theo dõi thêm, chưa đủ căn cứ để kết luận bán chậm.");
     }
 
     private AssistantAnswer slowMovers(Query q) {
@@ -287,7 +294,7 @@ public class AssistantDataService {
             rows = inventory.slowMovers(s, 90, limit);
             d.say(rows.isEmpty() ? "Không có sản phẩm nào còn hàng để đánh giá." : "Trong 90 ngày qua, bán chậm nhất là " + rows.get(0).getProductName() + " (" + rows.get(0).getSold90d() + " máy).");
         } else {
-            rows = s.getProducts().stream().filter(r -> r.isActive() && r.getPhysical() > 0 && r.getSold30d() == 0).limit(limit).toList();
+            rows = s.getProducts().stream().filter(r -> r.isActive() && r.getAvailable() > 0 && r.getSold30d() == 0).limit(limit).toList();
             d.say("Cửa hàng " + (s.getEarliestSaleDate() == null ? "chưa có đơn bán nào" : "mới có dữ liệu bán từ " + LocalDate.parse(s.getEarliestSaleDate()).format(VN))
                     + " nên chưa đủ 90 ngày để kết luận sản phẩm nào bán chậm."
                     + (rows.isEmpty() ? "" : " Dưới đây là hàng còn trong kho mà 30 ngày qua chưa bán được máy nào."));
@@ -296,6 +303,7 @@ public class AssistantDataService {
             d.table("Sản phẩm bán ít", List.of("Sản phẩm", "Trong kho", "Bán 30 ngày", "Bán 90 ngày"), "0111",
                     rows.stream().map(r -> List.of(r.getProductName(), num(r.getPhysical()), num(r.getSold30d()), num(r.getSold90d()))).toList());
         }
+        d.note("Không tính sản phẩm hết hàng: không có máy để bán thì không gọi là bán chậm. Hệ thống chưa theo dõi thời gian tồn kho nên chưa xác định được hàng tồn lâu ngày.");
         d.link("Trang Phân tích tồn kho", "/admin/analytics/inventory");
         d.suggest("Top 5 laptop bán chạy nhất?", "Những sản phẩm nào sắp hết hàng?");
         return d.build();
@@ -474,6 +482,87 @@ public class AssistantDataService {
         d.note("Chưa gồm voucher khách nhập lúc đặt hàng.");
         d.suggest("Chương trình khuyến mãi nào đang hoạt động?", "Top 5 laptop bán chạy nhất?");
         return d.build();
+    }
+
+    // ───────────────────────── voucher ─────────────────────────
+
+    private static final String VOUCHER_NOTE = "Voucher là mã khách nhập lúc đặt hàng, khác với chương trình khuyến mãi tự động giảm giá.";
+    private static final java.util.regex.Pattern CODE_LIKE = java.util.regex.Pattern.compile("(?=\\p{Alnum}*[A-Za-z])(?=\\p{Alnum}*\\d)\\p{Alnum}{4,}|[A-Z]{5,}");
+
+    private AssistantAnswer vouchers(Query q) {
+        VoucherSummaryService.Summary s = vouchers.summarize();
+        String n = QuestionParser.normalize(q.question());
+        List<String> words = Arrays.asList(q.question().split("[^\\p{L}\\p{N}_-]+"));
+        List<VoucherSummaryService.Row> asked = s.rows().stream().filter(r -> words.stream().anyMatch(w -> w.equalsIgnoreCase(r.code()))).toList();
+        String unknown = asked.isEmpty() ? words.stream().filter(w -> CODE_LIKE.matcher(w).matches() && !w.equalsIgnoreCase("voucher") && !w.equalsIgnoreCase("vouchers") && !w.equalsIgnoreCase("coupon")).findFirst().orElse(null) : null;
+        if (unknown != null && q.question().equals(q.question().toUpperCase(Locale.ROOT)) && unknown.chars().noneMatch(Character::isDigit)) unknown = null; // cả câu viết hoa: đó là chữ, không phải mã
+        Draft d = new Draft(q.intent(), null, "VoucherService");
+        List<VoucherSummaryService.Row> show = asked.isEmpty() ? s.rows() : asked;
+        if (s.rows().isEmpty()) d.say("Cửa hàng chưa có voucher nào.");
+        else if (!asked.isEmpty()) d.say(asked.stream().map(r -> "Voucher " + r.code() + " còn " + num(r.remaining()) + " lượt dùng, đã dùng " + num(r.used()) + " lượt. "
+                + (r.active() ? "Đang hoạt động" + (r.end() == null ? ", không giới hạn thời gian." : ", hết hạn " + r.end().format(VN_TIME) + ".") : "Trạng thái: " + r.status().label().toLowerCase(Locale.ROOT) + " nên khách chưa dùng được.")).collect(Collectors.joining(" ")));
+        else if (unknown != null) d.say("Không tìm thấy voucher mã " + unknown + ". Cửa hàng có " + s.rows().size() + " voucher, trong đó " + s.active().size() + " đang hoạt động.");
+        else if (n.contains("het han") || (n.contains("sap het") && !n.contains("luot")) || n.contains("toi han") || n.contains("den han")) {
+            VoucherSummaryService.Row next = s.active().stream().filter(r -> r.end() != null).min(Comparator.comparing(VoucherSummaryService.Row::end)).orElse(null);
+            long expired = s.rows().stream().filter(r -> r.status() == VoucherSummaryService.Status.EXPIRED).count();
+            d.say((s.soon() > 0 ? "Có " + s.soon() + " voucher hết hạn trong " + VoucherSummaryService.SOON_DAYS + " ngày tới: "
+                    + s.rows().stream().filter(VoucherSummaryService.Row::soon).map(r -> r.code() + " (" + r.end().format(VN_TIME) + ")").collect(Collectors.joining(", ")) + "."
+                    : "Không có voucher nào hết hạn trong " + VoucherSummaryService.SOON_DAYS + " ngày tới." + (next == null ? "" : " Hết hạn gần nhất là " + next.code() + ", ngày " + next.end().format(VN) + "."))
+                    + (expired > 0 ? " Đã hết hạn từ trước: " + expired + " voucher." : ""));
+        } else d.say("Cửa hàng có " + s.rows().size() + " voucher, trong đó " + s.active().size() + " đang hoạt động, còn tổng cộng " + num(s.remaining()) + " lượt dùng.");
+        voucherFacts(d, s, show, q.limit());
+        d.note(VOUCHER_NOTE);
+        d.note("Lượt đã dùng tính theo đơn chưa hủy.");
+        d.suggest("Tôi có nên tạo thêm voucher không?", "Voucher nào sắp hết hạn?", "Chương trình khuyến mãi nào đang hoạt động?");
+        return d.build();
+    }
+
+    /** Trả lời thẳng "có nên tạo thêm voucher không" bằng số liệu; không hứa voucher làm tăng doanh thu. */
+    private AssistantAnswer voucherStrategy(Query q, LocalDate today) {
+        Period p = or(q.period(), Period.lastDays(today, 30));
+        SalesSummaryDto s = sales.summarize(p.from(), p.to());
+        InventorySummaryDto inv = inventory.summarize();
+        VoucherSummaryService.Summary v = vouchers.summarize();
+        boolean exact = s.getCostStatus() == CostStatus.EXACT && s.getGrossMarginPercent() != null;
+        long active = v.active().size(), left = v.remaining();
+        Draft d = new Draft(q.intent(), p, "VoucherService + SalesMetricsService + InventoryMetricsService");
+        d.say((active == 0 ? "Có thể thử một voucher nhỏ, có giới hạn: hiện không có voucher nào đang hoạt động."
+                : left > v.used() ? "Chưa nên tạo thêm voucher lúc này: đang có " + active + " voucher hoạt động, còn " + num(left) + " lượt và mới được dùng " + num(v.used()) + " lượt. Nên theo dõi voucher hiện có trước."
+                : "Có thể cân nhắc một voucher thử nghiệm: " + active + " voucher đang hoạt động chỉ còn " + num(left) + " lượt, đã dùng " + num(v.used()) + " lượt.")
+                + " Chưa đủ căn cứ để nói voucher giúp tăng doanh thu" + (exact ? "." : " hay vẫn có lãi, vì "
+                + (s.getCostCoveragePercent() == null ? "chưa có số liệu lợi nhuận." : s.getCostStatus() == CostStatus.INCOMPLETE ? "mới " + percent(s.getCostCoveragePercent()) + " số máy bán ra có giá nhập." : "lợi nhuận mới là ước tính.")));
+        voucherFacts(d, v, v.rows(), null);
+        if (v.discount().signum() > 0) d.money("voucherDiscount", "Tiền đã giảm qua voucher", v.discount());
+        if (s.getGrossMarginPercent() != null) d.metric("grossMargin", exact ? "Biên lợi nhuận gộp" : "Biên lợi nhuận gộp (phần có giá nhập)", s.getGrossMarginPercent(), "PERCENT", percent(s.getGrossMarginPercent()));
+        if (s.getCostCoveragePercent() != null) d.metric("costCoverage", "Máy bán ra có giá nhập", s.getCostCoveragePercent(), "PERCENT", percent(s.getCostCoveragePercent()));
+
+        VoucherSummaryService.Row top = v.active().stream().filter(r -> r.percent() && r.value() != null).max(Comparator.comparing(VoucherSummaryService.Row::value)).orElse(null);
+        if (top != null && s.getGrossMarginPercent() != null && top.value().multiply(BigDecimal.valueOf(2)).compareTo(s.getGrossMarginPercent()) >= 0) {
+            boolean loss = top.value().compareTo(s.getGrossMarginPercent()) >= 0;
+            d.insight(loss ? "danger" : "warning", "Voucher " + top.code() + " giảm " + percent(top.value()) + (top.maxDiscount() == null ? ", không có mức giảm tối đa" : "") + ", trong khi biên lợi nhuận gộp"
+                    + (exact ? "" : " của phần hàng có giá nhập") + " là " + percent(s.getGrossMarginPercent()) + ". " + (loss ? "Đơn dùng voucher có thể bị lỗ." : "Đơn dùng voucher có thể mất phần lớn lợi nhuận."));
+        }
+        if (inv.getOutOfStockCount() > 0) d.insight("info", inv.getOutOfStockCount() + " trên " + inv.getActiveProductCount() + " sản phẩm đang bán đã hết hàng; voucher chỉ dùng được cho mẫu còn máy.");
+        if (!exact) d.insight("info", "Nên bổ sung giá nhập trước, để biết mỗi voucher còn lãi hay lỗ.");
+        d.insight("success", "Nếu muốn thử: phát hành một voucher có giới hạn số lượt, thời gian, mức giảm tối đa và đơn tối thiểu. Theo dõi số đơn dùng voucher, tiền đã giảm và lợi nhuận rồi mới quyết định mở rộng.");
+        d.note("Không khẳng định được voucher làm tăng doanh thu: không có nhóm đối chứng để biết khách có mua nếu không có voucher.");
+        d.note(VOUCHER_NOTE);
+        d.note("Trợ lý chỉ đọc số liệu, không tự tạo voucher.");
+        costNote(d, s);
+        d.suggest("Còn bao nhiêu voucher?", "Lợi nhuận tháng này thế nào?", "Những sản phẩm nào sắp hết hàng?");
+        return d.build();
+    }
+
+    private static void voucherFacts(Draft d, VoucherSummaryService.Summary s, List<VoucherSummaryService.Row> rows, Integer limit) {
+        d.count("vouchers", "Tổng số voucher", s.rows().size()).count("activeVouchers", "Đang hoạt động", s.active().size()).count("remainingUses", "Lượt còn lại", s.remaining())
+                .count("usedVouchers", "Lượt đã dùng", s.used()).count("expiringVouchers", "Hết hạn trong " + VoucherSummaryService.SOON_DAYS + " ngày", s.soon());
+        if (!rows.isEmpty()) {
+            d.table("Danh sách voucher", List.of("Mã", "Mức giảm", "Đơn tối thiểu", "Hết hạn", "Còn lượt", "Đã dùng", "Trạng thái"), "0111110",
+                    rows.stream().sorted(Comparator.comparing((VoucherSummaryService.Row r) -> !r.active())).limit(limit != null ? limit : 15).map(r -> List.of(r.code(),
+                            r.value() == null ? "–" : r.percent() ? percent(r.value()) : vnd(r.value()), r.minOrder() == null ? "Không" : vnd(r.minOrder()), r.end() == null ? "Không giới hạn" : r.end().format(VN),
+                            num(r.remaining()), num(r.used()), r.status().label() + (r.soon() ? " – sắp hết hạn" : ""))).toList());
+        }
+        d.link("Trang Quản lý Voucher", "/admin/vouchers");
     }
 
     // ───────────────────────── tóm tắt và gợi ý ─────────────────────────

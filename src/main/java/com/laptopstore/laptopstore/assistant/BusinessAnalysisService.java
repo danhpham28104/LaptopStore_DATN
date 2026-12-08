@@ -132,7 +132,7 @@ public class BusinessAnalysisService {
                 t.running = false;
                 if (r != null && r.status().equals("DONE")) tickets.remove(token, t);
             }
-            log.info("[Analysis] user={} mode={} status={} rejected={} {}ms", user, t.mode, r == null ? "ERROR" : r.status(), r == null ? 0 : r.rejected(), (System.nanoTime() - start) / 1_000_000); // không ghi nội dung gửi/nhận
+            log.info("[Analysis] user={} mode={} status={} rejected={} {}ms", user, t.mode, r == null ? "ERROR" : r.status(), r == null ? "" : r.rejectedBy(), (System.nanoTime() - start) / 1_000_000); // không ghi nội dung gửi/nhận
         }
     }
 
@@ -140,7 +140,7 @@ public class BusinessAnalysisService {
         String focus = t.mode.equals("STRATEGY") ? "Hãy đề xuất chiến lược và kế hoạch hành động cho THÁNG TỚI: đánh giá hiện tại ngắn gọn, điểm cần cải thiện, hướng đi (section STRATEGY), kế hoạch theo tuần, kịch bản."
                 : "Hãy phân tích tình hình kinh doanh: điều gì đang tốt, điểm yếu, rủi ro, cơ hội và việc cần làm. Nếu có adminQuestion, tập trung trả lời câu đó.";
         String error = null;
-        int rejected = 0;
+        Map<String, Integer> rejected = Map.of();
         for (int i = 0; i < 2; i++) { // sai khuôn thì tự thử lại đúng một lần; lỗi mạng/hạn mức thì để Admin quyết định
             AnalysisGeminiClient.Reply a = gemini.analyze(t.out.json(), focus, i == 0);
             if (!a.ok()) {
@@ -149,19 +149,19 @@ public class BusinessAnalysisService {
                 break;
             }
             AnalysisValidator.Checked c = new AnalysisValidator(t.snapshot, t.out.ids()).check(a.json());
-            rejected = c.rejected();
+            rejected = c.rejectedBy();
             if (c.usable()) return report(t, "DONE", null, false, c);
             error = "Nội dung Gemini trả về không qua được bước kiểm tra số liệu nên không hiển thị.";
         }
         AnalysisReport r = report(t, "GEMINI_FAILED", error, t.attempts < MAX_ATTEMPTS, null);
-        return new AnalysisReport(r.status(), r.message(), r.retryable(), r.mode(), r.modeLabel(), r.period(), r.model(), r.asOf(), r.sections(), r.now(), r.plan(), r.scenarios(), r.limits(), r.caveats(), rejected, r.dashboard());
+        return new AnalysisReport(r.status(), r.message(), r.retryable(), r.mode(), r.modeLabel(), r.period(), r.model(), r.asOf(), r.sections(), r.now(), r.plan(), r.scenarios(), r.limits(), r.caveats(), rejected.values().stream().mapToInt(Integer::intValue).sum(), rejected, r.dashboard());
     }
 
     private AnalysisReport report(Ticket t, String status, String message, boolean retryable, AnalysisValidator.Checked c) {
         Period p = t.snapshot.period();
         return new AnalysisReport(status, message, retryable, t.mode, AssistantIntent.valueOf(t.mode).label(), view(p), gemini.model(), LocalDateTime.now().withNano(0),
                 c == null ? List.of() : c.sections(), c == null ? List.of() : c.now(), c == null ? List.of() : c.plan(), c == null ? List.of() : c.scenarios(), t.snapshot.limits(),
-                c == null ? List.of() : c.caveats(), c == null ? 0 : c.rejected(), "/admin?startDate=" + p.from() + "&endDate=" + p.to());
+                c == null ? List.of() : c.caveats(), c == null ? 0 : c.rejected(), c == null ? Map.of() : c.rejectedBy(), "/admin?startDate=" + p.from() + "&endDate=" + p.to());
     }
 
     private static boolean enough(BusinessAnalysisSnapshot s) {

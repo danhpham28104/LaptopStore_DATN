@@ -89,6 +89,19 @@ class AnalysisValidatorTest {
         assertEquals(kept ? text : "", say(text, "FACT", new LinkedHashSet<>(), validator(true, change)));
     }
 
+    /** [Q1–Q4] Câu kết luận đứng riêng, hoặc nằm ở ô khác của cùng một mục, vẫn bị bắt; Admin biết vì sao bị loại. */
+    @Test
+    void lap_luan_sai_bi_bat_theo_ca_muc_va_co_ly_do() throws Exception {
+        String json = """
+                {"findings":[{"section":"INVENTORY","type":"INFERENCE","priority":"HIGH","text":"Có {stock.out} sản phẩm hết hàng. Nhóm này không phát sinh giao dịch.","metrics":["stock.out"]}],
+                 "actions":[{"action":"Loại bỏ các mã này","reason":"Đã hết hàng","priority":"HIGH","kpi":"","timing":"NOW"},
+                  {"action":"Rà soát danh mục","reason":"Giải phóng hàng đang giữ. Cần xem lại.","priority":"LOW","kpi":"","timing":"NOW"}]}""";
+        AnalysisValidator.Checked c = validator(false, null).check(new ObjectMapper().readTree(json));
+        assertEquals("Có 28 sản phẩm hết hàng.", c.sections().get(0).items().get(0).text().stream().map(Segment::text).collect(Collectors.joining()));
+        assertEquals(List.of("Rà soát danh mục"), c.now().stream().map(x -> x.action().get(0).text()).toList());
+        assertEquals(Map.of(AnalysisValidator.STOCK, 2, AnalysisValidator.HOLD, 1), c.rejectedBy());
+    }
+
     @Test
     void ca_bao_cao() throws Exception {
         String json = """

@@ -80,6 +80,21 @@
     return w;
   }
 
+  const readable = p => p.payload && p.sending.length > 0 && p.sending.every(x => String(x.label || '').trim() && String(x.value || '').trim());
+
+  /** Mỗi chỉ số là một dòng chữ liền "tên: giá trị", gom theo nhóm: đọc được và sao chép ra đâu cũng không thành dòng trống. */
+  function sendingList(items) {
+    const w = el('div', 'an-sending'), groups = new Map();
+    items.forEach(x => { if (!groups.has(x.group)) groups.set(x.group, []); groups.get(x.group).push(x); });
+    groups.forEach((list, name) => {
+      w.append(el('div', 'an-group', name));
+      const u = el('ul');
+      list.forEach(x => { const li = el('li', '', x.label + ': '); li.append(el('b', '', x.value)); if (x.when) li.append(el('span', 'text-muted', ' (' + x.when + ')')); u.append(li); });
+      w.append(u);
+    });
+    return w;
+  }
+
   function consent(p, q) {
     const b = A.bubble('bot'), picker = periodPicker(q);
     b.append(head(p), picker);
@@ -100,9 +115,16 @@
     }
     const c = el('div', 'as-block an-consent');
     c.append(heading('shield-lock', 'Những gì sẽ gửi cho Gemini (Google)'));
-    c.append(el('div', 'small', p.sending.length + ' dòng số liệu tổng hợp, tiền làm tròn tới triệu đồng, gửi tới model ' + p.model + '. Nếu khóa Gemini thuộc gói miễn phí, Google có thể dùng nội dung gửi lên để cải thiện sản phẩm.'));
-    const d = el('details', 'an-details'), lines = { title: 'Đúng những dòng này sẽ được gửi', columns: ['Nội dung', 'Giá trị gửi đi'], numeric: [false, true], rows: p.sending.map(x => [x.label, x.value]) };
-    d.append(el('summary', '', 'Xem từng dòng sẽ gửi'), A.table(lines));
+    c.append(el('div', 'small', 'Chỉ số liệu tổng hợp, tiền làm tròn tới triệu đồng, gửi tới model ' + p.model + '. Nếu khóa Gemini thuộc gói miễn phí, Google có thể dùng nội dung gửi lên để cải thiện sản phẩm.'));
+    if (!readable(p)) { // không xem được rõ thì không cho gửi
+      c.append(el('div', 'text-danger fw-bold mt-2', 'Bản xem trước không đầy đủ nên không cho gửi. Vui lòng bấm phân tích lại.'));
+      b.append(c);
+      A.toTopOf(b);
+      return;
+    }
+    const d = el('details', 'an-details');
+    d.open = true; // Admin phải thấy được từng dòng trước khi đồng ý, không cần bấm thêm
+    d.append(el('summary', '', 'Từng dòng sẽ gửi (' + p.sending.length + ')'), sendingList(p.sending));
     const d2 = el('details', 'an-details');
     d2.append(el('summary', '', 'Xem nguyên văn (JSON)'), el('pre', 'an-json', JSON.stringify(JSON.parse(p.payload), null, 1)));
     const d3 = el('details', 'an-details');
@@ -231,7 +253,7 @@
     }
     const lim = section('info-circle', 'Giới hạn dữ liệu'), u = list(r.limits, 'an-list');
     r.caveats.forEach(c => { const li = el('li'); li.append(text(c), el('span', 'text-muted', ' (Gemini)')); u.append(li); });
-    if (r.rejected) u.append(el('li', 'text-danger-emphasis', 'Hệ thống đã loại ' + r.rejected + ' câu của Gemini vì nêu số không kiểm chứng được hoặc trái quy định.'));
+    if (r.rejected) u.append(el('li', 'text-danger-emphasis', 'Hệ thống đã loại ' + r.rejected + ' câu của Gemini: ' + Object.entries(r.rejectedBy || {}).map(([k, n]) => n + ' câu ' + k).join('; ') + '.'));
     lim.append(u);
     b.append(lim);
     const foot = el('div', 'as-foot'), link = el('a', '', 'Đối chiếu trên Dashboard ↗');

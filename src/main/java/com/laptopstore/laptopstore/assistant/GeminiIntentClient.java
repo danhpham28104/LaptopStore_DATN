@@ -42,6 +42,7 @@ public class GeminiIntentClient {
             REVENUE: doanh thu. REVENUE_COMPARE: so sánh doanh thu hai kỳ. TOP_PRODUCTS: sản phẩm bán chạy, số lượng đã bán. PROFIT: lợi nhuận, lãi.
             STOCK: tồn kho, sắp hết, cần nhập hàng. SLOW_MOVERS: hàng bán chậm, ế. ORDERS: số lượng đơn theo trạng thái. RECONCILIATION: đơn chuyển khoản thiếu/thừa, chờ đối soát, chờ hoàn tiền.
             PROMOTIONS: chương trình khuyến mãi đang có. PROMOTION_USAGE: chương trình nào được dùng nhiều. ON_SALE: sản phẩm đang giảm giá.
+            VOUCHERS: số lượng, lượt còn lại, hạn dùng của voucher hoặc mã giảm giá (khác chương trình khuyến mãi). VOUCHER_STRATEGY: có nên tạo hay phát hành thêm voucher.
             BUSINESS_SUMMARY: tóm tắt tình hình chung. PRIORITIES: việc nào cần xử lý ngay. ANALYSIS: phân tích, nhận xét, đánh giá, tìm điểm yếu, cách cải thiện. STRATEGY: kế hoạch, chiến lược cho thời gian tới. HELP: chào hỏi hoặc câu hỏi không liên quan tới kinh doanh của cửa hàng.
             period: kỳ thời gian được nhắc tới (NONE nếu không nhắc); days: số ngày khi period là LAST_N_DAYS; limit: số dòng muốn xem, 0 nếu không nói.
             """;

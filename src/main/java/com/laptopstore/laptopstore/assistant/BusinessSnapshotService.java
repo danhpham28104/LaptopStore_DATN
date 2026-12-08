@@ -47,9 +47,10 @@ public class BusinessSnapshotService {
     private final PricingService pricing;
     private final OrderRepository orders;
     private final ProductRepository products;
+    private final VoucherSummaryService vouchers;
 
     public BusinessSnapshotService(SalesMetricsService sales, InventoryMetricsService inventory, ReconciliationQueryService reconciliation,
-                                   PromotionCampaignService promotions, PricingService pricing, OrderRepository orders, ProductRepository products) {
+                                   PromotionCampaignService promotions, PricingService pricing, OrderRepository orders, ProductRepository products, VoucherSummaryService vouchers) {
         this.sales = sales;
         this.inventory = inventory;
         this.reconciliation = reconciliation;
@@ -57,6 +58,7 @@ public class BusinessSnapshotService {
         this.pricing = pricing;
         this.orders = orders;
         this.products = products;
+        this.vouchers = vouchers;
     }
 
     public BusinessAnalysisSnapshot build(Period p, LocalDate today) {
@@ -95,18 +97,21 @@ public class BusinessSnapshotService {
         m.add(count("orders.cancelled", g, "Đơn bị hủy", cancelled, in));
         if (total > 0) m.add(percent("orders.cancelRate", g, "Tỷ lệ hủy đơn", BigDecimal.valueOf(cancelled * 100).divide(BigDecimal.valueOf(total), 1, java.math.RoundingMode.HALF_UP), null, in));
         m.add(count("orders.waiting", g, "Đơn đang chờ xác nhận", all.getOrDefault(OrderStatus.CHO_XAC_NHAN, 0L), now));
+        m.add(count("orders.waiting24h", g, "Đơn chờ xác nhận đã đặt quá 24 giờ", orders.countByOrderStatusAndCreatedAtBefore(OrderStatus.CHO_XAC_NHAN, LocalDateTime.now().minusHours(24)), now));
+        m.add(count("orders.paymentOverdue", g, "Đơn chờ thanh toán đã quá hạn thanh toán", orders.countByOrderStatusAndPaymentDeadlineBefore(OrderStatus.CHO_THANH_TOAN, LocalDateTime.now()), now));
         m.add(count("orders.reconciliation", g, "Đơn cần đối soát hoặc hoàn tiền", reconciliation.list(null, 0, 1).totalItems(), now));
 
         g = "Tồn kho";
         m.add(count("stock.active", g, "Số sản phẩm đang bán", inv.getActiveProductCount(), now));
         m.add(count("stock.physical", g, "Tồn kho thực tế (máy)", inv.getPhysicalStock(), now));
-        m.add(count("stock.reserved", g, "Máy đang giữ cho đơn", inv.getReservedStock(), now));
+        m.add(count("stock.reserved", g, "Máy đang giữ cho đơn khách đã đặt", inv.getReservedStock(), now));
         m.add(count("stock.available", g, "Tồn kho có thể bán (máy)", inv.getAvailableStock(), now));
-        m.add(count("stock.out", g, "Sản phẩm hết hàng", inv.getOutOfStockCount(), now));
+        m.add(count("stock.out", g, "Sản phẩm hết hàng (không còn máy để bán)", inv.getOutOfStockCount(), now));
         m.add(count("stock.low", g, "Sản phẩm sắp hết hàng", inv.getLowStockCount(), now));
-        m.add(count("stock.outUnsold", g, "Sản phẩm hết hàng và 30 ngày qua không bán được", inv.getProducts().stream()
-                .filter(r -> r.isActive() && r.getStatus() == StockStatus.OUT_OF_STOCK && r.getSold30d() == 0).count(), now));
-        if (inv.isHasSalesHistory90d()) m.add(count("stock.slow", g, "Sản phẩm 90 ngày không bán được", inv.getSlowMovingCount(), now));
+        // Không có chỉ số "hết hàng mà không bán được": hết hàng thì không có gì để bán, ghép hai điều đó lại là gợi ý sai
+        m.add(count("stock.idle", g, "Sản phẩm còn hàng, 30 ngày qua chưa bán (chưa đủ căn cứ là bán chậm)", inv.getProducts().stream()
+                .filter(r -> r.isActive() && r.getAvailable() > 0 && r.getSold30d() == 0).count(), now));
+        if (inv.isHasSalesHistory90d()) m.add(count("stock.slow", g, "Sản phẩm bán chậm (còn hàng, 90 ngày không bán)", inv.getSlowMovingCount(), now));
 
         g = "Khuyến mãi";
         List<PromotionView> cs = promotions.list(null, null, 0, 100).items();
@@ -114,6 +119,12 @@ public class BusinessSnapshotService {
         m.add(count("promo.active", g, "Chương trình đang chạy", running.size(), now));
         m.add(count("promo.endingSoon", g, "Chương trình hết hạn trong 7 ngày", running.stream().filter(c -> c.endAt().isBefore(pricing.now().plusDays(7))).count(), now));
         m.add(count("promo.uses", g, "Tổng lượt dùng khuyến mãi (gồm đơn hủy)", cs.stream().mapToLong(PromotionView::usedCount).sum(), now));
+
+        g = "Voucher";
+        VoucherSummaryService.Summary v = vouchers.summarize();
+        m.add(count("voucher.active", g, "Voucher đang hoạt động (khác chương trình khuyến mãi)", v.active().size(), now));
+        m.add(count("voucher.remaining", g, "Lượt dùng voucher còn lại", v.remaining(), now));
+        m.add(count("voucher.used", g, "Lượt voucher đã dùng", v.used(), now));
 
         Map<String, Alias> aliases = products(m, s, inv, in);
         return new BusinessAnalysisSnapshot(p, prev, comparable, s.getCostStatus() == CostStatus.EXACT, first, BusinessAnalysisSnapshot.index(m), aliases,
@@ -167,6 +178,9 @@ public class BusinessSnapshotService {
         if (s.getSimulatedPaymentOrders() > 0) l.add("Doanh thu có " + s.getSimulatedPaymentOrders() + " đơn thanh toán mô phỏng (demo), không phải tiền thật.");
         if (total > 0 && total < 30) l.add("Mẫu nhỏ (" + total + " đơn trong kỳ): một vài đơn cũng làm tỷ lệ thay đổi nhiều.");
         if (!inv.isHasSalesHistory90d()) l.add("Chưa đủ 90 ngày bán hàng để kết luận sản phẩm nào bán chậm.");
+        if (inv.getOutOfStockCount() > 0) l.add("Sản phẩm hết hàng không có máy để bán nên số bán bằng 0 không cho biết nhu cầu. Hệ thống chưa theo dõi tuổi tồn kho nên không xác định được hàng tồn lâu ngày.");
+        l.add("Chưa có thời gian xử lý từng đơn và chưa quy định thời hạn xử lý: số đơn chờ là việc cần theo dõi, không chứng tỏ xử lý chậm.");
+        if (inv.getReservedStock() > 0) l.add("Máy đang giữ thuộc về đơn khách đã đặt; chỉ nhả theo quy định hủy đơn, hạn thanh toán và đối soát.");
         l.add("Hệ thống chưa có mô hình dự báo đã kiểm chứng: mọi nội dung về tháng sau là đề xuất hoặc kịch bản, không phải dự báo.");
         return l;
     }

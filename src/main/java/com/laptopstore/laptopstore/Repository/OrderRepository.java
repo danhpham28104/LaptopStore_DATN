@@ -28,6 +28,12 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     Optional<Order> findByOrderCode(String orderCode);
 
+    /** [DEMO-5B+] Số đơn ở một trạng thái đã đặt từ trước thời điểm cho trước (tuổi đơn, chỉ đọc). */
+    long countByOrderStatusAndCreatedAtBefore(OrderStatus status, LocalDateTime before);
+
+    /** [DEMO-5B+] Số đơn quá hạn thanh toán (chỉ đọc). */
+    long countByOrderStatusAndPaymentDeadlineBefore(OrderStatus status, LocalDateTime now);
+
     /** [DEMO-5A hardening] Chỉ lấy id (không nạp thực thể) để khóa đơn trước khi đọc trạng thái. */
     @Query("SELECT o.id FROM Order o WHERE o.orderCode = :code")
     Optional<Long> findIdByOrderCode(@Param("code") String code);

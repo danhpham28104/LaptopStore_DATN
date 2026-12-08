@@ -16,6 +16,9 @@ public enum AssistantIntent {
     PROMOTIONS("Chương trình khuyến mãi", true),
     PROMOTION_USAGE("Mức độ sử dụng khuyến mãi", true),
     ON_SALE("Sản phẩm đang giảm giá", true),
+    /** Mã giảm giá khách nhập lúc đặt hàng – khác chương trình khuyến mãi. */
+    VOUCHERS("Voucher", true),
+    VOUCHER_STRATEGY("Có nên tạo voucher", true),
     BUSINESS_SUMMARY("Tóm tắt kinh doanh", true),
     PRIORITIES("Việc cần chú ý", true),
     /** [5B+] Phân tích mở: Java đưa số liệu, Gemini phân tích khi Admin đồng ý. */

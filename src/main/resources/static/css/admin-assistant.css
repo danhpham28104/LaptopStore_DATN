@@ -34,7 +34,7 @@ body { background:#f5f7fb; font-family:'Segoe UI', system-ui, sans-serif; color:
 .as-metric .l { font-size:.74rem; color:var(--as-mute); }
 .as-metric .v { font-size:1.05rem; font-weight:700; white-space:nowrap; font-variant-numeric:tabular-nums; }
 .as-table-wrap { margin-top:10px; background:#fff; border:1px solid #dcfce7; border-radius:10px; overflow:auto; max-height:330px; }
-.as-table-wrap table { width:100%; font-size:.86rem; border-collapse:collapse; }
+.as-table-wrap table { overflow-wrap:break-word; width:100%; font-size:.86rem; border-collapse:collapse; }
 .as-table-wrap caption { caption-side:top; padding:8px 12px 4px; font-size:.78rem; font-weight:600; color:#374151; }
 .as-table-wrap th, .as-table-wrap td { padding:7px 12px; border-top:1px solid #f0f2f5; vertical-align:top; }
 .as-table-wrap th { font-size:.74rem; color:var(--as-mute); font-weight:600; white-space:nowrap; }
@@ -84,7 +84,7 @@ body { background:#f5f7fb; font-family:'Segoe UI', system-ui, sans-serif; color:
 .as-legend.ai { border-color:#8b5cf6; background:#f5f3ff; }
 .an-consent { background:#faf8ff; border-color:#ddd6fe; } .an-consent > h6 { color:#6d28d9; }
 .an-details { margin-top:8px; font-size:.88rem; } .an-details summary { cursor:pointer; color:#5b21b6; font-weight:600; }
-.an-details .as-table-wrap { border-color:#ddd6fe; max-height:260px; }
+.an-sending { margin-top:8px; padding:4px 14px 10px; background:#fff; border:1px solid #ddd6fe; border-radius:10px; max-height:320px; overflow:auto; font-size:.88rem; line-height:1.55; } .an-sending ul { margin:0; padding-left:18px; } .an-group { margin-top:8px; font-size:.74rem; font-weight:700; text-transform:uppercase; letter-spacing:.03em; color:#6d28d9; }
 .an-json { max-height:220px; overflow:auto; margin:8px 0 0; padding:10px; background:#1f2937; color:#e5e7eb; border-radius:8px; font-size:.74rem; white-space:pre-wrap; }
 .an-list { margin:6px 0 0; padding-left:20px; font-size:.88rem; line-height:1.5; }
 .an-check { display:flex; gap:10px; align-items:flex-start; margin-top:12px; font-size:.92rem; font-weight:600; cursor:pointer; } .an-check input { flex:none; width:18px; height:18px; margin-top:2px; accent-color:#6d28d9; }

@@ -45,6 +45,11 @@ public class AnalysisGeminiClient {
             - Không dự báo. Không viết "sẽ tăng", "sẽ đạt". Điều chưa chắc viết dạng kịch bản: "nếu… thì nên…".
             - Không khẳng định quan hệ nhân quả (ví dụ khuyến mãi làm tăng doanh thu) vì không có dữ liệu đối chứng.
             - profitDataComplete=false: mọi nhận xét về lợi nhuận phải nói rõ là ước tính hoặc chưa đầy đủ.
+            - HẾT HÀNG KHÁC HÀNG TỒN. Sản phẩm hết hàng (stock.out) không còn máy để bán: không chiếm kho, không phải hàng ế, và số bán bằng không cũng không nói lên nhu cầu. Chỉ stock.slow (nếu có) mới là bán chậm. Không có stock.slow thì KHÔNG nói hàng ế, bán chậm, tồn đọng, lãng phí lưu kho và KHÔNG đề xuất thanh lý, loại bỏ, ẩn, ngừng bán, ngừng nhập.
+            - SỐ ĐƠN CHỜ KHÔNG CHỨNG TỎ XỬ LÝ CHẬM. Không có dữ liệu thời gian xử lý, nên không nói nút thắt, tắc nghẽn, chậm trễ, kém hiệu quả, quá hạn xử lý. Đơn chưa hoàn thành có thể chỉ là đơn mới. Được nói: "cần theo dõi {orders.waiting} đơn chờ, trong đó {orders.waiting24h} đơn đã đặt quá một ngày". Chỉ orders.paymentOverdue mới là quá hạn (thanh toán).
+            - DỮ LIỆU NGẮN. Không nói nhu cầu ổn định, nhu cầu cao, được ưa chuộng, bán đều, sức bán dài hạn, mùa vụ. Được đề xuất kiểm tra nhu cầu và số máy có thể bán.
+            - HÀNG ĐANG GIỮ (stock.reserved) là của khách đã đặt. Không đề xuất giải phóng, thu hồi hàng giữ hay hủy đơn hàng loạt. Được đề xuất nhân viên rà soát từng đơn và chỉ hủy đơn đủ điều kiện theo quy định.
+            - VOUCHER khác chương trình khuyến mãi. Không hứa voucher hay khuyến mãi làm tăng doanh thu; chỉ đề xuất thử nghiệm có giới hạn và đo kết quả.
             - Không đề xuất chi tiết không có trong dữ liệu (tên hãng, đối thủ, thị trường). Không nói là đã thực hiện việc gì; chủ cửa hàng tự quyết định.
 
             TRẢ VỀ JSON, không thêm chữ ngoài JSON:

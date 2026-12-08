@@ -63,6 +63,11 @@ public final class QuestionParser {
         boolean planning = has(q, "ke hoach|chien luoc|phan tich|de xuat"); // "tạo kế hoạch tháng tới" là xin ý kiến, không phải sửa dữ liệu
         if (!report && (has(q, "(giup|ho) (toi|minh|em|anh|chi|shop|cua hang)? ?(" + WRITE + ")")
                 || (!asking && !planning && Pattern.compile("^(hay |vui long |lam on |giup toi |giup minh |ban hay |toi muon |cho toi )?(" + WRITE + ")(?![a-z0-9])").matcher(q).find()))) return REFUSE_WRITE;
+        // Voucher xét trước mọi từ chung chung ("còn", "bao nhiêu", "kinh doanh", "giảm giá"): câu nào nhắc voucher thì trả lời về voucher
+        if (voucher(q, accented) && !has(q, "du bao|du doan") && !has(q, "phan tich (?:tong the |toan bo )?(?:tinh hinh )?kinh doanh")) {
+            return has(q, "nen|co can|can (?:them|tao|phat hanh|co)|tao them|phat hanh them|lam them|chien luoc|ke hoach|de xuat|goi y|tu van|loi khuyen|phan tich|danh gia|nang cao|cai thien|thuc day|day manh|kich cau|kich thich|"
+                    + "co loi|loi ich|giup (?:tang|ban|kinh doanh)|tang (?:doanh thu|doanh so|khach|don)") ? VOUCHER_STRATEGY : VOUCHERS;
+        }
         if (!has(q, "du bao|du doan") || planning) {
             if (has(q, "chien luoc|ke hoach|muc tieu") || (has(q, "thang sau|thang toi|tuan sau|tuan toi|quy sau|quy toi|sap toi|thoi gian toi") && has(q, "de xuat|goi y|nen|lam gi|phan tich|can lam"))) return STRATEGY;
             if (has(q, "phan tich|nhan xet|danh gia|diem yeu|diem manh|co hoi|cai thien|toi uu|swot|nguyen nhan|tai sao|vi sao|lam sao de|lam the nao de|lam cach nao")) return ANALYSIS;
@@ -80,13 +85,19 @@ public final class QuestionParser {
         if (has(q, "so sanh|so voi|tang hay giam|giam hay tang|tang truong|tang bao nhieu|giam bao nhieu")) return REVENUE_COMPARE;
         if (has(q, "loi nhuan|lai gop|bien loi nhuan|gia von|tien lai") || Pattern.compile("(?<!\\p{L})(lãi|lời)(?!\\p{L})").matcher(accented).find()) return PROFIT;
         if (has(q, "ban cham|ton dong|e hang|e am|ban it|khong ban duoc|ban kem|it ban")) return SLOW_MOVERS;
-        if (has(q, "sap het|het hang|ton kho|ton|nhap them|nhap hang|can nhap|nen nhap|con hang|con bao nhieu|con may|trong kho|kho hang|con lai|can bo sung")) return STOCK;
+        boolean countsOther = has(q, "don|don hang|luot"); // "còn bao nhiêu đơn chờ?" không hỏi về kho
+        if (has(q, "sap het|het hang|ton kho|ton|nhap them|nhap hang|can nhap|nen nhap|con hang|trong kho|kho hang|can bo sung") || (!countsOther && has(q, "con bao nhieu|con may|con lai"))) return STOCK;
         if (has(q, "ban chay|top|ban nhieu|ban duoc nhieu|da ban|so luong ban|mua nhieu|hot nhat|chay nhat|ban ra")
                 || (has(q, "ban duoc") && !has(q, "bao nhieu tien|doanh thu"))) return TOP_PRODUCTS;
         if (has(q, "don hang|don|cho xac nhan|cho thanh toan|bi huy|da huy|dang giao|don huy")) return ORDERS;
         if (has(q, "doanh thu|doanh so|thu duoc|thu ve|bao nhieu tien|tien ban hang|revenue")) return REVENUE;
         if (has(q, "xin chao|chao|hello|hi|ban la ai|lam duoc gi|giup gi|giup duoc gi|huong dan|tro giup|help")) return HELP;
         return UNKNOWN;
+    }
+
+    /** "mã giảm giá" là voucher, nhưng "sản phẩm nào mà giảm giá" thì không. */
+    private static boolean voucher(String q, String accented) {
+        return has(q, "voucher|vouchers|vocher|voucer|vourcher|coupon|coupons|phieu giam gia|phieu mua hang|ma uu dai|ma khuyen mai|ma voucher") || (has(q, "ma giam gia|ma giam") && !accented.contains("mà giảm"));
     }
 
     private static Integer limit(String q) {
