@@ -105,7 +105,8 @@ body { background:#f5f7fb; font-family:'Segoe UI', system-ui, sans-serif; color:
 .an-pill.high { background:#fee2e2; color:#991b1b; } .an-pill.mid { background:#e0f2fe; color:#075985; } .an-pill.low { background:#f3f4f6; color:#4b5563; }
 .an-when { font-size:.72rem; font-weight:700; color:#5b21b6; }
 .an-acts { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr)); gap:8px; }
-.an-plan { max-height:none; border-color:var(--as-line); } .an-plan td { min-width:80px; } .an-plan td:nth-child(2), .an-plan td:nth-child(3) { min-width:150px; } .an-plan td:nth-child(2) { font-weight:600; }
+.an-plan { max-height:none; border-color:var(--as-line); } .an-plan th, .an-plan td { padding:7px 6px; } .an-plan td:nth-child(2) { font-weight:600; } .an-plan td:first-child { white-space:nowrap; }
+@media (min-width:768px) { .an-plan table { table-layout:fixed; } .an-plan th:nth-child(1) { width:10%; } .an-plan th:nth-child(2) { width:21%; } .an-plan th:nth-child(3) { width:20%; } .an-plan th:nth-child(4) { width:15%; } .an-plan th:nth-child(5) { width:17%; } .an-plan th { white-space:normal; } }
 @media (max-width:767.98px) {
   .as-tools > * { flex:1 1 100%; } .as-tools { padding:8px 12px; gap:6px; }
   .an-plan thead { display:none; } .an-plan table, .an-plan tbody, .an-plan tr, .an-plan td { display:block; } .an-plan tr { padding:8px 4px; border-top:1px solid var(--as-line); }
