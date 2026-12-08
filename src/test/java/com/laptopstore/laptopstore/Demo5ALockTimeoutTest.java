@@ -172,7 +172,7 @@ class Demo5ALockTimeoutTest extends Demo5ASupport {
         Order o = orderService.createOrderInstant(buyer, laptop, laptopVariant, 1, "A", "B", "0901234567", PaymentMethod.SEPAY, null);
         String first = "{\"id\":\"A" + sfx + "\",\"orderCode\":\"" + o.getOrderCode() + "\",\"amount\":5000000}";
         assertEquals(200, perform(signed(first)).getResponse().getStatus());
-        jdbc.update("UPDATE orders SET payment_deadline = ? WHERE id = ?", java.sql.Timestamp.valueOf(java.time.LocalDateTime.now().minusMinutes(5)), o.getId());
+        jdbc.update("UPDATE orders SET payment_deadline = ? WHERE id = ?", java.sql.Timestamp.valueOf(java.time.LocalDateTime.now().minusMinutes(16)), o.getId());
         orderService.cancelIfPaymentOverdue(o.getId());
         assertEquals(0, reserved(laptopVariant));
         MockHttpServletRequestBuilder second = signed("{\"id\":\"B" + sfx + "\",\"orderCode\":\"" + o.getOrderCode() + "\",\"amount\":15000000}");

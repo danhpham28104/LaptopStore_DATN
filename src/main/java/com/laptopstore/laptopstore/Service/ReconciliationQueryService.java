@@ -114,8 +114,9 @@ public class ReconciliationQueryService {
             if (missing.signum() > 0) {
                 out.add(new Action("WAIT_TOP_UP", "Yêu cầu khách chuyển thêm " + missing.toPlainString() + " ₫", null, true, null));
             } else {
-                boolean stock = o.isInventoryReserved() || enoughStock(o);
-                out.add(new Action("ACCEPT", "Chấp nhận thanh toán", OrderStatus.CHO_XAC_NHAN.name(), stock, stock ? null : "Không còn đủ hàng"));
+                String blocked = state == State.OVERPAID && !isAdmin() ? "Chỉ ADMIN được chấp nhận đơn thừa tiền" // [D-11]
+                        : o.isInventoryReserved() || enoughStock(o) ? null : "Không còn đủ hàng";
+                out.add(new Action("ACCEPT", "Chấp nhận thanh toán", OrderStatus.CHO_XAC_NHAN.name(), blocked == null, blocked));
             }
             out.add(new Action("CANCEL_FOR_REFUND", "Hủy đơn để hoàn tiền", OrderStatus.DA_HUY.name(), true, null));
         }
@@ -134,6 +135,11 @@ public class ReconciliationQueryService {
             if ((i.getVariant() != null ? i.getVariant().getAvailableStock() : i.getProduct().getAvailableStock()) < total) return false;
         }
         return true;
+    }
+
+    private static boolean isAdmin() {
+        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.getAuthorities().stream().anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
     }
 
     private static Txn txn(PaymentTransaction t) {

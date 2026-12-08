@@ -48,12 +48,19 @@ public class OrderService {
     /** [DEMO-5A] Giá bán hiệu lực và lượt dùng khuyến mãi (null chỉ trong unit test Mockito thuần: coi như không có khuyến mãi). */
     @Autowired private PricingService pricingService;
     @Autowired private PromotionUsageService promotionUsageService;
-    /**
-     * [DEMO-5A-E, D-9 CHỜ DUYỆT] Số phút giữ hàng THÊM sau hạn thanh toán cho đơn đã nhận tiền nhưng chưa khớp. Mặc định 0 = không giữ quá
-     * thời hạn thanh toán đã được duyệt (15 phút); không tự đặt một con số mới.
-     */
-    @org.springframework.beans.factory.annotation.Value("${app.payment.reconciliation.hold-minutes:0}")
+    /** [DEMO-5A-E, D-9] Số phút giữ hàng THÊM sau hạn thanh toán cho đơn đã nhận tiền nhưng chưa khớp. Bắt buộc có trong cấu hình. */
     private int reconciliationHoldMinutes;
+
+    @Value("${app.payment.reconciliation.hold-minutes}")
+    void setReconciliationHoldMinutes(int minutes) {
+        if (minutes < 0 || minutes > 24 * 60) { // không giữ hàng vô thời hạn vì gõ nhầm cấu hình
+            throw new IllegalArgumentException("app.payment.reconciliation.hold-minutes phải từ 0 đến 1440 phút, đang là " + minutes);
+        }
+        this.reconciliationHoldMinutes = minutes;
+    }
+
+    @Value("${order.payment-deadline-minutes:15}")
+    private int paymentDeadlineMinutes = 15;
     /** [DEMO-5A hardening] Khóa + nạp lại tồn kho (null chỉ trong unit test Mockito thuần). */
     @Autowired(required = false) private InventoryLockService inventoryLockService;
     /** [DEMO-4F-B] Khóa chống trùng Mua ngay (null trong unit test Mockito – chỉ dùng khi có claim). */
@@ -464,7 +471,7 @@ public class OrderService {
      * [DEMO-5A-E] Nhân viên chấp nhận tiền đang chờ đối soát: chỉ khi tổng tiền ĐÃ NHẬN (có bằng chứng giao dịch) đủ hoặc thừa. Không có chỗ
      * nào để nhập tay số tiền. Người thao tác được lưu ở OrderStatusHistory (không ghi vào ghi chú đối soát vì khách xem được). Phần thừa vẫn phải hoàn – không tự coi là đã hoàn.
      */
-    private void acceptReconciledPayment(Order order, String actor) {
+    private String acceptReconciledPayment(Order order, String actor) {
         Payment payment = order.getPayment();
         BigDecimal due = PaymentReconciliation.due(order), received = PaymentReconciliation.received(payment);
         java.text.NumberFormat nf = java.text.NumberFormat.getNumberInstance(new java.util.Locale("vi", "VN"));
@@ -477,10 +484,22 @@ public class OrderService {
                     + " ₫, còn thiếu " + nf.format(due.subtract(received)) + " ₫. Chờ khách chuyển thêm hoặc hủy đơn để hoàn tiền.");
         }
         BigDecimal excess = received.subtract(due);
+        if (excess.signum() > 0 && !currentUserIsAdmin()) { // [D-11] chốt ở service: mọi đường gọi đều bị chặn, không chỉ ẩn nút
+            log.warn("[Payment][RECONCILE-DENIED] {} không phải ADMIN, đơn {} thừa {}", actor, order.getOrderCode(), excess);
+            throw new org.springframework.security.access.AccessDeniedException("Đơn " + order.getOrderCode() + " nhận thừa " + nf.format(excess)
+                    + " ₫: chỉ ADMIN được chấp nhận.");
+        }
         payment.setStatus(PaymentStatus.PAID);
-        payment.addReconciliationNote("Nhân viên đã đối soát: chấp nhận " + nf.format(received) + " ₫ / " + nf.format(due) + " ₫"
-                + (excess.signum() > 0 ? ", thừa " + nf.format(excess) + " ₫ CẦN HOÀN." : "."));
+        String evidence = "Nhân viên đã đối soát: chấp nhận " + nf.format(received) + " ₫ / " + nf.format(due) + " ₫"
+                + (excess.signum() > 0 ? ", thừa " + nf.format(excess) + " ₫ CẦN HOÀN (chưa hoàn)." : ".");
+        payment.addReconciliationNote(evidence);
         log.info("[Payment][RECONCILE-ACCEPT] Đơn {} | nhận={} | cần={} | bởi {}", order.getOrderCode(), received, due, actor);
+        return evidence;
+    }
+
+    private static boolean currentUserIsAdmin() {
+        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.isAuthenticated() && auth.getAuthorities().stream().anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
     }
 
     /**
@@ -558,7 +577,9 @@ public class OrderService {
         if (oldStatus == OrderStatus.CHO_THANH_TOAN && newStatus == OrderStatus.CHO_XAC_NHAN) {
             // [DEMO-4A] Đơn thanh toán trực tuyến chưa nhận đủ tiền không được đẩy sang "Chờ xác nhận" thủ công
             if (isOnlinePayment(order) && (order.getPayment().getStatus() == null || !order.getPayment().getStatus().isPaid())) {
-                acceptReconciledPayment(order, actor);
+                // Lưu cả vào lịch sử đơn: ghi chú thanh toán bị cắt ở 500 ký tự, lịch sử thì không
+                String evidence = acceptReconciledPayment(order, actor);
+                customNote = customNote == null || customNote.isBlank() ? evidence : customNote + " | " + evidence;
             }
             // [DEMO-5A-E] Hàng giữ có thể đã được nhả trong lúc chờ đối soát: phải giữ lại được mới đi tiếp
             if (!reserveInventoryIfNeeded(order, actor)) {
@@ -910,7 +931,7 @@ public class OrderService {
         boolean isOnlinePrepay = (paymentMethod == PaymentMethod.QR_CODE || paymentMethod == PaymentMethod.SEPAY);
         if (isOnlinePrepay) {
             order.setOrderStatus(OrderStatus.CHO_THANH_TOAN);
-            order.setPaymentDeadline(LocalDateTime.now().plusMinutes(15));
+            order.setPaymentDeadline(LocalDateTime.now().plusMinutes(paymentDeadlineMinutes));
         } else {
             order.setOrderStatus(OrderStatus.CHO_XAC_NHAN);
         }
@@ -1183,7 +1204,7 @@ public class OrderService {
         boolean isOnlinePrepay = (paymentMethod == PaymentMethod.QR_CODE || paymentMethod == PaymentMethod.SEPAY);
         if (isOnlinePrepay) {
             order.setOrderStatus(OrderStatus.CHO_THANH_TOAN);
-            order.setPaymentDeadline(LocalDateTime.now().plusMinutes(15));
+            order.setPaymentDeadline(LocalDateTime.now().plusMinutes(paymentDeadlineMinutes));
         } else {
             order.setOrderStatus(OrderStatus.CHO_XAC_NHAN);
         }
@@ -1439,7 +1460,7 @@ public class OrderService {
             return false;
         }
         if (PaymentReconciliation.awaiting(order)) {
-            if (order.isInventoryReserved() && !LocalDateTime.now().isBefore(reconciliationHoldUntil(order))) {
+            if (order.isInventoryReserved() && PaymentReconciliation.holdExpired(order.getPaymentDeadline(), reconciliationHoldMinutes, LocalDateTime.now())) {
                 releaseReservedInventoryForOrder(order, "System", "Hết thời gian giữ hàng chờ đối soát thanh toán, đơn " + order.getOrderCode());
                 order.getPayment().addReconciliationNote("Đã nhả hàng giữ (hết thời gian chờ đối soát); đơn KHÔNG bị hủy.");
                 orderRepository.save(order);
@@ -1456,7 +1477,7 @@ public class OrderService {
 
     /** Thời điểm hàng giữ của đơn chờ đối soát sẽ được nhả. */
     public LocalDateTime reconciliationHoldUntil(Order order) {
-        return order.getPaymentDeadline() == null ? null : order.getPaymentDeadline().plusMinutes(Math.max(0, reconciliationHoldMinutes));
+        return order.getPaymentDeadline() == null ? null : PaymentReconciliation.holdUntil(order.getPaymentDeadline(), reconciliationHoldMinutes);
     }
 
     /** [DEMO-5A hardening, R2] Khách xác thực OTP xong. Dưới khóa: đơn vừa bị hủy thì không được sống lại. */

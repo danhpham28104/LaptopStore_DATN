@@ -172,6 +172,19 @@ class Demo2Group2DTest {
         assertEquals(PaymentStatus.PENDING, afterOver.getPayment().getStatus());
         assertTrue(afterOver.getPayment().getReconciliationNote().contains("thừa tiền"));
 
+        // 4b. [DEMO-5A-E, D-10/D-11 đã chốt 2026-12-08] Đơn đã nhận dư (36tr): chuyển thêm đúng 25tr KHÔNG tự thành PAID, chỉ ADMIN được chấp nhận.
+        // Trước đó bước này là PAID. Các kiểm tra PAID bên dưới giữ nguyên, trên một đơn chưa nhận tiền nào.
+        String moreBody = "{\"orderCode\":\"" + order.getOrderCode() + "\",\"transactionId\":\"TXN-MORE-" + suffix + "\",\"status\":\"SUCCESS\",\"amount\":25000000}";
+        mockMvc.perform(post("/payment/webhook/sepay")
+                        .header("X-SePay-Signature", sign(moreBody))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(moreBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.outcome").value("OVERPAID"));
+        assertEquals(PaymentStatus.PENDING, orderRepository.findById(order.getId()).orElseThrow().getPayment().getStatus());
+        order = createOtpVerifiedSepayOrder();
+
         // 5. Thanh toán ĐÚNG SỐ TIỀN (25tr) -> Xác nhận PAID, simulatedDemo=false, chuyển CHO_XAC_NHAN
         String exactTxn = "TXN-EXACT-" + suffix;
         String exactBody = "{\"orderCode\":\"" + order.getOrderCode() + "\",\"transactionId\":\"" + exactTxn + "\",\"status\":\"SUCCESS\",\"amount\":25000000}";

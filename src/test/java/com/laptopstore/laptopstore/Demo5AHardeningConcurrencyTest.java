@@ -109,7 +109,7 @@ class Demo5AHardeningConcurrencyTest extends Demo5ASupport {
     private Order sepay(Product p, boolean overdue) {
         Order o = orderService.createOrderInstant(buyer, p, null, 1, "A", "B", "0901234567", PaymentMethod.SEPAY, null);
         jdbc.update("UPDATE orders SET otp_verified = true, payment_deadline = ? WHERE id = ?",
-                Timestamp.valueOf(LocalDateTime.now().plusMinutes(overdue ? -1 : 10)), o.getId());
+                Timestamp.valueOf(LocalDateTime.now().plusMinutes(overdue ? -16 : 10)), o.getId());
         return o;
     }
 

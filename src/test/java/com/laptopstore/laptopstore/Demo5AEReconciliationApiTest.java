@@ -121,7 +121,7 @@ class Demo5AEReconciliationApiTest extends Demo5ASupport {
         v = view(over);
         assertEquals("OVERPAID", v.get("state").asText());
         assertMoney(v, 1_000_000, 1_500_000, 0, 500_000, 0); // nhân viên chưa quyết định: chưa kết luận phải hoàn bao nhiêu
-        assertEquals(List.of("ACCEPT", "CANCEL_FOR_REFUND"), actions(v));
+        assertEquals(List.of("ACCEPT(khóa)", "CANCEL_FOR_REFUND"), actions(v)); // D-11: SALE chỉ xem
 
         v = view(paid);
         assertEquals("SETTLED", v.get("state").asText());
@@ -153,7 +153,7 @@ class Demo5AEReconciliationApiTest extends Demo5ASupport {
     void r02_sau_khi_nhan_vien_chap_nhan_tien_thua_van_hien_can_hoan() throws Exception {
         Order o = sepay();
         hook(o, "o", 1_500_000);
-        perform(post("/admin/orders/update-status/" + o.getId()).param("status", "CHO_XAC_NHAN").with(user("s").roles("SALE")).with(csrf()));
+        perform(post("/admin/orders/update-status/" + o.getId()).param("status", "CHO_XAC_NHAN").with(user("s").roles("ADMIN")).with(csrf())); // D-11
         JsonNode v = view(o);
         assertEquals("SETTLED_WITH_EXCESS/PAID", v.get("state").asText() + "/" + v.get("paymentStatus").asText());
         assertMoney(v, 1_000_000, 1_500_000, 0, 500_000, 500_000);
@@ -165,7 +165,7 @@ class Demo5AEReconciliationApiTest extends Demo5ASupport {
     void r03_het_hang_thi_nut_chap_nhan_bi_khoa_kem_ly_do() throws Exception {
         Order o = sepay();
         hook(o, "a", 400_000);
-        jdbc.update("UPDATE orders SET payment_deadline = ? WHERE id = ?", Timestamp.valueOf(LocalDateTime.now().minusMinutes(1)), o.getId());
+        jdbc.update("UPDATE orders SET payment_deadline = ? WHERE id = ?", Timestamp.valueOf(LocalDateTime.now().minusMinutes(16)), o.getId());
         payments.cleanupOverduePayments();
         Long pid = onlyItem(o).getProduct().getId();
         jdbc.update("UPDATE product SET stock = 0 WHERE id = ?", pid);

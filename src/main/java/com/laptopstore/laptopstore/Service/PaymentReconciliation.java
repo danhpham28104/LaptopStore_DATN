@@ -8,6 +8,7 @@ import com.laptopstore.laptopstore.enums.PaymentStatus;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDateTime;
 
 /**
  * [DEMO-5A-E] Trạng thái ĐỐI SOÁT, suy ra từ dữ liệu có sẵn – không lưu, không thêm giá trị vào {@link PaymentStatus}.
@@ -56,6 +57,15 @@ public final class PaymentReconciliation {
         Payment p = o.getPayment();
         return o.getOrderStatus() == OrderStatus.CHO_THANH_TOAN && p != null && p.hasReceivedMoney()
                 && (p.getStatus() == null || !p.getStatus().isPaid());
+    }
+
+    /** [D-9] Hàng của đơn chờ đối soát được giữ tới hạn thanh toán + {@code holdMinutes}. Đúng mốc này là hết giữ. */
+    public static LocalDateTime holdUntil(LocalDateTime deadline, int holdMinutes) {
+        return deadline.plusMinutes(holdMinutes);
+    }
+
+    public static boolean holdExpired(LocalDateTime deadline, int holdMinutes, LocalDateTime now) {
+        return !now.isBefore(holdUntil(deadline, holdMinutes));
     }
 
     public static State stateOf(Order o) {

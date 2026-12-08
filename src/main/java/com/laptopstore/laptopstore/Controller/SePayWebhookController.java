@@ -3,14 +3,12 @@ package com.laptopstore.laptopstore.Controller;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.laptopstore.laptopstore.Service.OrderService;
-import com.laptopstore.laptopstore.Service.PaymentService;
 import com.laptopstore.laptopstore.entity.Order;
 import com.laptopstore.laptopstore.enums.OrderStatus;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -30,9 +28,6 @@ public class SePayWebhookController {
     private OrderService orderService;
 
     @Autowired
-    private PaymentService paymentService;
-
-    @Autowired
     private com.laptopstore.laptopstore.Service.PaymentStatusCheckService paymentStatusCheckService;
 
     @Autowired
@@ -41,37 +36,40 @@ public class SePayWebhookController {
     @Autowired
     private com.laptopstore.laptopstore.Service.AnalyticsEventService analyticsEventService;
 
-    @Value("${payment.sepay.secret-key:}")
-    private String secretKey;
+    @Autowired
+    private com.laptopstore.laptopstore.Service.SepayWebhookAuthenticator webhookAuthenticator;
 
     @PostMapping("/webhook")
     public ResponseEntity<?> webhook(
-            @RequestHeader(value = "X-SePay-Signature", required = false) String signature,
-            @RequestBody String rawBody,
             HttpServletRequest request
-    ) {
-        log.info("Webhook từ SePay (length={})", rawBody.length()); // không ghi chữ ký và nội dung giao dịch vào log
+    ) throws java.io.IOException {
+        // [DEMO-5A-E] Payload của endpoint này (description/trans_amount) không phải payload SePay: đóng khi nhận tiền thật
+        if (!webhookAuthenticator.legacyEndpointAllowed()) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Use /payment/webhook/sepay"));
+        }
+        byte[] rawBody = com.laptopstore.laptopstore.Service.SepayWebhookAuthenticator.readBody(request);
+        if (rawBody == null) {
+            return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).body(Map.of("error", "Payload too large"));
+        }
+        log.info("Webhook từ SePay (length={})", rawBody.length); // không ghi chữ ký và nội dung giao dịch vào log
 
-        // 🔹 1. Xác thực HMAC-SHA256 Signature
-        if (!paymentService.validateWebhookSignature(rawBody, signature)) {
-            // Check legacy secretKey header fallback if present
-            boolean validLegacy = false;
-            if (secretKey != null && !secretKey.isBlank()) {
-                String authHeader = request.getHeader("Authorization");
-                String customSecret = request.getHeader("X-SePay-Secret");
-                validLegacy = (authHeader != null && authHeader.contains(secretKey)) || secretKey.equals(customSecret);
+        // 🔹 1. Xác thực
+        switch (webhookAuthenticator.verify(request, rawBody)) {
+            case CLOSED -> {
+                return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("error", "Webhook closed"));
             }
-            if (!validLegacy) {
+            case UNAUTHORIZED -> {
                 log.warn("⚠️ Unauthorized SePay Webhook attempt: Invalid signature!");
                 return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Invalid signature"));
             }
+            case OK -> { }
         }
 
         Map<String, Object> payload;
         try {
             payload = objectMapper.readValue(rawBody, new TypeReference<Map<String, Object>>() {});
         } catch (Exception e) {
-            log.error("❌ Invalid JSON payload in webhook: {}", e.getMessage());
+            log.warn("❌ Webhook không phải JSON hợp lệ"); // không in lỗi Jackson: nó trích nội dung
             return ResponseEntity.badRequest().body("INVALID_PAYLOAD");
         }
 
@@ -85,12 +83,14 @@ public class SePayWebhookController {
 
         // 🔹 Idempotency check
         Object rawId = payload.get("id") != null ? payload.get("id") : payload.get("transactionId");
+        if (rawId != null && !(rawId instanceof String) && !(rawId instanceof Number)) {
+            return ResponseEntity.badRequest().body("INVALID_TRANSACTION_ID");
+        }
         String transactionId = rawId == null ? null : rawId.toString();
 
         if (transactionId == null || transactionId.isBlank()) {
             // Cổng không gửi mã giao dịch: dùng dấu vân tay nội dung để bản gửi lại của CÙNG webhook vẫn bị nhận ra là trùng
-            transactionId = "SEPAY_" + org.springframework.util.DigestUtils.md5DigestAsHex(
-                    rawBody.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            transactionId = "SEPAY_" + org.springframework.util.DigestUtils.md5DigestAsHex(rawBody);
         }
 
         String rawDescription = payload.get("description").toString();
@@ -104,7 +104,7 @@ public class SePayWebhookController {
         // 🔹 2. Bóc tách mã đơn hàng bằng Regex (DH20260827-1234)
         String orderCode = extractOrderCode(rawDescription);
         if (orderCode == null) {
-            log.warn("⚠️ Không tìm thấy định dạng mã đơn trong description: {}", rawDescription);
+            log.warn("⚠️ Không tìm thấy định dạng mã đơn trong description");
             return ResponseEntity.ok("ORDER_CODE_NOT_FOUND");
         }
 
@@ -114,7 +114,7 @@ public class SePayWebhookController {
         try {
             result = paymentStatusCheckService.handlePaymentWebhook(orderCode, transactionId, "SUCCESS", amount);
         } catch (org.springframework.dao.ConcurrencyFailureException busy) {
-            log.warn("⏳ Webhook SePay cho đơn {} tạm hoãn: {}", orderCode, busy.getMessage());
+            log.warn("⏳ Webhook SePay tạm hoãn (txn={}): {}", transactionId, busy.getMessage());
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body("RETRY_LATER");
         }
         return switch (result.outcome()) {

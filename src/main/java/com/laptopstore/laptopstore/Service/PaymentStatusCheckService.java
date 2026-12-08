@@ -34,6 +34,8 @@ import java.util.Locale;
 public class PaymentStatusCheckService {
 
     private static final Logger logger = LoggerFactory.getLogger(PaymentStatusCheckService.class);
+    /** Chặn số vô lý trước khi vượt quá cột DECIMAL(19,2). */
+    private static final long MAX_AMOUNT = 1_000_000_000_000_000L;
 
     @Autowired private PaymentRepository paymentRepository;
     @Autowired private OrderRepository orderRepository;
@@ -85,13 +87,12 @@ public class PaymentStatusCheckService {
      *   <li>Không khớp đơn nào → vẫn lưu bằng chứng (UNMATCHED).</li>
      *   <li>Đơn đã thanh toán / đã hủy / không chờ thanh toán (gồm COD) → chỉ ghi nhận tiền để đối soát. Đơn đã hủy → REFUND_PENDING
      *       (cần hoàn, chưa phải đã hoàn), không hồi sinh.</li>
-     *   <li>Đơn chờ thanh toán: giao dịch này, hoặc tổng đã nhận, khớp CHÍNH XÁC tiền phải trả → PAID (phải còn giữ/giữ lại được hàng).
+     *   <li>Đơn chờ thanh toán: TỔNG đã nhận khớp CHÍNH XÁC tiền phải trả → PAID (phải còn giữ/giữ lại được hàng).
      *       Không khớp → UNDERPAID / OVERPAID, chờ nhân viên, không tự hủy (D-7).</li>
      * </ol>
      */
     public WebhookProcessResult handlePaymentWebhook(String orderCode, String transactionId, String status, long amount) {
-        logger.info("🪝 Webhook received: orderCode={}, status={}, transactionId={}, amount={}",
-                orderCode, status, transactionId, amount);
+        logger.info("🪝 Webhook received: status={}, transactionId={}, amount={}", status, transactionId, amount); // mã đơn chưa kiểm: có thể là nội dung chuyển khoản
 
         if (transactionId == null || transactionId.isBlank()) {
             return new WebhookProcessResult(false, "MISSING_TRANSACTION_ID", "Thiếu mã giao dịch (transactionId) để chống xử lý trùng.");
@@ -104,7 +105,7 @@ public class PaymentStatusCheckService {
         if (!failed && !"SUCCESS".equalsIgnoreCase(status) && !"PAID".equalsIgnoreCase(status)) {
             return new WebhookProcessResult(false, "UNSUPPORTED_STATUS", "Trạng thái webhook không hợp lệ: " + status);
         }
-        if (!failed && amount <= 0) {
+        if (!failed && (amount <= 0 || amount > MAX_AMOUNT)) {
             return new WebhookProcessResult(false, "INVALID_AMOUNT", "Số tiền giao dịch không hợp lệ.");
         }
         String code = orderCode == null ? "" : orderCode.trim();
@@ -133,7 +134,8 @@ public class PaymentStatusCheckService {
         if (payment == null) {
             if (!failed) {
                 ledger.saveAndFlush(new PaymentTransaction(txn, "SEPAY", amount, code));
-                logger.warn("⚠️ [Payment][UNMATCHED] txn={} amount={} không khớp đơn nào (orderCode={})", txn, rawAmount, code);
+                // "code" ở đây có thể là nguyên văn nội dung chuyển khoản (tên khách): chỉ lưu vào sổ, không ghi log
+                logger.warn("⚠️ [Payment][UNMATCHED] txn={} amount={} không khớp đơn nào", txn, rawAmount);
             }
             if (order != null) return new WebhookProcessResult(false, "PAYMENT_NOT_FOUND", "Không tìm thấy bản ghi thanh toán cho đơn " + code);
             return code.isEmpty() ? new WebhookProcessResult(false, "INVALID_ORDER_CODE", "Thiếu mã đơn hàng trong webhook.")
@@ -160,7 +162,7 @@ public class PaymentStatusCheckService {
         } else if (order.getOrderStatus() != OrderStatus.CHO_THANH_TOAN) {
             result = record(order, row, got, "WRONG_STATE", false, "INVALID_ORDER_STATE", "Đơn hàng không ở trạng thái Chờ thanh toán.",
                     "CẦN ĐỐI SOÁT (Webhook đến khi đơn đang ở trạng thái " + order.getOrderStatus().getDisplayName() + "): nhận " + money + ".");
-        } else if (row.getAmount().compareTo(due) != 0 && got.compareTo(due) != 0) {
+        } else if (got.compareTo(due) != 0) { // [D-10/D-11] chỉ TỔNG vừa đủ mới tự xác nhận; tổng vượt thì chờ ADMIN, dù lần chuyển cuối đúng bằng tiền đơn
             boolean under = got.compareTo(due) < 0;
             result = record(order, row, got, under ? "UNDERPAID" : "OVERPAID", false, under ? "UNDERPAID" : "OVERPAID",
                     (under ? "Tổng tiền đã nhận nhỏ hơn" : "Tổng tiền đã nhận lớn hơn") + " tổng đơn hàng. Đã ghi nhận chờ đối soát thủ công.",

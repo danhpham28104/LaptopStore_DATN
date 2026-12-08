@@ -35,6 +35,12 @@ public class AdminOrderController {
         this.returnRequestService = java.util.Objects.requireNonNull(returnRequestService, "returnRequestService");
     }
 
+    /** [DEMO-5A-E, D-11] Chỉ để ẩn lựa chọn; chốt chặn thật ở OrderService. */
+    private static boolean isAdmin() {
+        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.getAuthorities().stream().anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+    }
+
     private List<OrderStatus> computeAdminAllowedNextStatuses(Order o, com.laptopstore.laptopstore.enums.ReturnStatus retStatus) {
         if (o == null || o.getOrderStatus() == null) return List.of();
         List<OrderStatus> raw = o.getOrderStatus().getAllowedNextStatuses();
@@ -53,10 +59,10 @@ public class AdminOrderController {
                         || pay.getMethod() == com.laptopstore.laptopstore.enums.PaymentMethod.QR_CODE);
                 boolean isPaid = pay != null && pay.getStatus() != null && pay.getStatus().isPaid();
                 // [DEMO-5A-E] … trừ khi tiền đã nhận đủ/thừa và đang chờ nhân viên đối soát
-                boolean enoughReceived = pay != null && pay.hasReceivedMoney()
-                        && com.laptopstore.laptopstore.Service.PaymentReconciliation.received(pay)
-                        .compareTo(com.laptopstore.laptopstore.Service.PaymentReconciliation.due(o)) >= 0;
-                if (isOnline && !isPaid && !enoughReceived) continue;
+                int cmp = com.laptopstore.laptopstore.Service.PaymentReconciliation.received(pay)
+                        .compareTo(com.laptopstore.laptopstore.Service.PaymentReconciliation.due(o));
+                boolean acceptable = pay != null && pay.hasReceivedMoney() && (cmp == 0 || cmp > 0 && isAdmin()); // [D-11]
+                if (isOnline && !isPaid && !acceptable) continue;
             }
             allowed.add(st);
         }
@@ -142,6 +148,8 @@ public class AdminOrderController {
             String code = updated.getOrderCode() != null ? updated.getOrderCode() : ("#" + id);
             redirectAttributes.addFlashAttribute("successMessage",
                     "Đã chuyển đơn hàng " + code + " sang trạng thái \"" + newStatus.getDisplayName() + "\".");
+        } catch (org.springframework.security.access.AccessDeniedException denied) {
+            throw denied; // [DEMO-5A-E, D-11] vượt quyền → 403, không phải thông báo nghiệp vụ
         } catch (Exception e) {
             redirectAttributes.addFlashAttribute("errorMessage", com.laptopstore.laptopstore.Service.UserMessages.of(e));
         }

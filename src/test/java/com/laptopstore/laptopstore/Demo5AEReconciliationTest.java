@@ -59,7 +59,7 @@ class Demo5AEReconciliationTest extends Demo5ASupport {
     @AfterEach
     void stopPool() {
         pool.shutdownNow();
-        try { hold(0); } catch (IllegalArgumentException ignored) { } // mã cũ chưa có trường này
+        hold(15);
     }
 
     // ───────────── công cụ ─────────────
@@ -82,7 +82,8 @@ class Demo5AEReconciliationTest extends Demo5ASupport {
 
     private void overdueBy(Order o, int minutes) { jdbc.update("UPDATE orders SET payment_deadline = ? WHERE id = ?", ts(-minutes), o.getId()); }
 
-    private void overdue(Order o) { overdueBy(o, 1); }
+    /** Quá cả hạn thanh toán lẫn 15 phút giữ thêm (D-9). */
+    private void overdue(Order o) { overdueBy(o, 16); }
 
     private String txn(Object k) { return "TX" + k + "-" + sfx; }
 
@@ -113,7 +114,10 @@ class Demo5AEReconciliationTest extends Demo5ASupport {
         return perform(post("/admin/orders/update-status/" + o.getId()).param("status", status).with(user("nv5ae").roles("SALE")).with(csrf()));
     }
 
-    private MvcResult accept(Order o) throws Exception { return adminStatus(o, "CHO_XAC_NHAN"); }
+    /** D-11: chỉ ADMIN chấp nhận đơn thừa tiền (phân quyền kiểm ở Demo5AEPolicyTest). */
+    private MvcResult accept(Order o) throws Exception {
+        return perform(post("/admin/orders/update-status/" + o.getId()).param("status", "CHO_XAC_NHAN").with(user("nv5ae").roles("ADMIN")).with(csrf()));
+    }
 
     private void acceptOk(Order o) throws Exception {
         MvcResult r = accept(o);

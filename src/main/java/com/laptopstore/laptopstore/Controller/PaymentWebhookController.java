@@ -45,6 +45,7 @@ public class PaymentWebhookController {
 
     @Autowired private PaymentStatusCheckService paymentStatusCheckService;
     @Autowired private PaymentService paymentService;
+    @Autowired private com.laptopstore.laptopstore.Service.SepayWebhookAuthenticator webhookAuthenticator;
     @Autowired private PaymentRepository paymentRepository;
     @Autowired private OrderRepository orderRepository;
     @Autowired private OrderService orderService;
@@ -57,20 +58,34 @@ public class PaymentWebhookController {
     @PostMapping("/webhook/sepay")
     @ResponseBody
     public ResponseEntity<?> sepayWebhook(
-            @RequestHeader(value = "X-SePay-Signature", required = false) String signature,
-            @RequestBody String rawBody
-    ) {
-        logger.info("🪝 SEPAY Webhook received (length={})", rawBody != null ? rawBody.length() : 0);
+            jakarta.servlet.http.HttpServletRequest request
+    ) throws java.io.IOException {
+        byte[] rawBody = com.laptopstore.laptopstore.Service.SepayWebhookAuthenticator.readBody(request);
+        if (rawBody == null) {
+            return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).body(Map.of("success", false, "error", "Payload too large"));
+        }
+        logger.info("🪝 SEPAY Webhook received (length={})", rawBody.length);
 
-        // 1. Xác thực chữ ký HMAC-SHA256 (constant-time)
-        if (!paymentService.validateWebhookSignature(rawBody, signature)) {
-            logger.warn("⚠️ Unauthorized SEPAY Webhook attempt: Invalid signature!");
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                    .body(Map.of("success", false, "error", "Invalid signature"));
+        // 1. Xác thực
+        switch (webhookAuthenticator.verify(request, rawBody)) {
+            case CLOSED -> { // 503: cổng (nếu có) sẽ gửi lại sau khi cấu hình đúng, không mất giao dịch
+                logger.warn("⚠️ SEPAY webhook bị từ chối: chưa mở nhận webhook");
+                return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                        .body(Map.of("success", false, "outcome", "WEBHOOK_CLOSED", "message", "Chưa mở nhận webhook."));
+            }
+            case UNAUTHORIZED -> {
+                logger.warn("⚠️ Unauthorized SEPAY Webhook attempt: Invalid signature!");
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                        .body(Map.of("success", false, "error", "Invalid signature"));
+            }
+            case OK -> { }
         }
 
         try {
             Map<String, Object> payload = objectMapper.readValue(rawBody, new TypeReference<Map<String, Object>>() {});
+            if (payload == null) { // JSON "null"
+                return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Lỗi phân tích dữ liệu webhook."));
+            }
 
             String transactionId = extractString(payload, "transactionId", "id", "referenceCode");
             if (transactionId == null || transactionId.isBlank()) {
@@ -272,15 +287,17 @@ public class PaymentWebhookController {
             paymentStatusCheckService.checkPaymentStatusForOrder(orderId);
             redirectAttributes.addFlashAttribute("errorMessage", awaiting
                     ? "Đơn hàng đã quá thời hạn thanh toán và đang chờ cửa hàng đối soát số tiền đã nhận."
-                    : "Đơn hàng đã quá thời hạn thanh toán 15 phút và đã bị hủy.");
+                    : "Đơn hàng đã quá thời hạn thanh toán và đã bị hủy.");
+            return "redirect:/orders/" + orderId;
+        }
+
+        if (payment.hasReceivedMoney()) {
+            // [DEMO-5A-E] D-7: không hủy đơn đã có tiền. D-11: mô phỏng "thành công" không phải đường vòng để chấp nhận đơn thiếu/thừa tiền
+            redirectAttributes.addFlashAttribute("errorMessage", "Đơn hàng đã nhận được tiền và đang chờ đối soát, không thể mô phỏng thanh toán.");
             return "redirect:/orders/" + orderId;
         }
 
         if ("FAIL".equalsIgnoreCase(outcome)) {
-            if (payment.hasReceivedMoney()) { // [DEMO-5A-E, D-7] không hủy đơn đã có tiền vì một giao dịch khác thất bại
-                redirectAttributes.addFlashAttribute("errorMessage", "Đơn hàng đã nhận được tiền và đang chờ đối soát, không thể mô phỏng thất bại.");
-                return "redirect:/orders/" + orderId;
-            }
             payment.setSimulatedDemo(true);
             payment.setStatus(PaymentStatus.FAILED);
             payment.setTransactionId("DEMO_FAIL_" + order.getOrderCode() + "_" + UUID.randomUUID().toString().substring(0, 6));
@@ -311,7 +328,7 @@ public class PaymentWebhookController {
     private String extractString(Map<String, Object> payload, String... keys) {
         for (String key : keys) {
             Object val = payload.get(key);
-            if (val != null && !val.toString().isBlank()) {
+            if ((val instanceof String || val instanceof Number) && !val.toString().isBlank()) { // object/mảng/true không phải mã
                 return val.toString().trim();
             }
         }

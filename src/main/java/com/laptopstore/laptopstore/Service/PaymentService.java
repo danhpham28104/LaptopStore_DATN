@@ -37,8 +37,12 @@ public class PaymentService {
     @Value("${app.demo.payment.enabled:false}")
     private boolean demoPaymentEnabled = false;
 
+    @Value("${payment.sepay.webhook.mode:disabled}")
+    private String webhookMode = "disabled";
+
+    /** [DEMO-5A-E] Đang nhận tiền thật thì nút mô phỏng luôn tắt, kể cả khi cờ demo bị bật nhầm: không ai được "trả tiền" miễn phí. */
     public boolean isDemoPaymentEnabled() {
-        return demoPaymentEnabled;
+        return demoPaymentEnabled && !"sepay".equalsIgnoreCase(webhookMode == null ? "" : webhookMode.trim());
     }
 
     public String getVaAccount() {
@@ -76,7 +80,7 @@ public class PaymentService {
     }
 
     /**
-     * Xác thực webhook từ SEPAY bằng HMAC-SHA256 (so sánh constant-time bằng MessageDigest.isEqual).
+     * Chữ ký DEMO cục bộ: HMAC-SHA256 trên body (so sánh constant-time). KHÔNG phải giao thức của SePay – xem SepayWebhookAuthenticator.
      */
     public boolean validateWebhookSignature(String payload, String receivedSignature) {
         if (webhookSecret == null || webhookSecret.isBlank()) {
