@@ -9,7 +9,50 @@
     <!-- [DEMO-5B] Tài nguyên nằm trong dự án (không CDN): mất Internet trang vẫn hiển thị đầy đủ -->
     <link th:href="@{/css/bootstrap.min.css}" rel="stylesheet">
     <link th:href="@{/css/bootstrap-icons.css}" rel="stylesheet">
-    <link th:href="@{/css/admin-assistant.css}" rel="stylesheet">
+    <link th:href="@{/css/admin-assistant.css(v=${assetVersion})}" rel="stylesheet">
+    <!-- Chốt chặn khởi động: nằm ngay trong trang nên vẫn chạy khi file JS bị thiếu (404), bị chặn hoặc lỗi. Không bao giờ để khung chat trắng và im lặng. -->
+    <script th:inline="none">
+    (function () {
+        var reasons = [];
+        function chatOk() { return !!(window.Assistant && window.Assistant.ready); }
+        function add(t) { if (reasons.indexOf(t) < 0 && reasons.length < 5) reasons.push(t); }
+        window.addEventListener('error', function (e) {
+            var t = e.target;
+            if (t && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) add('Không tải được ' + String(t.src || t.href).replace(location.origin, '').split('?')[0]);
+            else if (e.message && /\/js\/admin-a/.test(e.filename || '')) add(e.message + ' (' + e.filename.replace(location.origin, '').split('?')[0] + ':' + e.lineno + ')');
+        }, true);
+        function node(tag, cls, text) { var n = document.createElement(tag); n.className = cls; if (text) n.textContent = text; return n; }
+        function showFailure() {
+            var log = document.getElementById('log'), old = document.getElementById('bootError');
+            if (!log) return;
+            if (old) { old.scrollIntoView(); return; }
+            var boot = document.getElementById('bootWait');
+            if (boot) boot.remove();
+            var row = node('div', 'as-msg err'), b = node('div', 'as-bubble'), ul = node('ul', 'as-notes'), btn = node('button', 'btn btn-sm btn-outline-danger mt-2', 'Tải lại trang');
+            row.id = 'bootError';
+            row.setAttribute('role', 'alert');
+            b.append(node('b', '', 'Trợ lý chưa khởi động được nên chưa gửi được câu hỏi.'));
+            (reasons.length ? reasons : ['Trình duyệt không chạy được JavaScript của trang.']).forEach(function (r) { ul.append(node('li', '', r)); });
+            b.append(ul, node('div', 'small mt-2', 'Cách khắc phục: dừng server, khởi động lại bằng lệnh mvnw spring-boot:run, rồi nhấn Ctrl + F5 ở trang này.'));
+            btn.type = 'button';
+            btn.addEventListener('click', function () { location.reload(); });
+            b.append(btn);
+            row.append(b);
+            log.append(row);
+        }
+        document.addEventListener('DOMContentLoaded', function () {
+            if (!chatOk()) showFailure();
+            document.querySelectorAll('.as-tools button').forEach(function (b) {
+                b.addEventListener('click', function () {
+                    if (!chatOk()) showFailure();
+                    else if (!window.AssistantAnalysis) window.Assistant.error('Chưa tải được phần phân tích bằng Gemini' + (reasons.length ? ' (' + reasons.join('; ') + ')' : '') + '. Hỏi đáp thường vẫn dùng được. Hãy khởi động lại server rồi nhấn Ctrl + F5.');
+                });
+            });
+        });
+        document.addEventListener('submit', function (e) { if (e.target.id === 'askForm' && !chatOk()) { e.preventDefault(); showFailure(); } }, true);
+        document.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey && e.target.id === 'question' && !chatOk()) { e.preventDefault(); showFailure(); } }, true);
+    })();
+    </script>
 </head>
 <body>
 <div th:replace="~{fragments/admin_sidebar :: adminSidebar('assistant')}"></div>
@@ -37,26 +80,29 @@
             <button type="button" class="btn btn-light btn-sm border" id="clearBtn" title="Xóa hội thoại trên màn hình"><i class="bi bi-trash3"></i><span class="d-none d-md-inline"> Xóa hội thoại</span></button>
         </header>
 
-        <!-- [DEMO-5B+] Phân tích bằng Gemini: luôn xem trước và hỏi đồng ý trước khi gửi số liệu -->
-        <div class="as-tools" role="group" aria-label="Phân tích bằng Gemini">
-            <select id="anPeriod" class="form-select form-select-sm" aria-label="Khoảng thời gian phân tích">
-                <option value="THIS_MONTH">Tháng này</option>
-                <option value="LAST_30" selected>30 ngày gần nhất</option>
-                <option value="LAST_7">7 ngày gần nhất</option>
-                <option value="LAST_MONTH">Tháng trước</option>
-                <option value="THIS_QUARTER">Quý này</option>
-            </select>
-            <button type="button" class="btn btn-sm as-ai" id="anAnalysis"><i class="bi bi-stars"></i> Phân tích kinh doanh bằng Gemini</button>
-            <button type="button" class="btn btn-sm as-ai alt" id="anStrategy"><i class="bi bi-signpost-split"></i> Đề xuất chiến lược tháng tới</button>
+        <div class="as-log" id="log" role="log" aria-live="polite" tabindex="0">
+            <!-- Lời chào có sẵn trong HTML; admin-assistant.js thay bằng bản có câu hỏi gợi ý bấm được -->
+            <div class="as-msg bot">
+                <div class="ava" aria-hidden="true"><i class="bi bi-robot"></i></div>
+                <div class="as-bubble">
+                    <div class="as-text">Xin chào! Tôi trả lời các câu hỏi về doanh thu, sản phẩm bán chạy, tồn kho, đơn hàng và khuyến mãi bằng số liệu thật của cửa hàng.</div>
+                    <div class="small text-muted mt-2" id="bootWait">Đang khởi động…</div>
+                    <noscript><div class="small text-danger mt-2">Trang này cần JavaScript. Vui lòng bật JavaScript trong trình duyệt rồi tải lại.</div></noscript>
+                </div>
+            </div>
         </div>
 
-        <div class="as-log" id="log" role="log" aria-live="polite" tabindex="0"></div>
+        <!-- [DEMO-5B+] Luôn xem trước và hỏi đồng ý trước khi gửi số liệu -->
+        <div class="as-tools" role="group" aria-label="Phân tích bằng Gemini">
+            <button type="button" class="as-ai" id="anAnalysis"><i class="bi bi-stars"></i> Phân tích kinh doanh bằng Gemini</button>
+            <button type="button" class="as-ai" id="anStrategy"><i class="bi bi-signpost-split"></i> Đề xuất chiến lược tháng tới</button>
+        </div>
 
         <form class="as-form" id="askForm" autocomplete="off">
             <textarea id="question" class="form-control" rows="1" th:attr="maxlength=${maxQuestion}" placeholder="Hỏi về doanh thu, sản phẩm, tồn kho, đơn hàng…" aria-label="Câu hỏi"></textarea>
             <button class="btn btn-danger as-send" id="sendBtn" type="submit" aria-label="Gửi câu hỏi"><i class="bi bi-send-fill"></i></button>
         </form>
-        <div class="as-hint">Enter để gửi · Shift + Enter để xuống dòng · Trợ lý chỉ đọc số liệu, không thay đổi dữ liệu</div>
+        <div class="as-hint" id="hint">Enter để gửi · Shift + Enter để xuống dòng · Trợ lý chỉ đọc số liệu, không thay đổi dữ liệu</div>
     </section>
 
     <aside class="as-side">
@@ -75,7 +121,7 @@
 </main>
 
 <script th:inline="javascript">window.ASSISTANT_STARTERS = /*[[${starters}]]*/ [];</script>
-<script th:src="@{/js/admin-assistant.js}"></script>
-<script th:src="@{/js/admin-analysis.js}"></script>
+<script th:src="@{/js/admin-assistant.js(v=${assetVersion})}"></script>
+<script th:src="@{/js/admin-analysis.js(v=${assetVersion})}"></script>
 </body>
 </html>

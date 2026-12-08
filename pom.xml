@@ -120,6 +120,20 @@
 					</annotationProcessorPaths>
 				</configuration>
 			</plugin>
+			<!-- Biên dịch lại, maven-compiler-plugin xóa mọi file ghi trong createdFiles.lst. Nếu lần trước có tiến trình khác (IDE, Maven thứ hai) chép
+			     tài nguyên vào target/classes đúng lúc biên dịch, JS/CSS/ảnh cũng nằm trong danh sách đó và bị xóa theo, dù vẫn BUILD SUCCESS.
+			     Chép tài nguyên thêm một lần SAU khi biên dịch để bản chạy luôn đủ file. -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-resources-plugin</artifactId>
+				<executions>
+					<execution>
+						<id>restore-resources-after-compile</id>
+						<phase>process-classes</phase>
+						<goals><goal>resources</goal></goals>
+					</execution>
+				</executions>
+			</plugin>
 			<plugin>
 				<groupId>org.springframework.boot</groupId>
 				<artifactId>spring-boot-maven-plugin</artifactId>

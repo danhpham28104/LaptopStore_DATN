@@ -3,8 +3,9 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const log = $('log'), form = $('askForm'), input = $('question'), sendBtn = $('sendBtn');
-  const meta = n => document.querySelector(`meta[name="${n}"]`).content;
+  const meta = n => { const m = document.querySelector(`meta[name="${n}"]`); return (m && m.content) || (n === '_csrf_header' ? 'X-CSRF-TOKEN' : ''); };
   const STARTERS = window.ASSISTANT_STARTERS || [];
+  const MORE = ['So sánh doanh thu tháng này với tháng trước', 'Tôi nên ưu tiên kiểm tra sản phẩm nào?', 'Có đơn nào đang chờ đối soát không?'];
   const ICON = { danger: 'exclamation-octagon-fill', warning: 'exclamation-triangle-fill', info: 'info-circle-fill', success: 'check-circle-fill' };
   const TIMEOUT_MS = 25000;
   let busy = false, previousIntent = null, session = 0;
@@ -112,7 +113,8 @@
 
   async function ask(text) {
     const question = text.trim();
-    if (!question || busy) return;
+    if (!question) { input.focus(); return; }
+    if (busy) { hint('Trợ lý đang xử lý yêu cầu trước, vui lòng đợi một chút…'); return; }
     const mine = session;
     bubble('me').textContent = question;
     input.value = '';
@@ -148,9 +150,13 @@
     setBusy(false);
     if (mine !== session) return; // người dùng đã xóa hội thoại trong lúc chờ
     wait.parentElement.remove();
-    show();
+    try { show(); } catch (e) { console.error(e); error('Không hiển thị được câu trả lời. Vui lòng thử lại hoặc tải lại trang.', question); }
     refreshStatus();
   }
+
+  const hintEl = $('hint'), hintText = hintEl.textContent;
+  let hintTimer;
+  function hint(t) { hintEl.textContent = t; hintEl.classList.add('on'); clearTimeout(hintTimer); hintTimer = setTimeout(() => { hintEl.textContent = hintText; hintEl.classList.remove('on'); }, 4000); }
 
   function grow() { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight + 2, 140) + 'px'; }
 
@@ -160,17 +166,19 @@
     session++;
     const b = bubble('bot');
     b.append(el('div', 'as-text', 'Xin chào! Tôi trả lời các câu hỏi về doanh thu, sản phẩm bán chạy, tồn kho, đơn hàng và khuyến mãi bằng số liệu thật của cửa hàng. Bạn muốn biết điều gì?'), chips(STARTERS));
+    const more = chips(MORE); // màn hình hẹp không có cột "Câu hỏi nhanh"
+    more.classList.add('as-more');
+    b.append(more);
   }
 
   function openAnalysis(a, question) { // [5B+] câu hỏi phân tích mở: hệ thống trả số liệu trước, rồi mời dùng Gemini
     document.dispatchEvent(new CustomEvent('assistant:analysis', { detail: { mode: a.intent, period: 'CUSTOM', from: a.period.from, to: a.period.to, question } }));
   }
-  window.Assistant = { el, icon, bubble, render, table, toTopOf, toBottom, setBusy, meta, refreshStatus, isBusy: () => busy, session: () => session };
-
   form.addEventListener('submit', e => { e.preventDefault(); ask(input.value); });
   input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); ask(input.value); } }); // 229: đang gõ dấu (Unikey/IME)
   input.addEventListener('input', grow);
   $('clearBtn').addEventListener('click', welcome);
-  STARTERS.concat(['So sánh doanh thu tháng này với tháng trước', 'Tôi nên ưu tiên kiểm tra sản phẩm nào?', 'Có đơn nào đang chờ đối soát không?']).forEach(s => $('quick').append(button('as-quick', s)));
+  STARTERS.concat(MORE).forEach(s => $('quick').append(button('as-quick', s)));
   welcome();
+  window.Assistant = { ready: true, el, icon, bubble, render, table, error, hint, toTopOf, toBottom, setBusy, meta, refreshStatus, isBusy: () => busy, session: () => session };
 })();

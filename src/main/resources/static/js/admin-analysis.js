@@ -1,7 +1,11 @@
 /* [DEMO-5B+] Phân tích kinh doanh bằng Gemini: xem trước → đồng ý → gửi → hiển thị. Mọi nội dung hiển thị bằng textContent; không lưu gì ở trình duyệt. */
 (() => {
   'use strict';
-  const A = window.Assistant, { el, icon } = A;
+  const A = window.Assistant;
+  if (!A || !A.ready) return; // khung chat chưa chạy được: chốt chặn trong trang đã báo lỗi, không chồng thêm lỗi thứ hai
+  const { el, icon } = A;
+  const PERIODS = { THIS_MONTH: 'Tháng này', LAST_30: '30 ngày gần nhất', LAST_7: '7 ngày gần nhất', LAST_MONTH: 'Tháng trước', THIS_QUARTER: 'Quý này' };
+  let closeOpenCard = null; // bản xem trước mới làm bản cũ hết hiệu lực
   const TYPE = { FACT: ['fact', 'Dữ kiện'], INFERENCE: ['inf', 'Nhận định của AI'], RECOMMENDATION: ['rec', 'Đề xuất của AI'] };
   const PRIORITY = { HIGH: ['high', 'Ưu tiên cao'], MEDIUM: ['mid', 'Ưu tiên vừa'], LOW: ['low', 'Ưu tiên thấp'] };
   const ICONS = { EXECUTIVE_SUMMARY: 'clipboard-data', REVENUE_PROFIT: 'cash-coin', PRODUCTS: 'laptop', INVENTORY: 'box-seam', RISKS: 'exclamation-triangle', OPPORTUNITIES: 'lightbulb', STRATEGY: 'signpost-split' };
@@ -49,7 +53,7 @@
 
   // ───────── bước 1: xem trước ─────────
   async function preview(q) {
-    if (A.isBusy()) return;
+    if (A.isBusy()) { A.hint('Trợ lý đang xử lý yêu cầu trước, vui lòng đợi một chút…'); return; }
     const mine = A.session();
     A.setBusy(true);
     const done = wait('Đang tổng hợp số liệu…');
@@ -58,12 +62,27 @@
     done();
     A.setBusy(false);
     if (mine !== A.session()) return;
-    if (err) problem(err, () => preview(q)); else consent(p, q);
+    if (err) { problem(err, () => preview(q)); return; }
+    if (closeOpenCard) closeOpenCard('Đã thay bằng bản xem trước mới hơn.');
+    closeOpenCard = null;
+    safely(() => consent(p, q), () => preview(q));
+  }
+
+  function safely(fn, again) { try { fn(); } catch (e) { console.error(e); problem('Không hiển thị được kết quả. Vui lòng thử lại hoặc tải lại trang.', again); } }
+
+  function periodPicker(q) {
+    const w = el('label', 'an-period', 'Kỳ phân tích: '), s = el('select', 'form-select form-select-sm as-busy');
+    if (!PERIODS[q.period]) { const o = el('option', '', 'Theo câu hỏi'); o.value = q.period; s.append(o); }
+    Object.keys(PERIODS).forEach(k => { const o = el('option', '', PERIODS[k]); o.value = k; s.append(o); });
+    s.value = q.period;
+    s.addEventListener('change', () => preview({ ...q, period: s.value }));
+    w.append(s);
+    return w;
   }
 
   function consent(p, q) {
-    const b = A.bubble('bot');
-    b.append(head(p));
+    const b = A.bubble('bot'), picker = periodPicker(q);
+    b.append(head(p), picker);
     b.append(el('div', 'as-text', p.token ? 'Đây là số liệu hệ thống vừa tính. Xem lại, rồi đồng ý hoặc từ chối gửi cho Gemini ở cuối khung này.' : p.reason));
     const f = el('div', 'as-block fact'), g = el('div', 'as-metrics');
     p.kpi.forEach(m => { const x = el('div', 'as-metric'); x.append(el('div', 'l', m.label), el('div', 'v', m.display)); g.append(x); });
@@ -71,10 +90,9 @@
     b.append(f);
     if (p.limits.length) { const l = el('div', 'as-block tip'); l.append(heading('info-circle', 'Giới hạn của dữ liệu'), list(p.limits, 'an-list')); b.append(l); }
 
-    const own = btn('btn-outline-secondary', 'Không gửi – xem báo cáo hệ thống', () => { lock('Bạn đã chọn không gửi số liệu ra ngoài.'); system(p, 'Đã chọn không gửi cho Gemini.'); });
     if (!p.token) {
-      const row = el('div', 'an-row');
-      own.textContent = 'Xem báo cáo do hệ thống lập';
+      const row = el('div', 'an-row'), own = btn('btn-outline-secondary', 'Xem báo cáo do hệ thống lập', () => system(p, p.reason));
+      closeOpenCard = () => picker.remove();
       row.append(own);
       b.append(row);
       A.toTopOf(b);
@@ -93,16 +111,17 @@
     const lab = el('label', 'an-check'), ok = el('input');
     ok.type = 'checkbox';
     lab.append(ok, el('span', '', 'Tôi đồng ý gửi các số liệu tổng hợp trên cho Gemini, chỉ cho lần phân tích này.'));
-    const send = btn('as-ai', 'Gửi và phân tích', () => { if (!ok.checked || A.isBusy()) return; lock('Đã đồng ý gửi lúc ' + new Date().toLocaleTimeString('vi-VN') + '.'); run(p, q); });
+    const send = btn('an-send', 'Gửi và phân tích', () => { if (!ok.checked || A.isBusy()) return; lock('Đã đồng ý gửi lúc ' + new Date().toLocaleTimeString('vi-VN') + '.'); run(p, q); });
     send.disabled = true;
-    send.classList.remove('as-ai', 'as-busy');
-    send.classList.add('an-send');
+    send.classList.remove('as-busy'); // chỉ mở khi đã tích đồng ý, không mở theo trạng thái bận
     ok.addEventListener('change', () => { send.disabled = !ok.checked; });
+    const own = btn('btn-outline-secondary', 'Không gửi – xem báo cáo hệ thống', () => { lock('Bạn đã chọn không gửi số liệu ra ngoài.'); system(p, 'Đã chọn không gửi cho Gemini.'); });
     const row = el('div', 'an-row');
     row.append(send, own);
     c.append(lab, row);
     b.append(c);
-    function lock(text) { lab.remove(); row.replaceChildren(el('span', 'small text-muted', text)); }
+    function lock(text) { closeOpenCard = null; picker.remove(); lab.remove(); row.replaceChildren(el('span', 'small text-muted', text)); }
+    closeOpenCard = lock;
     A.toTopOf(b);
   }
 
@@ -117,7 +136,7 @@
     A.setBusy(false);
     A.refreshStatus();
     if (mine !== A.session()) return;
-    if (r && r.status === 'DONE') { report(r); return; }
+    if (r && r.status === 'DONE') { safely(() => report(r), () => preview(q)); return; }
     if (r) failed(r, p, q); else problem(err, () => preview(q));
   }
 
@@ -224,8 +243,13 @@
     A.toTopOf(b);
   }
 
-  const go = mode => preview({ mode, period: document.getElementById('anPeriod').value });
-  document.getElementById('anAnalysis').addEventListener('click', () => go('ANALYSIS'));
-  document.getElementById('anStrategy').addEventListener('click', () => go('STRATEGY'));
+  function go(mode, button) {
+    if (!A.isBusy()) A.bubble('me').textContent = button.textContent.trim(); // như một câu hỏi trong hội thoại
+    preview({ mode, period: 'LAST_30' });
+  }
+  const wire = (id, mode) => { const b = document.getElementById(id); b.addEventListener('click', () => go(mode, b)); };
+  wire('anAnalysis', 'ANALYSIS');
+  wire('anStrategy', 'STRATEGY');
   document.addEventListener('assistant:analysis', e => preview(e.detail));
+  window.AssistantAnalysis = true;
 })();

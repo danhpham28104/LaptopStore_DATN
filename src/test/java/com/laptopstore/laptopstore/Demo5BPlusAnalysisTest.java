@@ -39,6 +39,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /** [DEMO-5B+] Phân tích bằng Gemini: không đồng ý thì không có byte nào ra ngoài; đồng ý thì chỉ gửi số liệu tổng hợp. Gemini ở đây là máy chủ GIẢ. */
@@ -366,6 +367,33 @@ class Demo5BPlusAnalysisTest extends Demo5ASupport {
         JsonNode p = preview("ANALYSIS");
         assertEquals("TOO_MANY", run(p, 429).path("code").asText());
         assertEquals(10, calls.get());
+    }
+
+    // ───────── trang trợ lý (lỗi khung chat trắng trên Windows: bản chạy thiếu admin-assistant.js) ─────────
+
+    /** Mọi JS/CSS trang cần đều phải có trong bản chạy. Đây là test bắt được lỗi 404 đã gặp. */
+    @Test
+    void g01_moi_tai_nguyen_cua_trang_deu_tai_duoc() throws Exception {
+        String html = page();
+        var m = java.util.regex.Pattern.compile("(?:src|href)=\"(/(?:js|css)/[^\"]+)\"").matcher(html);
+        List<String> urls = new ArrayList<>();
+        while (m.find()) urls.add(m.group(1));
+        assertTrue(urls.size() >= 5 && urls.stream().anyMatch(u -> u.startsWith("/js/admin-assistant.js?v=")) && urls.stream().anyMatch(u -> u.startsWith("/js/admin-analysis.js?v=")), urls.toString());
+        for (String u : urls) assertEquals(200, perform(get(java.net.URI.create(u))).getResponse().getStatus(), u);
+    }
+
+    @Test
+    void g02_trang_khong_bao_gio_trang_va_giu_bo_cuc_5B() throws Exception {
+        String html = page();
+        for (String need : List.of("Xin chào! Tôi trả lời", "id=\"bootWait\"", "bootError", "<noscript>", "Câu hỏi nhanh", "Cách đọc câu trả lời", "Xóa hội thoại", "id=\"question\"", "id=\"sendBtn\"", "id=\"anAnalysis\"", "id=\"anStrategy\"")) assertTrue(html.contains(need), need);
+        assertTrue(html.indexOf("bootError") < html.indexOf("/js/admin-assistant.js"), "chốt chặn phải chạy trước các file JS");
+        assertTrue(html.indexOf("id=\"log\"") < html.indexOf("id=\"anAnalysis\"") && html.indexOf("id=\"anAnalysis\"") < html.indexOf("id=\"askForm\""), "khung chat như 5B, nút Gemini nằm ngay trên ô nhập");
+    }
+
+    private String page() throws Exception {
+        MvcResult r = perform(get("/admin/assistant").with(user(admin).roles("ADMIN")));
+        assertEquals(200, r.getResponse().getStatus());
+        return r.getResponse().getContentAsString(StandardCharsets.UTF_8);
     }
 
     // ───────── chỉ đọc, hỏi đáp ─────────

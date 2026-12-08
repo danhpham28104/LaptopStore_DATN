@@ -11,6 +11,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 @PreAuthorize("hasRole('ADMIN')")
 public class AdminAssistantController {
 
+    /** Đổi mỗi lần khởi động: trình duyệt không dùng lẫn JS/CSS cũ với trang mới. */
+    private final String assetVersion = Long.toString(System.currentTimeMillis(), 36);
     private final AssistantService assistant;
 
     public AdminAssistantController(AssistantService assistant) {
@@ -23,6 +25,7 @@ public class AdminAssistantController {
         model.addAttribute("aiStatus", assistant.aiStatus());
         model.addAttribute("starters", assistant.starters());
         model.addAttribute("maxQuestion", AssistantService.MAX_QUESTION);
+        model.addAttribute("assetVersion", assetVersion);
         return "admin/assistant";
     }
 }
