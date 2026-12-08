@@ -42,7 +42,7 @@ public class GeminiIntentClient {
             REVENUE: doanh thu. REVENUE_COMPARE: so sánh doanh thu hai kỳ. TOP_PRODUCTS: sản phẩm bán chạy, số lượng đã bán. PROFIT: lợi nhuận, lãi.
             STOCK: tồn kho, sắp hết, cần nhập hàng. SLOW_MOVERS: hàng bán chậm, ế. ORDERS: số lượng đơn theo trạng thái. RECONCILIATION: đơn chuyển khoản thiếu/thừa, chờ đối soát, chờ hoàn tiền.
             PROMOTIONS: chương trình khuyến mãi đang có. PROMOTION_USAGE: chương trình nào được dùng nhiều. ON_SALE: sản phẩm đang giảm giá.
-            BUSINESS_SUMMARY: tóm tắt tình hình chung. PRIORITIES: nên làm gì, có vấn đề gì cần chú ý. HELP: chào hỏi hoặc câu hỏi không liên quan tới kinh doanh của cửa hàng.
+            BUSINESS_SUMMARY: tóm tắt tình hình chung. PRIORITIES: việc nào cần xử lý ngay. ANALYSIS: phân tích, nhận xét, đánh giá, tìm điểm yếu, cách cải thiện. STRATEGY: kế hoạch, chiến lược cho thời gian tới. HELP: chào hỏi hoặc câu hỏi không liên quan tới kinh doanh của cửa hàng.
             period: kỳ thời gian được nhắc tới (NONE nếu không nhắc); days: số ngày khi period là LAST_N_DAYS; limit: số dòng muốn xem, 0 nếu không nói.
             """;
 
@@ -76,6 +76,8 @@ public class GeminiIntentClient {
     public String model() { return model; }
     /** Kết quả lần gọi gần nhất; {@code null} = chưa gọi lần nào. Chỉ dùng để hiện trạng thái, không suy đoán là "đang kết nối". */
     public Status lastStatus() { return last; }
+    /** [5B+] Lần gọi phân tích cũng là một lần gọi Gemini: trạng thái trên giao diện phải phản ánh. */
+    void record(Status s) { last = s; }
 
     /** Che thông tin có thể nhận ra một người hoặc một đơn trước khi gửi ra ngoài. */
     static String mask(String question) { return PRIVATE.matcher(question).replaceAll("[đã ẩn]"); }

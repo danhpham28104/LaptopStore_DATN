@@ -87,6 +87,8 @@ public class AssistantService {
                 if (limit == null) limit = r.limit();
             }
         }
+        boolean open = intent == ANALYSIS || intent == STRATEGY;
+        if (open && (period == null || period.to().isBefore(today.minusDays(62)))) period = Period.lastDays(today, 30); // "kế hoạch tháng 1" nói về tương lai: căn cứ là 30 ngày gần nhất
         AssistantAnswer a = compose(intent, period, second, limit, q, p.future() && period == null, ai, today).with(by, ai);
         log.info("[Assistant] user={} intent={} by={} ai={} {}ms", user, intent, by, ai.status(), (System.nanoTime() - start) / 1_000_000); // không ghi câu hỏi và số liệu
         return a;

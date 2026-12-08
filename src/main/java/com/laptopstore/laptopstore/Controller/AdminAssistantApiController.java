@@ -1,7 +1,9 @@
 package com.laptopstore.laptopstore.Controller;
 
 import com.laptopstore.laptopstore.assistant.AssistantAnswer;
+import com.laptopstore.laptopstore.assistant.AnalysisReport;
 import com.laptopstore.laptopstore.assistant.AssistantService;
+import com.laptopstore.laptopstore.assistant.BusinessAnalysisService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -23,15 +25,38 @@ public class AdminAssistantApiController {
 
     public record AskRequest(String question, String previousIntent) {}
 
-    private final AssistantService assistant;
+    /** @param consent chỉ {@code true} (kiểu boolean) mới là đồng ý */
+    public record RunRequest(String token, Boolean consent) {}
 
-    public AdminAssistantApiController(AssistantService assistant) {
+    private final AssistantService assistant;
+    private final BusinessAnalysisService analysis;
+
+    public AdminAssistantApiController(AssistantService assistant, BusinessAnalysisService analysis) {
         this.assistant = assistant;
+        this.analysis = analysis;
     }
 
     @PostMapping(value = "/ask", consumes = MediaType.APPLICATION_JSON_VALUE)
     public AssistantAnswer ask(@RequestBody AskRequest body, Principal principal) {
         return assistant.ask(body.question(), body.previousIntent(), principal.getName());
+    }
+
+    /** [5B+] Bước 1: xem trước số liệu và ĐÚNG những gì sẽ gửi cho Gemini. Không gửi gì ra ngoài. */
+    @PostMapping(value = "/analysis/preview", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public BusinessAnalysisService.Preview preview(@RequestBody BusinessAnalysisService.PreviewRequest body, Principal principal) {
+        return analysis.preview(body, principal.getName());
+    }
+
+    /** [5B+] Bước 2: Admin đồng ý thì mới gửi, và chỉ gửi đúng khối dữ liệu đã xem trước. */
+    @PostMapping(value = "/analysis/run", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public AnalysisReport run(@RequestBody RunRequest body, Principal principal) {
+        return analysis.run(body.token(), Boolean.TRUE.equals(body.consent()), principal.getName());
+    }
+
+    @ExceptionHandler(BusinessAnalysisService.AnalysisException.class)
+    public ResponseEntity<Map<String, Object>> analysisError(BusinessAnalysisService.AnalysisException e) {
+        HttpStatus s = HttpStatus.valueOf(e.status);
+        return ResponseEntity.status(s).contentType(MediaType.APPLICATION_JSON).body(Map.of("success", false, "status", e.status, "code", e.code, "message", e.getMessage()));
     }
 
     @GetMapping("/status")

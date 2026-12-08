@@ -98,7 +98,7 @@
   function setBusy(on) {
     busy = on;
     sendBtn.disabled = on;
-    document.querySelectorAll('.as-chip, .as-quick').forEach(c => { c.disabled = on; });
+    document.querySelectorAll('.as-chip, .as-quick, .as-busy, .as-ai').forEach(c => { c.disabled = on; });
     if (!on) input.focus({ preventScroll: true });
   }
 
@@ -133,7 +133,7 @@
       if (r.ok) {
         const a = await r.json();
         previousIntent = a.intent;
-        show = () => render(a);
+        show = () => { render(a); if (a.intent === 'ANALYSIS' || a.intent === 'STRATEGY') openAnalysis(a, question); };
       } else if (r.type === 'opaqueredirect' || r.status === 401 || r.status === 403) {
         show = () => error('Phiên đăng nhập đã hết hạn hoặc tài khoản không có quyền. Vui lòng tải lại trang và đăng nhập lại.');
       } else {
@@ -161,6 +161,11 @@
     const b = bubble('bot');
     b.append(el('div', 'as-text', 'Xin chào! Tôi trả lời các câu hỏi về doanh thu, sản phẩm bán chạy, tồn kho, đơn hàng và khuyến mãi bằng số liệu thật của cửa hàng. Bạn muốn biết điều gì?'), chips(STARTERS));
   }
+
+  function openAnalysis(a, question) { // [5B+] câu hỏi phân tích mở: hệ thống trả số liệu trước, rồi mời dùng Gemini
+    document.dispatchEvent(new CustomEvent('assistant:analysis', { detail: { mode: a.intent, period: 'CUSTOM', from: a.period.from, to: a.period.to, question } }));
+  }
+  window.Assistant = { el, icon, bubble, render, table, toTopOf, toBottom, setBusy, meta, refreshStatus, isBusy: () => busy, session: () => session };
 
   form.addEventListener('submit', e => { e.preventDefault(); ask(input.value); });
   input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); ask(input.value); } }); // 229: đang gõ dấu (Unikey/IME)

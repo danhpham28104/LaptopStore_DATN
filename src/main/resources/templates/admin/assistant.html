@@ -37,6 +37,19 @@
             <button type="button" class="btn btn-light btn-sm border" id="clearBtn" title="Xóa hội thoại trên màn hình"><i class="bi bi-trash3"></i><span class="d-none d-md-inline"> Xóa hội thoại</span></button>
         </header>
 
+        <!-- [DEMO-5B+] Phân tích bằng Gemini: luôn xem trước và hỏi đồng ý trước khi gửi số liệu -->
+        <div class="as-tools" role="group" aria-label="Phân tích bằng Gemini">
+            <select id="anPeriod" class="form-select form-select-sm" aria-label="Khoảng thời gian phân tích">
+                <option value="THIS_MONTH">Tháng này</option>
+                <option value="LAST_30" selected>30 ngày gần nhất</option>
+                <option value="LAST_7">7 ngày gần nhất</option>
+                <option value="LAST_MONTH">Tháng trước</option>
+                <option value="THIS_QUARTER">Quý này</option>
+            </select>
+            <button type="button" class="btn btn-sm as-ai" id="anAnalysis"><i class="bi bi-stars"></i> Phân tích kinh doanh bằng Gemini</button>
+            <button type="button" class="btn btn-sm as-ai alt" id="anStrategy"><i class="bi bi-signpost-split"></i> Đề xuất chiến lược tháng tới</button>
+        </div>
+
         <div class="as-log" id="log" role="log" aria-live="polite" tabindex="0"></div>
 
         <form class="as-form" id="askForm" autocomplete="off">
@@ -55,12 +68,14 @@
             <h6><i class="bi bi-shield-check text-success me-1"></i>Cách đọc câu trả lời</h6>
             <div class="as-legend fact"><b>Số liệu từ hệ thống</b> Java tính trực tiếp từ cơ sở dữ liệu, cùng công thức với Dashboard.</div>
             <div class="as-legend tip"><b>Gợi ý của trợ lý</b> Suy ra từ số liệu theo ngưỡng cố định. Bạn là người quyết định.</div>
-            <div class="small text-muted mt-2">AI chỉ giúp <b>hiểu câu hỏi</b>. Số liệu kinh doanh không được gửi ra ngoài.</div>
+            <div class="as-legend ai"><b>Nhận định và đề xuất của Gemini</b> Chữ do AI viết, số do hệ thống điền. AI có thể sai.</div>
+            <div class="small text-muted mt-2">Hỏi đáp thường: <b>không gửi số liệu ra ngoài</b>. Phân tích bằng Gemini: chỉ gửi số liệu tổng hợp <b>sau khi bạn đồng ý từng lần</b>.</div>
         </div>
     </aside>
 </main>
 
 <script th:inline="javascript">window.ASSISTANT_STARTERS = /*[[${starters}]]*/ [];</script>
 <script th:src="@{/js/admin-assistant.js}"></script>
+<script th:src="@{/js/admin-analysis.js}"></script>
 </body>
 </html>

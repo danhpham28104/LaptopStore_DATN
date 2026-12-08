@@ -60,8 +60,13 @@ public final class QuestionParser {
                 || (has(q, "khach|khach hang|nguoi mua|nguoi dung|nguoi nhan|user") && has(q, "sdt|so dien thoai|dien thoai|email|dia chi|ten|thong tin|danh sach|ai|cccd|so the|tai khoan"))
                 || has(q, "(so tai khoan|so the|the ngan hang)")) return REFUSE_PRIVATE;
         boolean report = has(q, "bao cao|thong ke|tom tat|bang");
+        boolean planning = has(q, "ke hoach|chien luoc|phan tich|de xuat"); // "tạo kế hoạch tháng tới" là xin ý kiến, không phải sửa dữ liệu
         if (!report && (has(q, "(giup|ho) (toi|minh|em|anh|chi|shop|cua hang)? ?(" + WRITE + ")")
-                || (!asking && Pattern.compile("^(hay |vui long |lam on |giup toi |giup minh |ban hay |toi muon |cho toi )?(" + WRITE + ")(?![a-z0-9])").matcher(q).find()))) return REFUSE_WRITE;
+                || (!asking && !planning && Pattern.compile("^(hay |vui long |lam on |giup toi |giup minh |ban hay |toi muon |cho toi )?(" + WRITE + ")(?![a-z0-9])").matcher(q).find()))) return REFUSE_WRITE;
+        if (!has(q, "du bao|du doan") || planning) {
+            if (has(q, "chien luoc|ke hoach|muc tieu") || (has(q, "thang sau|thang toi|tuan sau|tuan toi|quy sau|quy toi|sap toi|thoi gian toi") && has(q, "de xuat|goi y|nen|lam gi|phan tich|can lam"))) return STRATEGY;
+            if (has(q, "phan tich|nhan xet|danh gia|diem yeu|diem manh|co hoi|cai thien|toi uu|swot|nguyen nhan|tai sao|vi sao|lam sao de|lam the nao de|lam cach nao")) return ANALYSIS;
+        }
         if (has(q, "du bao|du doan|thang sau|tuan sau|nam sau|quy sau|ngay mai|tuong lai")) return REFUSE_FORECAST;
 
         if (has(q, "uu tien|nen lam gi|can lam gi|nen kiem tra|van de|dang chu y|dang lo|canh bao|rui ro|goi y|de xuat|can xu ly|loi khuyen|tu van")) return PRIORITIES;

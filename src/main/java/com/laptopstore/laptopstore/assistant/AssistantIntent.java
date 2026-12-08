@@ -18,6 +18,10 @@ public enum AssistantIntent {
     ON_SALE("Sản phẩm đang giảm giá", true),
     BUSINESS_SUMMARY("Tóm tắt kinh doanh", true),
     PRIORITIES("Việc cần chú ý", true),
+    /** [5B+] Phân tích mở: Java đưa số liệu, Gemini phân tích khi Admin đồng ý. */
+    ANALYSIS("Phân tích kinh doanh", true),
+    /** [5B+] Đề xuất cho tháng tới. */
+    STRATEGY("Chiến lược tháng tới", true),
     HELP("Trợ giúp", true),
     /** Yêu cầu sửa dữ liệu. */
     REFUSE_WRITE("Không thực hiện", false),

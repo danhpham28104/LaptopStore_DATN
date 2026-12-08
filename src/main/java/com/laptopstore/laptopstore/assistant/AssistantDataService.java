@@ -94,7 +94,7 @@ public class AssistantDataService {
             case PROMOTIONS -> promotions();
             case PROMOTION_USAGE -> promotionUsage(today);
             case ON_SALE -> onSale(q);
-            case BUSINESS_SUMMARY -> summary(q, today);
+            case BUSINESS_SUMMARY, ANALYSIS, STRATEGY -> summary(q, today);
             case PRIORITIES -> priorities(today);
             default -> throw new IllegalArgumentException("Không có dữ liệu cho " + q.intent());
         };
