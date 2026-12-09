@@ -46,11 +46,17 @@ CREATE TABLE orders (id BIGINT PRIMARY KEY, order_code VARCHAR(50), total_amount
 CREATE TABLE orderitem (id BIGINT PRIMARY KEY, order_id BIGINT, price DECIMAL(19,2), line_total DECIMAL(19,2),
   CONSTRAINT fk_oi FOREIGN KEY (order_id) REFERENCES orders(id));
 CREATE TABLE payment (id BIGINT PRIMARY KEY, amount DECIMAL(19,2));
+CREATE TABLE otp_verification (id BIGINT PRIMARY KEY, email VARCHAR(100), otp_code VARCHAR(10));
 INSERT INTO product VALUES (1,'Máy tính xách tay');
 INSERT INTO orders VALUES (1,'A1',10),(2,'A2',20);
 INSERT INTO orderitem VALUES (1,1,10,10),(2,2,20,20);
 INSERT INTO payment VALUES (1,10);
+INSERT INTO otp_verification VALUES (1,'khach@example.test','123456');
 """
+# Dữ liệu gốc đọc theo CỘT CỐ ĐỊNH (SELECT * sẽ đổi khi V5AE_2 thêm cột NULL dù dữ liệu cũ không đổi)
+OLD_DATA = ("SELECT id, order_code, total_amount FROM orders; SELECT id, order_id, price, line_total FROM orderitem; "
+            "SELECT id, amount FROM payment; SELECT id, email, otp_code FROM otp_verification;")
+NO_ROLLBACK = {"V5AE_2"}  # không có script U tương ứng: hoàn tác = khôi phục bản sao lưu
 FULL = """
 ALTER TABLE orderitem ADD unit_cost DECIMAL(19,2), ADD list_unit_price DECIMAL(19,2), ADD regular_unit_price DECIMAL(19,2), ADD promotion_id BIGINT;
 UPDATE orderitem SET unit_cost = 5, list_unit_price = 12;
@@ -239,7 +245,7 @@ class Tool(Sandbox):
         return ("--mysql-bin", str(d))
 
     def test_happy_path_then_repeat_then_rollback(self):
-        data = sql("SELECT * FROM orders; SELECT id, order_id, price, line_total FROM orderitem; SELECT * FROM payment;", DB)
+        data = sql(OLD_DATA, DB)
         for n in UP:
             code, out = self.run_tool("apply", n)
             self.assertEqual(0, code, out)
@@ -256,8 +262,10 @@ class Tool(Sandbox):
             self.refused("rollback", n, accept=False)
             code, out = self.run_tool("rollback", n)
             self.assertEqual(0, code, out)
-        self.assertEqual(data, sql("SELECT * FROM orders; SELECT id, order_id, price, line_total FROM orderitem; SELECT * FROM payment;", DB))
-        self.assertEqual(len(UP), self.run_tool("check", None)[1].count("THIEU"))
+        self.assertEqual(data, sql(OLD_DATA, DB))
+        out = self.run_tool("check", None)[1]
+        self.assertEqual(len(UP) - len(NO_ROLLBACK), out.count("THIEU"), out)
+        self.assertIn("OK    V5AE_2", out)
         self.assertEqual("", sql(f"SELECT run_id FROM {GUARD}.approval WHERE used_at IS NULL OR expires_at > NOW(6)"), "không còn phê duyệt sống")
 
     def test_wrong_or_mistyped_target(self):
@@ -372,11 +380,218 @@ class Tool(Sandbox):
         f.write_bytes(f.read_bytes() + b"DROP TABLE orders;\n")
         self.assertEqual(2, go())
         self.assertEqual(before, dump())
-        f.write_bytes((dm.SQL_DIR / f.name).read_bytes().replace(b"\n", b"\r\n"))  # git trên Windows đổi CRLF: vẫn hợp lệ
+        lf = (dm.SQL_DIR / f.name).read_bytes().replace(b"\r\n", b"\n")  # working tree có thể đã là CRLF (checkout Windows)
+        f.write_bytes(lf.replace(b"\n", b"\r\n"))  # git trên Windows đổi CRLF: vẫn hợp lệ
         self.assertEqual(0, go())
 
     def test_no_password_in_output_or_arguments(self):
         self.assertNotIn("password", subprocess.run([sys.executable, str(HERE / "db_migrate.py"), "apply", "--help"], capture_output=True).stdout.decode().lower())
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# [V5AE_2] Sáu cột cũ cho SchemaReadinessGuard
+# ----------------------------------------------------------------------------------------------------------------------
+V5AE2 = "V5AE_2"
+V5AE2_FILE = SQL / "V5AE_2__schema_readiness_legacy_columns.sql"
+# Đúng như đã thêm tay vào MySQL chính thức / MySQL test
+SIX_COLUMNS = """
+ALTER TABLE orders ADD inventory_reserved TINYINT(1) NULL, ADD voucher_refunded TINYINT(1) NULL;
+ALTER TABLE otp_verification ADD order_id BIGINT NULL;
+ALTER TABLE payment ADD received_amount DECIMAL(19,2) NULL, ADD reconciliation_note VARCHAR(500) NULL, ADD simulated_demo TINYINT(1) NULL;
+"""
+COLS_Q = ("SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND "
+          "CONCAT(TABLE_NAME,'.',COLUMN_NAME) IN ('orders.inventory_reserved','orders.voucher_refunded','otp_verification.order_id',"
+          "'payment.received_amount','payment.reconciliation_note','payment.simulated_demo') ORDER BY 1,2;")
+EXPECTED_COLS = ("orders\tinventory_reserved\ttinyint(1)\tYES\norders\tvoucher_refunded\ttinyint(1)\tYES\n"
+                 "otp_verification\torder_id\tbigint\tYES\npayment\treceived_amount\tdecimal(19,2)\tYES\n"
+                 "payment\treconciliation_note\tvarchar(500)\tYES\npayment\tsimulated_demo\ttinyint(1)\tYES\n")
+
+
+class V5AE2Static(unittest.TestCase):
+    """Không cần MySQL: đăng ký, mã băm, phạm vi câu lệnh của V5AE_2."""
+
+    def test_registered_with_exact_postcheck_and_scope(self):
+        file, cond, tables = dm.SCRIPTS[V5AE2]
+        self.assertEqual(V5AE2_FILE.name, file)
+        self.assertEqual({"orders", "otp_verification", "payment"}, tables)
+        self.assertEqual(6, len(dm.V5AE_2_COLUMNS))
+        self.assertTrue(cond.endswith("=6"))
+        for t, c, types in dm.V5AE_2_COLUMNS:
+            self.assertIn(f"TABLE_NAME='{t}' AND COLUMN_NAME='{c}'", cond)
+        self.assertIn("IS_NULLABLE='YES'", cond)
+        self.assertNotIn("U5AE_2", dm.SCRIPTS, "không có script hoàn tác cho V5AE_2")
+        self.assertLess(list(dm.SCRIPTS).index("V5AE_1"), list(dm.SCRIPTS).index(V5AE2), "chạy sau V5AE_1")
+
+    def test_manifest_matches_every_registered_script(self):
+        for name in dm.SCRIPTS:
+            with self.subTest(name):
+                self.assertTrue(dm.script_text(name))  # ném Refused nếu sai mã băm
+
+    def test_sql_scope_add_only(self):
+        text = V5AE2_FILE.read_text("utf-8")
+        code = "\n".join(line.split("--", 1)[0] for line in text.splitlines()).upper()
+        for bad in ("DROP COLUMN", "DROP TABLE", "DELETE ", "TRUNCATE", "MODIFY ", "CHANGE ", "RENAME ", "INSERT ", "CREATE TABLE"):
+            self.assertNotIn(bad, code)
+        updates = [l.strip() for l in code.splitlines() if l.strip().startswith("UPDATE")]
+        self.assertEqual(["UPDATE LS_MIGRATION_GUARD.APPROVAL SET USED_AT = NOW(6)"], updates, "chỉ ghi dấu đã dùng phê duyệt")
+        import re
+        added = re.findall(r"ALTER TABLE (\w+) ADD COLUMN (\w+) ([A-Z]+(?:\(\d+(?:,\d+)?\))?) NULL;", code)
+        self.assertEqual([(t.upper(), c.upper(), ty[0].upper()) for t, c, ty in dm.V5AE_2_COLUMNS], added)
+        self.assertEqual(6, code.count("ALTER TABLE"))
+        for msg in re.findall(r"'(__(?:STOP|FAILED)__[^']*)'", text):
+            self.assertLessEqual(len(msg), 64, msg)
+        self.assertLessEqual(len("__STOP__V5AE_2_sai_kieu_payment__reconciliation_note"), 64)
+
+
+class V5AE2Tool(Sandbox):
+    """V5AE_2 qua db_migrate.py trên database thử nghiệm ls_t_shop (dùng lại tiện ích của Tool, không chạy lại test của Tool)."""
+    run_tool = Tool.run_tool
+    refused = Tool.refused
+
+    def setUp(self):
+        super().setUp()
+        self.dir = Path(tempfile.mkdtemp(prefix="lsbk_"))
+        self.addCleanup(shutil.rmtree, self.dir, True)
+
+    def apply(self):
+        return self.run_tool("apply", V5AE2)
+
+    def test_missing_columns_are_added_without_touching_old_data(self):
+        data = sql(OLD_DATA, DB)
+        code, out = self.apply()
+        self.assertEqual(0, code, out)
+        self.assertIn("V5AE_2 APPLIED: them cot=6", out)
+        self.assertIn("bảng thay đổi: orders, otp_verification, payment", out)
+        self.assertEqual(EXPECTED_COLS, sql(COLS_Q, DB))
+        self.assertEqual(data, sql(OLD_DATA, DB))
+        self.assertEqual("0\n", sql("SELECT (SELECT COUNT(*) FROM orders WHERE inventory_reserved IS NOT NULL OR voucher_refunded IS NOT NULL)"
+                                    " + (SELECT COUNT(*) FROM payment WHERE received_amount IS NOT NULL OR reconciliation_note IS NOT NULL"
+                                    " OR simulated_demo IS NOT NULL) + (SELECT COUNT(*) FROM otp_verification WHERE order_id IS NOT NULL)", DB),
+                         "không backfill")
+        self.assertIn("OK    V5AE_2", self.run_tool("check", None)[1])
+        self.assertEqual("", sql(f"SELECT run_id FROM {GUARD}.approval WHERE used_at IS NULL OR expires_at > NOW(6)"))
+
+    def test_already_complete_schema_changes_nothing(self):
+        """Như MySQL chính thức / MySQL test hiện nay: sáu cột đã thêm tay, đã có dữ liệu."""
+        sql(SIX_COLUMNS + "UPDATE payment SET received_amount=10, reconciliation_note='TXN=T1', simulated_demo=0; "
+                          "UPDATE orders SET inventory_reserved=1 WHERE id=1; UPDATE otp_verification SET order_id=1;", DB)
+        self.assertIn("OK    V5AE_2", self.run_tool("check", None)[1])
+        before = dump()
+        code, out = self.apply()
+        self.assertEqual(0, code, out)
+        self.assertIn("V5AE_2 ALREADY_PRESENT: khong thay doi", out)
+        self.assertIn("bảng thay đổi: không có", out)
+        self.assertEqual(before, dump())
+
+    def test_declared_bigint20_and_column_default_are_accepted(self):
+        sql(SIX_COLUMNS.replace("BIGINT NULL", "BIGINT(20) NULL").replace("simulated_demo TINYINT(1) NULL", "simulated_demo TINYINT(1) NULL DEFAULT 0"), DB)
+        before = dump()
+        code, out = self.apply()
+        self.assertEqual(0, code, out)
+        self.assertIn("ALREADY_PRESENT", out)
+        self.assertEqual(before, dump())
+
+    def test_partial_schema_only_missing_columns_added(self):
+        sql("ALTER TABLE payment ADD received_amount DECIMAL(19,2) NULL; ALTER TABLE orders ADD inventory_reserved TINYINT(1) NULL;"
+            "UPDATE payment SET received_amount = 7.5; UPDATE orders SET inventory_reserved = 1;", DB)
+        code, out = self.apply()
+        self.assertEqual(0, code, out)
+        self.assertIn("V5AE_2 APPLIED: them cot=4", out)
+        self.assertEqual(EXPECTED_COLS, sql(COLS_Q, DB))
+        self.assertEqual("7.50\n", sql("SELECT received_amount FROM payment", DB))
+        self.assertEqual("1\n1\n", sql("SELECT inventory_reserved FROM orders ORDER BY id", DB))
+
+    def test_repeat_runs_are_no_ops(self):
+        self.assertEqual(0, self.apply()[0])
+        for i in range(2):
+            with self.subTest(lan=i + 2):
+                before = dump()
+                code, out = self.apply()
+                self.assertEqual(0, code, out)
+                self.assertIn("V5AE_2 ALREADY_PRESENT", out)
+                self.assertEqual(before, dump())
+        self.assertEqual("3\n", sql(f"SELECT COUNT(*) FROM {GUARD}.approval WHERE script='V5AE_2' AND used_at IS NOT NULL"))
+
+    def test_incompatible_existing_column_stops_before_any_alter(self):
+        cases = [
+            ("orders__inventory_reserved", "ALTER TABLE orders ADD inventory_reserved INT NULL"),
+            ("orders__voucher_refunded", "ALTER TABLE orders ADD voucher_refunded TINYINT(1) NOT NULL DEFAULT 0"),
+            ("otp_verification__order_id", "ALTER TABLE otp_verification ADD order_id INT NULL"),
+            ("otp_verification__order_id", "ALTER TABLE otp_verification ADD order_id BIGINT UNSIGNED NULL"),
+            ("payment__received_amount", "ALTER TABLE payment ADD received_amount DECIMAL(10,2) NULL"),
+            ("payment__received_amount", "ALTER TABLE payment ADD received_amount DOUBLE NULL"),
+            ("payment__reconciliation_note", "ALTER TABLE payment ADD reconciliation_note VARCHAR(255) NULL"),
+            ("payment__reconciliation_note", "ALTER TABLE payment ADD reconciliation_note TEXT NULL"),
+            ("payment__simulated_demo", "ALTER TABLE payment ADD simulated_demo BIT(1) NULL"),
+            ("payment__simulated_demo", "ALTER TABLE payment ADD simulated_demo TINYINT(1) AS (1) VIRTUAL"),
+        ]
+        for col, ddl in cases:
+            with self.subTest(ddl):
+                Sandbox.setUp(self)
+                sql(ddl, DB)
+                out = self.refused("apply", V5AE2)   # mã 2 + dump giống hệt: năm cột còn lại cũng KHÔNG được thêm
+                self.assertIn(f"__STOP__V5AE_2_sai_kieu_{col}", out)
+
+    def test_missing_table_stops(self):
+        sql("DROP TABLE otp_verification;", DB)
+        self.assertIn("__STOP__V5AE_2_thieu_bang", self.refused("apply", V5AE2))
+        self.assertEqual("", sql("SHOW TABLES LIKE 'otp_verification'", DB), "không tự tạo bảng")
+
+    def test_wrong_or_unconfirmed_database_is_refused(self):
+        self.refused("apply", V5AE2, db="ls_t_shopp")
+        self.refused("apply", V5AE2, confirm="ls_t_shopp")
+        self.refused("apply", V5AE2, db="laptopstore_db")
+        self.refused("apply", V5AE2, "--production-approval", "yes", db="laptopstore_db")
+        sql("CREATE DATABASE ls_t_other")
+        self.addCleanup(sql, "DROP DATABASE ls_t_other")
+        self.refused("apply", V5AE2, db="ls_t_other")
+        self.assertEqual("", sql(f"SHOW DATABASES LIKE '{GUARD}'"), "không cấp phê duyệt nào")
+
+    def test_failure_after_first_alters_is_reported_as_changed(self):
+        """Câu ALTER thứ năm vượt giới hạn 65 535 byte/dòng: bốn cột đầu đã thêm → mã 3 kèm bản sao lưu, không chạy tiếp."""
+        sql("ALTER TABLE payment ADD filler VARCHAR(16000) CHARACTER SET utf8mb4 NULL;", DB)
+        code, out = self.apply()
+        self.assertEqual(3, code, out)
+        self.assertIn("Bản sao lưu đã kiểm chứng", out)
+        self.assertEqual("", sql("SHOW COLUMNS FROM payment LIKE 'simulated_demo'", DB), "dừng ở câu lỗi")
+
+
+class V5AE2Direct(Sandbox):
+    """Chạy thẳng file V5AE_2 bằng mysql client: chỉ phê duyệt hợp lệ, đúng script, đúng DB, còn hạn mới chạy – và chỉ một lần."""
+    RID = "v" * 32
+
+    def approve(self, script=V5AE2, target=DB, expires="NOW(6) + INTERVAL 5 MINUTE"):
+        DirectClient.approval_table()
+        sql(f"DELETE FROM {GUARD}.approval; INSERT INTO {GUARD}.approval VALUES ('{self.RID}','{script}','{target}',@@server_uuid,'f',"
+            f"'{'0' * 64}',NOW(6),0,'t',NOW(6),{expires},NULL);")
+
+    def go(self, target=DB):
+        return interactive(f"SET @target_db='{target}', @ls_run_id='{self.RID}';", f"source {V5AE2_FILE}")
+
+    def test_no_or_unusable_approval_changes_nothing(self):
+        before = dump()
+        for flags in ((), ("--force",)):
+            code, out = batch(V5AE2_FILE, f"SET @target_db='{DB}';", *flags)
+            self.assertIn("ERROR", out)
+            self.assertEqual(before, dump())
+        for label, kw in {"script khác": {"script": "V5AE_1"}, "DB khác": {"target": "ls_t_other"},
+                          "hết hạn": {"expires": "NOW(6) - INTERVAL 1 SECOND"}}.items():
+            with self.subTest(label):
+                self.approve(**kw)
+                self.assertIn("__STOP__khong_co_phe_duyet_hop_le", self.go())
+                self.assertEqual(before, dump())
+        with self.subTest("@target_db khác DB đang kết nối"):
+            self.approve()
+            self.assertIn("__STOP__hay_SET_target_db", self.go(target="ls_t_shopp"))
+            self.assertEqual(before, dump())
+
+    def test_control_valid_approval_works_exactly_once(self):
+        self.approve()
+        self.assertIn("V5AE_2 APPLIED: them cot=6", self.go())
+        self.assertEqual(EXPECTED_COLS, sql(COLS_Q, DB))
+        after = dump()
+        self.assertIn("__STOP__khong_co_phe_duyet_hop_le", self.go())
+        self.assertEqual(after, dump())
 
 
 if __name__ == "__main__":
