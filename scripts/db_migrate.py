@@ -44,6 +44,21 @@ _UQ = ("(SELECT COUNT(*) FROM (SELECT INDEX_NAME, GROUP_CONCAT(COLUMN_NAME ORDER
        "GROUP BY INDEX_NAME) x WHERE x.c='{1}')")
 _PROMO_TABLES = "'promotion_campaign','promotion_target','promotion_usage'"
 _PROMO_COLS = "'list_unit_price','regular_unit_price','promotion_id'"
+# [V5AE_2] (bảng, cột, các COLUMN_TYPE chấp nhận). Hậu kiểm: ĐỦ sáu cột, ĐÚNG kiểu, cho phép NULL, không phải cột sinh.
+# 'bigint(20)' là cách MySQL < 8.0.19 hiển thị BIGINT. Phải khớp CHỐT 4 trong V5AE_2__schema_readiness_legacy_columns.sql.
+V5AE_2_COLUMNS = (
+    ("orders", "inventory_reserved", ("tinyint(1)",)),
+    ("orders", "voucher_refunded", ("tinyint(1)",)),
+    ("otp_verification", "order_id", ("bigint", "bigint(20)")),
+    ("payment", "received_amount", ("decimal(19,2)",)),
+    ("payment", "reconciliation_note", ("varchar(500)",)),
+    ("payment", "simulated_demo", ("tinyint(1)",)),
+)
+_V5AE_2_OK = ("(SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND IS_NULLABLE='YES' "
+              "AND EXTRA NOT LIKE '%VIRTUAL GENERATED%' AND EXTRA NOT LIKE '%STORED GENERATED%' AND ("
+              + " OR ".join(f"(TABLE_NAME='{t}' AND COLUMN_NAME='{c}' AND COLUMN_TYPE IN ({','.join(repr(x) for x in ty)}))"
+                            for t, c, ty in V5AE_2_COLUMNS)
+              + f"))={len(V5AE_2_COLUMNS)}")
 
 # tên -> (file, điều kiện SQL phải đúng sau khi chạy, bảng được phép đổi nội dung/cấu trúc)
 SCRIPTS = {
@@ -56,6 +71,8 @@ SCRIPTS = {
               {"promotion_campaign", "promotion_target", "promotion_usage"}),
     "V5A_2": ("V5A_2__orderitem_price_basis.sql", _COL.format("orderitem", _PROMO_COLS) + "=3", {"orderitem"}),
     "V5AE_1": ("V5AE_1__payment_transaction.sql", _UQ.format("payment_transaction", "transaction_id") + ">=1", {"payment_transaction"}),
+    # Không có U5AE_2: bỏ sáu cột này làm ứng dụng không khởi động – cần quay lại thì khôi phục bản sao lưu.
+    "V5AE_2": ("V5AE_2__schema_readiness_legacy_columns.sql", _V5AE_2_OK, {"orders", "otp_verification", "payment"}),
     "U4E": ("U4E__rollback_4e.sql", _COL.format("orderitem", "'unit_cost'") + "=0", {"orderitem", "orders"}),
     "U4F": ("U4F__rollback_4f.sql", _TAB.format("'checkout_idempotency'") + "=0", {"checkout_idempotency"}),
     "U5A": ("U5A__rollback_5a.sql", _TAB.format(_PROMO_TABLES) + "=0 AND " + _COL.format("orderitem", _PROMO_COLS) + "=0",

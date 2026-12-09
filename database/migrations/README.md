@@ -15,6 +15,7 @@ Hướng dẫn đầy đủ: `GD2_Demo/18_DEMO4E_Database_Migration_Guide.md`.
 | `mysql/00_check_schema_5a.sql` / `U5A__rollback_5a.sql` | DEMO-5A | Chỉ đọc / hoàn tác – **mất dữ liệu khuyến mãi** |
 | `mysql/V5AE_1__payment_transaction.sql` | DEMO-5A-E (`GD2_Demo/38_…`) | Bảng `payment_transaction` – sổ giao dịch tiền vào (không backfill) |
 | `mysql/00_check_schema_5ae.sql` / `U5AE__rollback_5ae.sql` | DEMO-5A-E | Chỉ đọc / hoàn tác – **mất sổ giao dịch** |
+| `mysql/V5AE_2__schema_readiness_legacy_columns.sql` | DEMO-5A-E, sau V5AE_1 | Thêm 6 cột NULL còn thiếu cho SchemaReadinessGuard (`orders.inventory_reserved`, `orders.voucher_refunded`, `otp_verification.order_id`, `payment.received_amount`, `payment.reconciliation_note`, `payment.simulated_demo`); không backfill; cột đã có sai kiểu → dừng trước mọi ALTER. **Không có script hoàn tác** – quay lại bằng bản sao lưu |
 
 **Mọi script ghi (V*/U*) chỉ chạy qua `python scripts/db_migrate.py`** – công cụ tự sao lưu, tự thử khôi phục, cấp phê duyệt
 một lần rồi mới chạy (`GD2_Demo/29_…`). Chạy thẳng file `.sql` bằng `source`, `mysql < file` hay `mysql --force` sẽ bị script từ chối
