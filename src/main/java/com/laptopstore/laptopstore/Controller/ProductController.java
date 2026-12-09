@@ -96,18 +96,30 @@ public class ProductController {
                 .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
                         org.springframework.http.HttpStatus.NOT_FOUND, "Sản phẩm không tồn tại hoặc đã ngừng kinh doanh."));
 
-        List<String> imageList = (product.getImages() != null && !product.getImages().isBlank())
-                ? List.of(product.getImages().split(","))
-                : List.of("/images/default-avatar.png");
+        // [GALLERY-FIX] Chỉ đưa URL ảnh dùng được ra view: cắt khoảng trắng, bỏ mục rỗng và chuỗi "null"/"undefined"
+        // (tránh render src/data-image/data-zoom thành "null" → trình duyệt gọi /product/null). Không đổi dữ liệu.
+        List<String> imageList = product.getImages() == null ? List.of()
+                : java.util.Arrays.stream(product.getImages().split(","))
+                        .map(ProductController::cleanImageUrl)
+                        .filter(Objects::nonNull)
+                        .toList();
         List<String> variantImages = product.getVariants()
                 .stream()
                 .map(ProductVariant::getImage)
+                .map(ProductController::cleanImageUrl)
                 .filter(Objects::nonNull)
                 .toList();
 
-        List<String> allImages = new ArrayList<>();
-        allImages.addAll(imageList);
-        allImages.addAll(variantImages);
+        // [GALLERY] Bỏ ảnh trùng (giữ thứ tự: ảnh sản phẩm trước, ảnh biến thể sau) và chỉ lấy tối đa
+        // MAX_GALLERY_IMAGES ảnh = đúng một hàng thumbnail (lưới 6 cột trong main.css).
+        List<String> allImages = new ArrayList<>(new java.util.LinkedHashSet<>(
+                java.util.stream.Stream.concat(imageList.stream(), variantImages.stream()).toList()));
+        if (allImages.size() > MAX_GALLERY_IMAGES) {
+            allImages = new ArrayList<>(allImages.subList(0, MAX_GALLERY_IMAGES));
+        }
+        if (allImages.isEmpty()) {
+            allImages.add("/images/default-avatar.png");
+        }
 
         model.addAttribute("allImages", allImages);
         model.addAttribute("product", product);
@@ -182,6 +194,17 @@ public class ProductController {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /** Số thumbnail tối đa ở trang chi tiết: một hàng (grid-template-columns: repeat(6, 1fr)). */
+    static final int MAX_GALLERY_IMAGES = 6;
+
+    /** URL ảnh hợp lệ để render, hoặc null nếu rỗng / "null" / "undefined". */
+    static String cleanImageUrl(String raw) {
+        if (raw == null) return null;
+        String url = raw.trim();
+        if (url.isEmpty() || url.equalsIgnoreCase("null") || url.equalsIgnoreCase("undefined")) return null;
+        return url;
     }
 }
 

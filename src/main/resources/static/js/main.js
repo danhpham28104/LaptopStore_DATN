@@ -230,94 +230,141 @@
    */
 
   function productDetailFeatures() {
-    // Initialize Drift for image zoom (chỉ chạy trên trang có ảnh chi tiết sản phẩm)
+    // [GALLERY-FIX] Bộ điều khiển DUY NHẤT cho gallery trang chi tiết: thumbnail, mũi tên, biến thể màu, zoom Drift.
+    //  * Nguồn URL: data-image (server render) của .thumbnail-item, dự phòng src của <img> trong thumbnail.
+    //  * Không bao giờ gán null / "" / "null" / "undefined" vào src hay data-zoom (trình duyệt sẽ hiểu là
+    //    đường dẫn tương đối → GET /product/null → 400 → onerror → avatar mặc định).
+    //  * Drift chỉ khởi tạo MỘT lần và chỉ khi data-zoom hợp lệ; Drift đọc data-zoom ngay lúc rê chuột,
+    //    nên URL không hợp lệ → tắt zoom (disable), không để Drift tải "null".
+    const mainImage = document.getElementById('main-product-image');
+    if (!mainImage) return;
+
+    const FALLBACK_IMAGE = '/images/default-avatar.png';
+    const thumbnails = Array.from(document.querySelectorAll('.thumbnail-item'));
+    let drift = null;
+    let currentIndex = Math.max(0, thumbnails.findIndex(t => t.classList.contains('active')));
+
+    function validImageUrl(raw) {
+      if (typeof raw !== 'string') return null;
+      const url = raw.trim();
+      if (!url) return null;
+      const lower = url.toLowerCase();
+      if (lower === 'null' || lower === 'undefined' || /\/(null|undefined)(?:[?#].*)?$/.test(lower)) return null;
+      return url;
+    }
+
+    function isFallback(url) {
+      return !!url && (url === FALLBACK_IMAGE || url.endsWith(FALLBACK_IMAGE));
+    }
+
+    function thumbnailUrl(item) {
+      if (!item) return null;
+      const img = item.querySelector('img');
+      return validImageUrl(item.getAttribute('data-image')) || validImageUrl(img && img.getAttribute('src'));
+    }
+
     function initDriftZoom() {
-      const mainImage = document.getElementById('main-product-image');
-      if (!mainImage || typeof Drift === 'undefined') {
-        return;
-      }
+      if (drift || typeof Drift === 'undefined') return;
+      if (!validImageUrl(mainImage.getAttribute('data-zoom'))) return;
       const paneContainer = document.querySelector('.image-zoom-container') || mainImage.parentElement;
-      if (!paneContainer) {
+      if (!paneContainer) return;
+      try {
+        drift = new Drift(mainImage, {
+          paneContainer: paneContainer,
+          inlinePane: window.innerWidth < 768 ? true : false,
+          inlineOffsetY: -85,
+          containInline: true,
+          hoverBoundingBox: false,
+          zoomFactor: 3,
+          handleTouch: false
+        });
+      } catch (e) {
+        drift = null;
+        console.warn('[gallery] Không khởi tạo được zoom:', e);
+      }
+    }
+
+    // Đồng bộ zoom với ảnh đang hiển thị. url không hợp lệ / ảnh dự phòng → tắt zoom an toàn.
+    function syncZoom(url) {
+      const zoomUrl = validImageUrl(url);
+      if (!zoomUrl || isFallback(zoomUrl)) {
+        mainImage.removeAttribute('data-zoom');
+        if (drift) drift.disable();
         return;
       }
-
-      const driftOptions = {
-        paneContainer: paneContainer,
-        inlinePane: window.innerWidth < 768 ? true : false,
-        inlineOffsetY: -85,
-        containInline: true,
-        hoverBoundingBox: false,
-        zoomFactor: 3,
-        handleTouch: false
-      };
-
-      new Drift(mainImage, driftOptions);
-    }
-
-    // Thumbnail click functionality
-    function initThumbnailClick() {
-      const thumbnails = document.querySelectorAll('.thumbnail-item');
-      const mainImage = document.getElementById('main-product-image');
-
-      if (!thumbnails.length || !mainImage) return;
-
-      thumbnails.forEach(thumbnail => {
-        thumbnail.addEventListener('click', function() {
-          // Get image path from data attribute
-          const imageSrc = this.getAttribute('data-image');
-
-          // Update main image src and zoom attribute
-          mainImage.src = imageSrc;
-          mainImage.setAttribute('data-zoom', imageSrc);
-
-          // Update active state
-          thumbnails.forEach(item => item.classList.remove('active'));
-          this.classList.add('active');
-
-          // Reinitialize Drift for the new image
-          initDriftZoom();
-        });
-      });
-    }
-
-    // Image navigation functionality (prev/next buttons)
-    function initImageNavigation() {
-      const prevButton = document.querySelector('.image-nav-btn.prev-image');
-      const nextButton = document.querySelector('.image-nav-btn.next-image');
-
-      if (!prevButton || !nextButton) return;
-
-      const thumbnails = Array.from(document.querySelectorAll('.thumbnail-item'));
-      if (!thumbnails.length) return;
-
-      // Function to navigate to previous or next image
-      function navigateImage(direction) {
-        // Find the currently active thumbnail
-        const activeIndex = thumbnails.findIndex(thumb => thumb.classList.contains('active'));
-        if (activeIndex === -1) return;
-
-        let newIndex;
-        if (direction === 'prev') {
-          // Go to previous image or loop to the last one
-          newIndex = activeIndex === 0 ? thumbnails.length - 1 : activeIndex - 1;
-        } else {
-          // Go to next image or loop to the first one
-          newIndex = activeIndex === thumbnails.length - 1 ? 0 : activeIndex + 1;
-        }
-
-        // Simulate click on the new thumbnail
-        thumbnails[newIndex].click();
+      mainImage.setAttribute('data-zoom', zoomUrl);
+      if (drift) {
+        drift.enable();
+      } else {
+        initDriftZoom();
       }
-
-      // Add event listeners to navigation buttons
-      prevButton.addEventListener('click', () => navigateImage('prev'));
-      nextButton.addEventListener('click', () => navigateImage('next'));
     }
 
-    // Initialize all features
-    initDriftZoom();
-    initThumbnailClick();
-    initImageNavigation();
+    // Hiển thị một URL ở ảnh lớn. Trả về false (không đổi gì) nếu URL không hợp lệ.
+    function showUrl(raw) {
+      const url = validImageUrl(raw);
+      if (!url) return false;
+      if (mainImage.getAttribute('src') !== url) {
+        mainImage.setAttribute('src', url);
+      }
+      syncZoom(url);
+      return true;
+    }
+
+    function setActive(index) {
+      thumbnails.forEach((t, i) => t.classList.toggle('active', i === index));
+    }
+
+    function showThumbnail(index) {
+      if (!thumbnails.length) return;
+      currentIndex = ((index % thumbnails.length) + thumbnails.length) % thumbnails.length;
+      setActive(currentIndex);
+      if (!showUrl(thumbnailUrl(thumbnails[currentIndex]))) {
+        // Thumbnail không có URL hợp lệ: hiện ảnh mặc định, tắt zoom (không gán "null")
+        mainImage.setAttribute('src', FALLBACK_IMAGE);
+        syncZoom(null);
+      }
+    }
+
+    // Ảnh lớn lỗi (onerror trong template đã đổi sang ảnh mặc định) → không zoom ảnh mặc định / ảnh hỏng
+    mainImage.addEventListener('error', () => syncZoom(null));
+    mainImage.addEventListener('load', () => {
+      if (isFallback(mainImage.getAttribute('src'))) syncZoom(null);
+    });
+
+    thumbnails.forEach((thumbnail, index) => {
+      thumbnail.addEventListener('click', () => showThumbnail(index));
+    });
+
+    const prevButton = document.querySelector('.image-nav-btn.prev-image');
+    const nextButton = document.querySelector('.image-nav-btn.next-image');
+    if (prevButton) prevButton.addEventListener('click', () => showThumbnail(currentIndex - 1));
+    if (nextButton) nextButton.addEventListener('click', () => showThumbnail(currentIndex + 1));
+
+    // Trạng thái ban đầu: giữ ảnh server render; chỉ bật zoom nếu ảnh đó hợp lệ và không phải ảnh dự phòng
+    const initialSrc = mainImage.getAttribute('src');
+    if (validImageUrl(initialSrc) && !isFallback(initialSrc) && !(mainImage.complete && mainImage.naturalWidth === 0)) {
+      syncZoom(validImageUrl(mainImage.getAttribute('data-zoom')) || initialSrc);
+    } else {
+      syncZoom(null);
+    }
+
+    // API cho script chọn biến thể màu trong product_detail.html
+    window.LaptopStoreGallery = {
+      showUrl: function (raw) {
+        const url = validImageUrl(raw);
+        if (!url) return false;
+        const index = thumbnails.findIndex(t => thumbnailUrl(t) === url);
+        if (index >= 0) {
+          showThumbnail(index);
+          return true;
+        }
+        return showUrl(url);
+      },
+      isValidUrl: function (raw) {
+        return validImageUrl(raw) !== null;
+      }
+    };
   }
 
   productDetailFeatures();

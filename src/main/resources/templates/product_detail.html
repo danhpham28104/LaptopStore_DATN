@@ -80,7 +80,7 @@
                      id="main-product-image"
                      th:data-zoom="@{${allImages[0]}}"
                      th:alt="${product.name}"
-                     onerror="this.src='/images/default-avatar.png'">
+                     onerror="if (this.getAttribute('src') !== '/images/default-avatar.png') { this.src = '/images/default-avatar.png'; }">
 
                 <!-- Nav arrows -->
                 <div class="image-navigation"
@@ -101,10 +101,11 @@
             <div class="thumbnail-grid">
               <div class="thumbnail-wrapper thumbnail-item"
                    th:each="img, iterStat : ${allImages}"
-                   th:classappend="${iterStat.index == 0} ? ' active'">
+                   th:classappend="${iterStat.index == 0} ? ' active'"
+                   th:data-image="@{${img}}">
                 <img th:src="@{${img}}"
                      th:alt="'Ảnh ' + ${iterStat.count}"
-                     onerror="this.src='/images/default-avatar.png'">
+                     onerror="if (this.getAttribute('src') !== '/images/default-avatar.png') { this.src = '/images/default-avatar.png'; }">
               </div>
             </div>
           </div>
@@ -544,9 +545,10 @@
         colorButtons.forEach(b => b.classList.remove("active"));
         btn.classList.add("active");
 
-        if (imageUrl && mainImage) {
-          mainImage.src = imageUrl;
-          mainImage.dataset.zoom = imageUrl;
+        // [GALLERY-FIX] Đổi ảnh lớn qua bộ điều khiển gallery trong main.js: bỏ qua URL rỗng/"null",
+        // đồng bộ thumbnail đang chọn, src và data-zoom (Drift)
+        if (mainImage && window.LaptopStoreGallery) {
+          window.LaptopStoreGallery.showUrl(imageUrl);
         }
 
         variantInput.value = variantId;
@@ -598,39 +600,8 @@
   });
 </script>
 
-<script>
-  document.addEventListener("DOMContentLoaded", function () {
-    const mainImage  = document.getElementById("main-product-image");
-    const thumbnails = document.querySelectorAll(".thumbnail-item img");
-    const prevBtn    = document.querySelector(".prev-image");
-    const nextBtn    = document.querySelector(".next-image");
-
-    let currentIndex = 0;
-
-    thumbnails.forEach((thumb, index) => {
-      thumb.addEventListener("click", () => { currentIndex = index; updateMainImage(); });
-    });
-
-    if (prevBtn) prevBtn.addEventListener("click", () => {
-      currentIndex = (currentIndex - 1 + thumbnails.length) % thumbnails.length;
-      updateMainImage();
-    });
-
-    if (nextBtn) nextBtn.addEventListener("click", () => {
-      currentIndex = (currentIndex + 1) % thumbnails.length;
-      updateMainImage();
-    });
-
-    function updateMainImage() {
-      if (!thumbnails[currentIndex] || !mainImage) return;
-      const newSrc = thumbnails[currentIndex].src;
-      mainImage.src = newSrc;
-      mainImage.dataset.zoom = newSrc;
-      thumbnails.forEach(t => t.parentElement.classList.remove("active"));
-      thumbnails[currentIndex].parentElement.classList.add("active");
-    }
-  });
-</script>
+<!-- [GALLERY-FIX] Thumbnail / mũi tên / zoom do productDetailFeatures() trong js/main.js điều khiển (một bộ duy nhất).
+     Script cũ ở đây gắn thêm bộ xử lý thứ hai lên cùng nút, chạy đè với main.js. -->
 
 <script>
   document.addEventListener("DOMContentLoaded", function () {
