@@ -41,3 +41,7 @@ build/
 uploads/
 uploads_demo_test/
 
+### Isolated presentation H2 database & backups (D-12 / GD2) ###
+local_demo_data/
+
+

@@ -261,7 +261,7 @@
       </div>
     </div>
 
-    <!-- Banner Chế độ OTP DEMO (CHỈ hiển thị khi app.demo.otp.enabled=true) -->
+    <!-- Banner Chế độ OTP DEMO (CHỈ hiển thị khi app.demo.otp.enabled=true trên môi trường cô lập) -->
     <div th:if="${demoOtpEnabled}" id="demoOtpBanner"
          class="alert alert-warning border-warning mb-3" role="alert" style="font-size: 0.9rem;">
       <div class="fw-bold text-uppercase mb-1">
@@ -274,6 +274,23 @@
         <span class="fw-bold fs-4 text-danger" id="demoOtpCodeValue" style="letter-spacing: 6px; font-family: monospace;">------</span>
         <button type="button" class="btn btn-sm btn-outline-primary" id="fillDemoOtpBtn" onclick="fillDemoOtp()">
           Điền mã Demo
+        </button>
+      </div>
+    </div>
+
+    <!-- [D-12] Banner OTP thử nghiệm cục bộ cho profile thường (CHỈ hiển thị khi bind loopback & bật cờ app.local.otp.enabled=true) -->
+    <div th:if="${localOtpEnabled}" id="localOtpBanner"
+         class="alert alert-info border-info mb-3" role="alert" style="font-size: 0.9rem;">
+      <div class="fw-bold text-uppercase mb-1">
+        🧪 OTP thử nghiệm cục bộ – KHÔNG GỬI SMS THẬT
+      </div>
+      <div class="small mb-2">
+        Cấu hình máy cá nhân đang bật <code>app.local.otp.enabled=true</code> (ràng buộc loopback). Mã xác thực cho chính đơn hàng trong phiên này:
+      </div>
+      <div class="d-flex align-items-center justify-content-between bg-white border rounded px-3 py-2">
+        <span class="fw-bold fs-4 text-primary" id="localOtpCodeValue" style="letter-spacing: 6px; font-family: monospace;">------</span>
+        <button type="button" class="btn btn-sm btn-outline-primary" id="fillLocalOtpBtn" onclick="fillDemoOtp()">
+          Điền mã cục bộ
         </button>
       </div>
     </div>
@@ -386,10 +403,12 @@
       if (otpTimer <= 0) {
         clearInterval(otpInterval);
         showAlert('OTP hết hạn. Vui lòng gửi lại.', 'error');
-        // Mã Demo hết hạn -> ẩn khỏi giao diện
+        // Mã Demo / OTP cục bộ hết hạn -> ẩn khỏi giao diện
         currentDemoOtp = '';
         const demoEl = document.getElementById('demoOtpCodeValue');
         if (demoEl) demoEl.textContent = '------';
+        const localEl = document.getElementById('localOtpCodeValue');
+        if (localEl) localEl.textContent = '------';
         verifyBtn.disabled = true;
         otpCode.disabled = true;
       }
@@ -430,10 +449,16 @@
   }
 
   function updateDemoOtpDisplay(data) {
-    const codeEl = document.getElementById('demoOtpCodeValue');
-    if (data && data.demoMode && data.demoOtpCode && codeEl) {
+    const demoEl = document.getElementById('demoOtpCodeValue');
+    if (data && data.demoMode && data.demoOtpCode && demoEl) {
       currentDemoOtp = data.demoOtpCode;
-      codeEl.textContent = data.demoOtpCode;
+      demoEl.textContent = data.demoOtpCode;
+      return;
+    }
+    const localEl = document.getElementById('localOtpCodeValue');
+    if (data && data.localOtpMode && data.localOtpCode && localEl) {
+      currentDemoOtp = data.localOtpCode;
+      localEl.textContent = data.localOtpCode;
     }
   }
 
@@ -450,6 +475,8 @@
         updateDemoOtpDisplay(data);
         if (data.alreadyActive && data.demoOtpRestored) {
           showAlert('✓ Mã OTP Demo vẫn còn hiệu lực và đã được hiển thị lại.', 'success');
+        } else if (data.alreadyActive && data.localOtpRestored) {
+          showAlert('✓ Mã OTP thử nghiệm cục bộ vẫn còn hiệu lực và đã được hiển thị lại.', 'success');
         } else {
           showAlert('✓ ' + (data.message || 'OTP đã được gửi'), 'success');
         }
