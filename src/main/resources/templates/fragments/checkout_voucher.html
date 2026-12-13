@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<body>
+<div th:fragment="smartVoucherSection" class="checkout-section" id="smartVoucherSection"
+     th:attr="data-subtotal=${expectedSubtotal != null ? expectedSubtotal : (voucherSummary != null ? voucherSummary.subtotal : 0)},
+              data-product-id=${product != null ? product.id : ''},
+              data-variant-id=${variantId != null ? variantId : ''},
+              data-quantity=${quantity != null ? quantity : 1},
+              data-selection-mode=${voucherSummary != null ? voucherSummary.selectionMode : 'EMPTY'}">
+  <div class="section-header">
+    <div class="section-number">3</div>
+    <h3>Mã giảm giá</h3>
+  </div>
+
+  <div class="section-content">
+    <!-- Cảnh báo khi giỏ hàng / giá đổi hoặc mã đã chọn không còn hiệu lực -->
+    <div id="voucherNoticeAlert"
+         th:if="${voucherSummary != null and voucherSummary.warningMessage != null}"
+         class="alert alert-warning small mb-3" role="alert">
+      <i class="bi bi-exclamation-triangle-fill me-1"></i>
+      <span th:text="${voucherSummary.warningMessage}"></span>
+    </div>
+
+    <!-- Thẻ hiển thị voucher đang áp dụng (tự chọn hoặc khách chọn) -->
+    <div id="activeVoucherCard"
+         th:classappend="${voucherSummary == null or voucherSummary.activeOption == null} ? 'd-none' : ''"
+         class="border border-primary-subtle bg-primary-subtle bg-opacity-10 rounded-3 p-3 mb-3">
+      <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+        <div class="min-w-0">
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+            <span class="fw-bold text-primary fs-6" id="activeVoucherCode"
+                  th:text="${voucherSummary != null and voucherSummary.activeOption != null ? voucherSummary.activeOption.code : ''}"></span>
+            <span class="badge" id="activeVoucherSourceBadge"
+                  th:classappend="${voucherSummary != null and voucherSummary.activeOption != null and voucherSummary.activeOption.source.name() == 'OWNED'} ? 'bg-primary text-white' : 'bg-info-subtle text-info-emphasis border border-info-subtle'"
+                  th:text="${voucherSummary != null and voucherSummary.activeOption != null ? voucherSummary.activeOption.sourceLabel : ''}"></span>
+            <span class="badge" id="activeVoucherModeBadge"
+                  th:classappend="${voucherSummary != null and voucherSummary.selectionMode == 'AUTO'} ? 'bg-success text-white' : 'bg-secondary text-white'"
+                  th:text="${voucherSummary != null and voucherSummary.selectionMode == 'AUTO' ? 'Hệ thống tự chọn' : 'Bạn đã chọn'}"></span>
+          </div>
+          <div class="small text-dark" id="activeVoucherSavings">
+            <th:block th:if="${voucherSummary != null and voucherSummary.activeOption != null}">
+              Tiết kiệm:
+              <strong class="text-success"
+                      th:text="${#numbers.formatDecimal(voucherSummary.activeOption.actualDiscount, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></strong>
+              · Tổng thanh toán:
+              <strong class="text-primary"
+                      th:text="${#numbers.formatDecimal(voucherSummary.activeOption.finalTotal, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></strong>
+            </th:block>
+          </div>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+          <button type="button" id="switchVoucherBtn"
+                  th:if="${voucherSummary != null and !#lists.isEmpty(voucherSummary.options)}"
+                  class="btn btn-outline-primary btn-sm">
+            <i class="bi bi-ticket-perforated me-1"></i>Chọn mã khác
+          </button>
+          <button type="button" id="noVoucherBtn" class="btn btn-outline-secondary btn-sm">
+            Không dùng voucher
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Trạng thái khách chủ động chọn Không dùng voucher -->
+    <div id="noneVoucherNotice"
+         th:classappend="${voucherSummary != null and voucherSummary.selectionMode == 'NONE'} ? '' : 'd-none'"
+         class="alert alert-light border d-flex flex-wrap justify-content-between align-items-center gap-2 small mb-3">
+      <span><i class="bi bi-slash-circle me-1 text-muted"></i>Bạn đã chọn <strong>không dùng voucher</strong> cho đơn hàng này.</span>
+      <button type="button" id="reAutoSelectBtn"
+              th:if="${voucherSummary != null and voucherSummary.bestOption != null}"
+              class="btn btn-outline-primary btn-sm">
+        <i class="bi bi-magic me-1"></i>Để hệ thống tự chọn lại
+      </button>
+    </div>
+
+    <!-- Nhập mã thủ công -->
+    <div class="d-flex flex-wrap flex-sm-nowrap gap-2">
+      <input type="text" id="voucherInput" name="voucherCode" class="form-control"
+             placeholder="Nhập mã giảm giá"
+             th:value="${voucherSummary != null and voucherSummary.activeOption != null ? voucherSummary.activeOption.code : ''}">
+
+      <button type="button" id="applyVoucherBtn" class="btn btn-primary text-nowrap">
+        Áp dụng
+      </button>
+
+      <button type="button" id="clearVoucherBtn" class="btn btn-outline-danger text-nowrap"
+              th:style="${voucherSummary != null and voucherSummary.activeOption != null} ? 'display:inline-block;' : 'display:none;'">
+        Xóa
+      </button>
+    </div>
+
+    <p id="voucherMessage" class="mt-2 mb-2"></p>
+
+    <!-- Nút mở danh sách voucher 2 nguồn -->
+    <div th:if="${voucherSummary != null and !#lists.isEmpty(voucherSummary.options)}" class="mt-2">
+      <button type="button" id="toggleVoucherListBtn"
+              class="btn btn-link btn-sm p-0 text-decoration-none fw-semibold">
+        <i class="bi bi-list-ul me-1"></i>
+        Xem danh sách voucher (<span th:text="${#lists.size(voucherSummary.options)}">0</span>)
+      </button>
+    </div>
+
+    <!-- Danh sách voucher (Đã sở hữu + Voucher công khai), sắp theo mức tiết kiệm giảm dần -->
+    <div id="voucherPickerPanel" class="mt-3 d-none">
+      <div class="d-flex flex-column gap-2" id="voucherOptionsList">
+        <div th:each="opt : ${voucherSummary != null ? voucherSummary.options : T(java.util.Collections).emptyList()}"
+             class="border rounded-3 p-3 voucher-option-item"
+             th:classappend="${!opt.applicable} ? 'bg-light opacity-75' : (${voucherSummary.activeOption != null and voucherSummary.activeOption.voucherId == opt.voucherId} ? 'border-primary bg-primary-subtle bg-opacity-10' : 'bg-white')"
+             th:attr="data-voucher-code=${opt.code}">
+          <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+            <div class="min-w-0 flex-grow-1">
+              <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                <strong class="text-dark" th:text="${opt.code}">CODE</strong>
+                <span class="badge"
+                      th:classappend="${opt.source.name() == 'OWNED'} ? 'bg-primary text-white' : 'bg-info-subtle text-info-emphasis border border-info-subtle'"
+                      th:text="${opt.sourceLabel}">Đã sở hữu</span>
+                <span th:if="${opt.autoSelected}" class="badge bg-success text-white">Hệ thống tự chọn</span>
+                <span th:if="${opt.applicable and voucherSummary.activeOption != null and voucherSummary.activeOption.voucherId == opt.voucherId and !opt.autoSelected}"
+                      class="badge bg-secondary text-white">Đang chọn</span>
+              </div>
+              <div class="small text-muted mb-1" th:if="${opt.description != null and !opt.description.isBlank()}"
+                   th:text="${opt.description}"></div>
+              <div class="small text-muted">
+                <span th:if="${opt.endDate != null}"
+                      th:text="'HSD: ' + ${#temporals.format(opt.endDate, 'dd/MM/yyyy HH:mm')}"></span>
+                <span th:if="${opt.endDate == null}">HSD: Không giới hạn</span>
+              </div>
+              <div th:if="${opt.applicable}" class="small text-success fw-semibold mt-1">
+                Tiết kiệm <span th:text="${#numbers.formatDecimal(opt.actualDiscount, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></span>
+                · Còn <span class="text-primary" th:text="${#numbers.formatDecimal(opt.finalTotal, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></span>
+              </div>
+              <div th:unless="${opt.applicable}" class="small text-danger mt-1">
+                <i class="bi bi-info-circle me-1"></i><span th:text="${opt.reason}">Chưa đủ điều kiện</span>
+              </div>
+            </div>
+            <div class="flex-shrink-0">
+              <button type="button"
+                      th:if="${opt.applicable}"
+                      class="btn btn-sm voucher-choose-btn"
+                      th:classappend="${voucherSummary.activeOption != null and voucherSummary.activeOption.voucherId == opt.voucherId} ? 'btn-primary' : 'btn-outline-primary'"
+                      th:attr="data-code=${opt.code}"
+                      th:text="${voucherSummary.activeOption != null and voucherSummary.activeOption.voucherId == opt.voucherId} ? 'Đang chọn' : 'Chọn'">
+              </button>
+              <button type="button" th:unless="${opt.applicable}" class="btn btn-sm btn-outline-secondary" disabled>
+                Không đủ điều kiện
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

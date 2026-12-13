@@ -60,6 +60,7 @@
           <th>Ngày bắt đầu</th>
           <th>Ngày kết thúc</th>
           <th>Còn lại</th>
+          <th>Phạm vi</th>
           <th>Trạng thái</th>
           <th>Hành động</th>
         </tr>
@@ -75,6 +76,9 @@
           <td th:text="${#temporals.format(v.endDate, 'dd/MM/yyyy')}"></td>
           <td th:text="${v.quantity}"></td>
           <td>
+            <span class="badge bg-light text-dark border" th:text="${v.effectiveVisibility().displayName}"></span>
+          </td>
+          <td>
             <span th:text="${v.active ? 'Hoạt động' : 'Ngừng'}"
                   th:classappend="${v.active} ? 'text-success' : 'text-danger'"></span>
           </td>
@@ -88,7 +92,7 @@
           </td>
         </tr>
         <tr th:if="${#lists.isEmpty(vouchers)}">
-          <td colspan="10" class="text-center text-muted">Không có voucher nào</td>
+          <td colspan="11" class="text-center text-muted">Không có voucher nào</td>
         </tr>
         </tbody>
       </table>
@@ -153,15 +157,23 @@
             <label class="form-label">Giới hạn lần dùng / user</label>
             <input name="usageLimitPerUser" type="number" min="1" class="form-control" placeholder="Để trống = không giới hạn">
           </div>
-          <div class="col-md-6">
-            <label class="form-label">Chỉ áp dụng thương hiệu</label>
-            <select name="applicableBrandId" class="form-select">
-              <option value="">-- Tất cả thương hiệu --</option>
-              <option th:each="b : ${brands}"
-                      th:value="${b.id}"
-                      th:text="${b.name}"></option>
-            </select>
-          </div>
+            <div class="col-md-6">
+              <label class="form-label">Chỉ áp dụng thương hiệu</label>
+              <select name="applicableBrandId" class="form-select">
+                <option value="">-- Tất cả thương hiệu --</option>
+                <option th:each="b : ${brands}"
+                        th:value="${b.id}"
+                        th:text="${b.name}"></option>
+              </select>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">Phạm vi sử dụng</label>
+              <select name="visibility" class="form-select">
+                <option value="PUBLIC" selected>Công khai (dùng ngay)</option>
+                <option value="CLAIM_REQUIRED">Công khai (cần nhận trước)</option>
+                <option value="PRIVATE">Riêng tư (theo tài khoản)</option>
+              </select>
+            </div>
         </div>
         <div class="modal-footer">
           <button class="btn btn-primary">Lưu</button>
@@ -263,6 +275,14 @@
                         th:value="${b.id}"
                         th:text="${b.name}"
                         th:selected="${b.id == v.applicableBrandId}"></option>
+              </select>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">Phạm vi sử dụng</label>
+              <select name="visibility" class="form-select">
+                <option value="PUBLIC" th:selected="${v.effectiveVisibility().name() == 'PUBLIC'}">Công khai (dùng ngay)</option>
+                <option value="CLAIM_REQUIRED" th:selected="${v.effectiveVisibility().name() == 'CLAIM_REQUIRED'}">Công khai (cần nhận trước)</option>
+                <option value="PRIVATE" th:selected="${v.effectiveVisibility().name() == 'PRIVATE'}">Riêng tư (theo tài khoản)</option>
               </select>
             </div>
 

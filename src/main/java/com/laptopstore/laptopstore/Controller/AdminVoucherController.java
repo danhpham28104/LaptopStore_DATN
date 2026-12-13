@@ -48,7 +48,8 @@ public class AdminVoucherController {
             // 🟢 Advanced fields
             @RequestParam(required = false) BigDecimal maxDiscountAmount,
             @RequestParam(required = false) Long applicableBrandId,
-            @RequestParam(required = false) Integer usageLimitPerUser
+            @RequestParam(required = false) Integer usageLimitPerUser,
+            @RequestParam(required = false) String visibility
     ) {
         if (voucherService.existsByCode(code)) {
             return "redirect:/admin/vouchers?error=exists";
@@ -70,6 +71,7 @@ public class AdminVoucherController {
         v.setMaxDiscountAmount(maxDiscountAmount);
         v.setApplicableBrandId(applicableBrandId);
         v.setUsageLimitPerUser(usageLimitPerUser);
+        v.setVisibility(com.laptopstore.laptopstore.enums.VoucherVisibility.parseStrict(visibility).name());
 
         voucherService.save(v);
         return "redirect:/admin/vouchers?success=added";
@@ -91,7 +93,8 @@ public class AdminVoucherController {
             // 🟢 Advanced fields
             @RequestParam(required = false) BigDecimal maxDiscountAmount,
             @RequestParam(required = false) Long applicableBrandId,
-            @RequestParam(required = false) Integer usageLimitPerUser
+            @RequestParam(required = false) Integer usageLimitPerUser,
+            @RequestParam(required = false) String visibility
     ) {
         Voucher v = voucherService.getById(id).orElse(null);
         if (v == null) return "redirect:/admin/vouchers?error=notfound";
@@ -110,6 +113,9 @@ public class AdminVoucherController {
         v.setMaxDiscountAmount(maxDiscountAmount);
         v.setApplicableBrandId(applicableBrandId);
         v.setUsageLimitPerUser(usageLimitPerUser);
+        if (visibility != null && !visibility.isBlank()) {
+            v.setVisibility(com.laptopstore.laptopstore.enums.VoucherVisibility.parseStrict(visibility).name());
+        }
 
         voucherService.save(v);
         return "redirect:/admin/vouchers?success=updated";

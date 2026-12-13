@@ -42,16 +42,25 @@ public class SchemaReadinessGuard {
 
     public record Result(String databaseProduct, int tablesChecked, int columnsChecked,
                          List<String> missingTables, List<String> missingColumns, boolean orderCodeUnique,
-                         boolean idempotencyKeyUnique, boolean promotionUsageUnique, boolean paymentTransactionUnique) {
+                         boolean idempotencyKeyUnique, boolean promotionUsageUnique, boolean paymentTransactionUnique,
+                         boolean userVoucherUnique) {
         /** Tương thích DEMO-4E: chỉ kiểm tra UNIQUE mã đơn. */
         public Result(String databaseProduct, int tablesChecked, int columnsChecked,
                       List<String> missingTables, List<String> missingColumns, boolean orderCodeUnique) {
-            this(databaseProduct, tablesChecked, columnsChecked, missingTables, missingColumns, orderCodeUnique, true, true, true);
+            this(databaseProduct, tablesChecked, columnsChecked, missingTables, missingColumns, orderCodeUnique, true, true, true, true);
+        }
+
+        /** Tương thích DEMO-5A-E. */
+        public Result(String databaseProduct, int tablesChecked, int columnsChecked,
+                      List<String> missingTables, List<String> missingColumns, boolean orderCodeUnique,
+                      boolean idempotencyKeyUnique, boolean promotionUsageUnique, boolean paymentTransactionUnique) {
+            this(databaseProduct, tablesChecked, columnsChecked, missingTables, missingColumns, orderCodeUnique,
+                    idempotencyKeyUnique, promotionUsageUnique, paymentTransactionUnique, true);
         }
 
         public boolean ok() {
             return missingTables.isEmpty() && missingColumns.isEmpty() && orderCodeUnique && idempotencyKeyUnique
-                    && promotionUsageUnique && paymentTransactionUnique;
+                    && promotionUsageUnique && paymentTransactionUnique && userVoucherUnique;
         }
 
         public String describeProblems() {
@@ -62,6 +71,7 @@ public class SchemaReadinessGuard {
             if (!idempotencyKeyUnique) parts.add("thiếu UNIQUE(checkout_idempotency.user_id, idem_key)");
             if (!promotionUsageUnique) parts.add("thiếu UNIQUE(promotion_usage.campaign_id, order_id)");
             if (!paymentTransactionUnique) parts.add("thiếu UNIQUE(payment_transaction.transaction_id)");
+            if (!userVoucherUnique) parts.add("thiếu UNIQUE(user_voucher.user_id, voucher_id)");
             return String.join("; ", parts);
         }
     }
@@ -167,7 +177,11 @@ public class SchemaReadinessGuard {
             // [DEMO-5A-E] Một giao dịch ngân hàng chỉ được tính tiền một lần
             String txnTable = actualTableNames.get("payment_transaction");
             boolean txnUnique = txnTable == null || DemoH2SchemaMigrator.hasSingleColumnUniqueIndex(c, txnTable, "transaction_id");
-            return new Result(product, required.size(), columns, missingTables, missingColumns, unique, idemUnique, promoUnique, txnUnique);
+            // [DEMO-5C-1A] Mỗi user chỉ sở hữu tối đa một dòng cho mỗi voucher
+            String uvTable = actualTableNames.get("user_voucher");
+            boolean uvUnique = uvTable == null
+                    || DemoH2SchemaMigrator.hasUniqueIndexOn(c, uvTable, DemoH2SchemaMigrator.USER_VOUCHER_UNIQUE);
+            return new Result(product, required.size(), columns, missingTables, missingColumns, unique, idemUnique, promoUnique, txnUnique, uvUnique);
         } catch (SQLException ex) {
             throw new IllegalStateException("[SchemaGuard] Không đọc được metadata database: " + ex.getMessage(), ex);
         }
