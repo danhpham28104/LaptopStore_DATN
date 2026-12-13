@@ -136,7 +136,7 @@
 
                 <div class="mb-2">
                     <span class="text-muted">Tổng tiền: </span>
-                    <strong th:text="${#numbers.formatDecimal(order.totalAmount, 0, 'COMMA', 0, 'POINT')} + ' ₫'"></strong>
+                    <strong th:text="${#numbers.formatDecimal(order.totalAmount, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></strong>
                 </div>
 
                 <div class="mb-2" th:if="${order.voucher != null}">

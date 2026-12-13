@@ -282,7 +282,7 @@
     <div class="order-summary" th:if="${order}">
       <h5>Thông tin đơn hàng:</h5>
       <div>Mã đơn: <span class="order-code" th:text="${order.orderCode}"></span></div>
-      <div>Tổng tiền: <span class="fw-bold text-danger" th:text="${#numbers.formatDecimal(order.totalAmount, 0, 'COMMA', 0, 'POINT')} + ' ₫'"></span></div>
+      <div>Tổng tiền: <span class="fw-bold text-danger" th:text="${#numbers.formatDecimal(order.totalAmount, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></span></div>
     </div>
 
     <!-- Info -->

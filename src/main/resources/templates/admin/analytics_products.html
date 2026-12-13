@@ -140,7 +140,7 @@
                 <tr th:each="c : ${conversionList}">
                     <td class="fw-bold" th:text="${c.productName}"></td>
                     <td th:text="${c.brandName}"></td>
-                    <td class="fw-semibold text-primary" th:text="${#numbers.formatDecimal(c.price, 0, 'COMMA', 0, 'POINT')} + ' ₫'"></td>
+                    <td class="fw-semibold text-primary" th:text="${#numbers.formatDecimal(c.price, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></td>
                     <td th:text="${c.stock}"></td>
                     <td class="text-center fw-bold text-info" th:text="${c.totalViews}"></td>
                     <td class="text-center fw-bold text-success" th:text="${c.totalSold}"></td>
@@ -198,7 +198,7 @@
                     </td>
                     <td th:text="${p.model}"></td>
                     <td th:text="${p.brandName}"></td>
-                    <td class="fw-semibold text-danger" th:text="${#numbers.formatDecimal(p.price, 0, 'COMMA', 0, 'POINT')} + ' ₫'"></td>
+                    <td class="fw-semibold text-danger" th:text="${#numbers.formatDecimal(p.price, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></td>
                     <td>
                         <span class="fw-bold" th:text="${p.stock}"></span>
                         <span th:if="${p.stock <= 3}" class="badge bg-danger ms-1">Sắp hết</span>

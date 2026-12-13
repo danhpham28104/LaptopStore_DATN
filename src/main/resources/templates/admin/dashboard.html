@@ -158,7 +158,7 @@
         </form>
         <div class="mt-2 pt-2 border-top d-flex flex-wrap justify-content-between align-items-center gap-2 text-muted fs-8">
             <span><i class="bi bi-info-circle me-1"></i>Kỳ báo cáo: <strong th:text="${salesSummary != null ? salesSummary.periodBasis : 'Ngày đặt đơn (Order.createdAt)'}"></strong> • Doanh thu thuần chỉ tính đơn hợp lệ (đã loại đơn chờ, hủy, đã hoàn trả).</span>
-            <span>Hôm nay: <strong class="text-dark" th:text="${todayRevenue != null ? #numbers.formatDecimal(todayRevenue, 0, 'COMMA', 0, 'POINT') + ' ₫' : '0 ₫'}">0 ₫</strong></span>
+            <span>Hôm nay: <strong class="text-dark" th:text="${todayRevenue != null ? #numbers.formatDecimal(todayRevenue, 0, 'POINT', 0, 'COMMA') + ' ₫' : '0 ₫'}">0 ₫</strong></span>
         </div>
     </div>
 
@@ -212,11 +212,11 @@
                 <div class="stat-card" style="background: linear-gradient(135deg, #4e73df, #224abe);" title="Doanh thu thuần trong kỳ (đã trừ voucher, chỉ tính đơn hợp lệ)">
                     <span class="fs-8 opacity-75 d-block">Doanh Thu Thuần</span>
                     <h5 class="fw-bold mt-2 mb-1" id="dashNetRevenue"
-                        th:text="${rangeRevenue != null ? #numbers.formatDecimal(rangeRevenue, 0, 'COMMA', 0, 'POINT') + ' ₫' : '0 ₫'}">0 ₫</h5>
+                        th:text="${rangeRevenue != null ? #numbers.formatDecimal(rangeRevenue, 0, 'POINT', 0, 'COMMA') + ' ₫' : '0 ₫'}">0 ₫</h5>
                     <div class="fs-8 opacity-75">
                         AOV:
                         <span th:if="${salesSummary != null and salesSummary.averageOrderValue != null}"
-                              th:text="${#numbers.formatDecimal(salesSummary.averageOrderValue, 0, 'COMMA', 0, 'POINT') + ' ₫'}"></span>
+                              th:text="${#numbers.formatDecimal(salesSummary.averageOrderValue, 0, 'POINT', 0, 'COMMA') + ' ₫'}"></span>
                         <span th:unless="${salesSummary != null and salesSummary.averageOrderValue != null}">Chưa đủ dữ liệu</span>
                     </div>
                     <i class="bi bi-currency-dollar stat-icon"></i>
@@ -321,7 +321,7 @@
                         <div class="fs-4 fw-bold"
                              id="dashGrossProfit"
                              th:classappend="${grossProfit == null ? 'text-muted' : (grossProfit.signum() >= 0 ? 'text-success' : 'text-danger')}"
-                             th:text="${grossProfit != null ? #numbers.formatDecimal(grossProfit, 0, 'COMMA', 0, 'POINT') + ' ₫' : 'Chưa đủ dữ liệu'}">
+                             th:text="${grossProfit != null ? #numbers.formatDecimal(grossProfit, 0, 'POINT', 0, 'COMMA') + ' ₫' : 'Chưa đủ dữ liệu'}">
                             Chưa đủ dữ liệu
                         </div>
                         <div class="fs-8 text-muted">
@@ -336,12 +336,12 @@
                     <div class="metric-row">
                         <span class="text-muted">Doanh thu có giá vốn</span>
                         <span class="fw-semibold"
-                              th:text="${salesSummary != null and salesSummary.costedNetRevenue != null ? #numbers.formatDecimal(salesSummary.costedNetRevenue, 0, 'COMMA', 0, 'POINT') + ' ₫' : 'Chưa đủ dữ liệu'}"></span>
+                              th:text="${salesSummary != null and salesSummary.costedNetRevenue != null ? #numbers.formatDecimal(salesSummary.costedNetRevenue, 0, 'POINT', 0, 'COMMA') + ' ₫' : 'Chưa đủ dữ liệu'}"></span>
                     </div>
                     <div class="metric-row">
                         <span class="text-muted">Giá vốn (COGS)</span>
                         <span class="fw-semibold"
-                              th:text="${totalCogs != null ? #numbers.formatDecimal(totalCogs, 0, 'COMMA', 0, 'POINT') + ' ₫' : 'Chưa đủ dữ liệu'}"></span>
+                              th:text="${totalCogs != null ? #numbers.formatDecimal(totalCogs, 0, 'POINT', 0, 'COMMA') + ' ₫' : 'Chưa đủ dữ liệu'}"></span>
                     </div>
                     <div class="metric-row">
                         <span class="text-muted">Độ phủ dữ liệu giá vốn</span>
@@ -354,8 +354,8 @@
                 <div th:if="${costStatus == 'INCOMPLETE'}" class="alert alert-warning py-2 px-3 mt-3 mb-0 fs-8">
                     <i class="bi bi-exclamation-triangle-fill me-1"></i>
                     <strong>Thiếu giá vốn:</strong> Lợi nhuận trên chỉ tính trên phần doanh thu có giá vốn
-                    (<span th:text="${salesSummary.costedNetRevenue != null ? #numbers.formatDecimal(salesSummary.costedNetRevenue, 0, 'COMMA', 0, 'POINT') + ' ₫' : '0 ₫'}"></span>
-                    / <span th:text="${#numbers.formatDecimal(salesSummary.netRevenue, 0, 'COMMA', 0, 'POINT') + ' ₫'}"></span>;
+                    (<span th:text="${salesSummary.costedNetRevenue != null ? #numbers.formatDecimal(salesSummary.costedNetRevenue, 0, 'POINT', 0, 'COMMA') + ' ₫' : '0 ₫'}"></span>
+                    / <span th:text="${#numbers.formatDecimal(salesSummary.netRevenue, 0, 'POINT', 0, 'COMMA') + ' ₫'}"></span>;
                     thiếu <span th:text="${salesSummary.unitsMissingCost}"></span> máy), <strong>không phải</strong> lợi nhuận chính xác của toàn bộ doanh thu.
                 </div>
                 <div th:if="${costStatus == 'ESTIMATED'}" class="alert alert-info py-2 px-3 mt-3 mb-0 fs-8">
@@ -383,30 +383,30 @@
                     <div class="metric-row">
                         <span class="text-muted"><i class="bi bi-check-circle text-success me-1"></i>Đã giao</span>
                         <span class="fw-bold text-success"
-                              th:text="${salesSummary != null ? #numbers.formatDecimal(salesSummary.deliveredRevenue, 0, 'COMMA', 0, 'POINT') + ' ₫' : '0 ₫'}">0 ₫</span>
+                              th:text="${salesSummary != null ? #numbers.formatDecimal(salesSummary.deliveredRevenue, 0, 'POINT', 0, 'COMMA') + ' ₫' : '0 ₫'}">0 ₫</span>
                     </div>
                     <div class="metric-row">
                         <span class="text-muted"><i class="bi bi-truck text-primary me-1"></i>Đang xử lý / đang giao</span>
                         <span class="fw-semibold text-primary"
-                              th:text="${salesSummary != null ? #numbers.formatDecimal(salesSummary.inProgressRevenue, 0, 'COMMA', 0, 'POINT') + ' ₫' : '0 ₫'}">0 ₫</span>
+                              th:text="${salesSummary != null ? #numbers.formatDecimal(salesSummary.inProgressRevenue, 0, 'POINT', 0, 'COMMA') + ' ₫' : '0 ₫'}">0 ₫</span>
                     </div>
                     <div class="metric-row">
                         <span class="text-muted"><i class="bi bi-exclamation-diamond text-warning me-1"></i>Có rủi ro hoàn trả</span>
                         <span class="fw-semibold"
                               th:classappend="${salesSummary != null and salesSummary.returnRequestedRevenue.signum() > 0 ? 'text-warning-emphasis' : 'text-muted'}"
-                              th:text="${salesSummary != null ? #numbers.formatDecimal(salesSummary.returnRequestedRevenue, 0, 'COMMA', 0, 'POINT') + ' ₫' : '0 ₫'}">0 ₫</span>
+                              th:text="${salesSummary != null ? #numbers.formatDecimal(salesSummary.returnRequestedRevenue, 0, 'POINT', 0, 'COMMA') + ' ₫' : '0 ₫'}">0 ₫</span>
                     </div>
 
                     <div class="text-uppercase text-muted fw-bold fs-8 mt-3 mb-1">Theo dòng tiền thanh toán</div>
                     <div class="metric-row">
                         <span class="text-muted"><i class="bi bi-wallet2 text-success me-1"></i>Đã thu tiền (PAID)</span>
                         <span class="fw-bold text-dark"
-                              th:text="${salesSummary != null ? #numbers.formatDecimal(salesSummary.collectedRevenue, 0, 'COMMA', 0, 'POINT') + ' ₫' : '0 ₫'}">0 ₫</span>
+                              th:text="${salesSummary != null ? #numbers.formatDecimal(salesSummary.collectedRevenue, 0, 'POINT', 0, 'COMMA') + ' ₫' : '0 ₫'}">0 ₫</span>
                     </div>
                     <div class="metric-row">
                         <span class="text-muted"><i class="bi bi-hourglass-split text-secondary me-1"></i>COD chưa thu</span>
                         <span class="fw-semibold"
-                              th:text="${salesSummary != null ? #numbers.formatDecimal(salesSummary.uncollectedCodRevenue, 0, 'COMMA', 0, 'POINT') + ' ₫' : '0 ₫'}">0 ₫</span>
+                              th:text="${salesSummary != null ? #numbers.formatDecimal(salesSummary.uncollectedCodRevenue, 0, 'POINT', 0, 'COMMA') + ' ₫' : '0 ₫'}">0 ₫</span>
                     </div>
                     <div class="metric-row">
                         <span class="text-muted">
@@ -414,18 +414,18 @@
                             <span class="badge bg-warning text-dark border border-warning ms-1">Mô phỏng</span>
                         </span>
                         <span class="fw-semibold text-warning-emphasis"
-                              th:text="${salesSummary != null ? #numbers.formatDecimal(salesSummary.simulatedPaymentRevenue, 0, 'COMMA', 0, 'POINT') + ' ₫ (' + salesSummary.simulatedPaymentOrders + ' đơn)' : '0 ₫ (0 đơn)'}">0 ₫</span>
+                              th:text="${salesSummary != null ? #numbers.formatDecimal(salesSummary.simulatedPaymentRevenue, 0, 'POINT', 0, 'COMMA') + ' ₫ (' + salesSummary.simulatedPaymentOrders + ' đơn)' : '0 ₫ (0 đơn)'}">0 ₫</span>
                     </div>
                 </div>
 
                 <div class="mt-3 pt-2 border-top fs-8 text-muted">
                     <div class="d-flex justify-content-between">
                         <span>Doanh số gộp (trước voucher):</span>
-                        <strong th:text="${salesSummary != null ? #numbers.formatDecimal(salesSummary.grossSales, 0, 'COMMA', 0, 'POINT') + ' ₫' : '0 ₫'}">0 ₫</strong>
+                        <strong th:text="${salesSummary != null ? #numbers.formatDecimal(salesSummary.grossSales, 0, 'POINT', 0, 'COMMA') + ' ₫' : '0 ₫'}">0 ₫</strong>
                     </div>
                     <div class="d-flex justify-content-between">
                         <span>Giảm giá voucher (trừ 1 lần):</span>
-                        <strong class="text-danger" th:text="'-' + ${totalDiscount != null ? #numbers.formatDecimal(totalDiscount, 0, 'COMMA', 0, 'POINT') : '0'} + ' ₫'">-0 ₫</strong>
+                        <strong class="text-danger" th:text="'-' + ${totalDiscount != null ? #numbers.formatDecimal(totalDiscount, 0, 'POINT', 0, 'COMMA') : '0'} + ' ₫'">-0 ₫</strong>
                     </div>
                 </div>
             </div>
@@ -464,7 +464,7 @@
                     <div class="metric-row">
                         <span class="text-muted">Giá trị tồn theo giá nhập</span>
                         <span class="fw-bold text-primary"
-                              th:text="${inventorySummary != null and inventorySummary.stockValueAtCost != null ? #numbers.formatDecimal(inventorySummary.stockValueAtCost, 0, 'COMMA', 0, 'POINT') + ' ₫' : 'Chưa đủ dữ liệu'}">Chưa đủ dữ liệu</span>
+                              th:text="${inventorySummary != null and inventorySummary.stockValueAtCost != null ? #numbers.formatDecimal(inventorySummary.stockValueAtCost, 0, 'POINT', 0, 'COMMA') + ' ₫' : 'Chưa đủ dữ liệu'}">Chưa đủ dữ liệu</span>
                     </div>
                     <div class="metric-row">
                         <span class="text-muted">Độ phủ giá nhập kho</span>
@@ -558,7 +558,7 @@
                                 <a th:href="@{/admin/orders/{id}(id=${o.id})}" class="fw-bold text-decoration-none" th:text="${o.orderCode ?: '#' + o.id}"></a>
                             </td>
                             <td th:text="${o.receiverName}"></td>
-                            <td class="fw-semibold text-danger" th:text="${#numbers.formatDecimal(o.totalAmount,0,'COMMA',0,'POINT')} + ' ₫'"></td>
+                            <td class="fw-semibold text-danger" th:text="${#numbers.formatDecimal(o.totalAmount,0, 'POINT', 0, 'COMMA')} + ' ₫'"></td>
                             <td>
                                 <span class="badge" th:classappend="${o.orderStatus.badgeClass}" th:text="${o.orderStatus.displayName}"></span>
                             </td>

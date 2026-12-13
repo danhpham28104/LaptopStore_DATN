@@ -135,7 +135,7 @@
                 <tr>
                   <th class="ps-4">Tổng tiền thanh toán</th>
                   <td class="pe-4 fs-5 fw-bold text-danger"
-                      th:text="${#numbers.formatDecimal(order.totalAmount, 0, 'COMMA', 0, 'POINT')} + ' ₫'">
+                      th:text="${#numbers.formatDecimal(order.totalAmount, 0, 'POINT', 0, 'COMMA')} + ' ₫'">
                     15.000.000 ₫
                   </td>
                 </tr>
@@ -177,14 +177,14 @@
                     <span th:if="${item.variant.storage != null}" th:text="' | SSD: ' + ${item.variant.storage}"></span>
                   </div>
                   <div class="text-muted small mt-1">
-                    Đơn giá: <span th:text="${#numbers.formatDecimal(item.price, 0, 'COMMA', 0, 'POINT')} + ' ₫'">10.000.000 ₫</span>
+                    Đơn giá: <span th:text="${#numbers.formatDecimal(item.price, 0, 'POINT', 0, 'COMMA')} + ' ₫'">10.000.000 ₫</span>
                   </div>
                 </div>
                 <!-- Số lượng × Đơn giá = Thành tiền -->
                 <div class="col-12 col-md-auto text-md-end">
                   <div class="text-muted small">Số lượng: <strong class="text-dark" th:text="${item.quantity}">1</strong></div>
                   <div class="fw-bold text-primary fs-6 mt-1"
-                       th:text="${#numbers.formatDecimal(item.lineTotal, 0, 'COMMA', 0, 'POINT')} + ' ₫'">
+                       th:text="${#numbers.formatDecimal(item.lineTotal, 0, 'POINT', 0, 'COMMA')} + ' ₫'">
                     10.000.000 ₫
                   </div>
                 </div>
@@ -234,7 +234,7 @@
               </h6>
               <div class="mt-auto pt-2 border-top d-flex align-items-center justify-content-between">
                 <div>
-                  <span class="fw-bold text-danger" th:text="${#numbers.formatDecimal(p.finalPrice, 0, 'COMMA', 0, 'POINT')} + ' ₫'">0 ₫</span>
+                  <span class="fw-bold text-danger" th:text="${#numbers.formatDecimal(p.finalPrice, 0, 'POINT', 0, 'COMMA')} + ' ₫'">0 ₫</span>
                 </div>
                 <a th:href="@{'/product/' + ${p.id}}" class="btn btn-sm btn-outline-primary rounded-circle" title="Xem chi tiết">
                   <i class="bi bi-arrow-right"></i>

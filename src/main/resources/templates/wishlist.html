@@ -95,9 +95,9 @@
             <!-- Price -->
             <div class="product-price">
               <span class="price-final"
-                    th:text="${#numbers.formatDecimal(item.product.finalPrice, 0, 'COMMA', 0, 'POINT')} + ' ₫'"></span>
+                    th:text="${#numbers.formatDecimal(item.product.finalPrice, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></span>
               <span class="price-old" th:if="${item.product.salePercent != null and item.product.salePercent > 0}"
-                    th:text="${#numbers.formatDecimal(item.product.price, 0, 'COMMA', 0, 'POINT')} + ' ₫'"></span>
+                    th:text="${#numbers.formatDecimal(item.product.price, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></span>
             </div>
 
             <!-- CTA Buttons -->

@@ -115,7 +115,7 @@
                                 <small><i class="bi bi-chat-left-text me-1"></i>Ghi chú: <span th:text="${req.adminNote}"></span></small>
                             </div>
                         </td>
-                        <td class="fw-bold text-danger" th:text="${#numbers.formatDecimal(req.refundAmount, 0, 'COMMA', 0, 'POINT')} + ' ₫'">0 ₫</td>
+                        <td class="fw-bold text-danger" th:text="${#numbers.formatDecimal(req.refundAmount, 0, 'POINT', 0, 'COMMA')} + ' ₫'">0 ₫</td>
                         <td>
                             <span class="badge" th:classappend="${req.status.badgeClass}" th:text="${req.status.displayName}">PENDING</span>
                         </td>

@@ -45,6 +45,8 @@ class ProductManualIdAndSearchTest {
     // [DEMO-4E] AdminOrderController dùng constructor injection bắt buộc: test phải cung cấp đủ dependency
     @Mock private com.laptopstore.laptopstore.Service.ReturnRequestService returnRequestService;
     @Mock private com.laptopstore.laptopstore.Service.AdminOrderWorkflowService workflowService;
+    @Mock private com.laptopstore.laptopstore.Repository.OrderStatusHistoryRepository orderStatusHistoryRepository;
+    @Mock private com.laptopstore.laptopstore.Repository.PaymentTransactionRepository paymentTransactionRepository;
     @Mock private HttpServletRequest request;
 
     @InjectMocks private AdminProductController adminProductController;

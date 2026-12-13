@@ -125,6 +125,22 @@ img {
 }
 
 /* Logo */
+.logo .logo-icon-box {
+  width: 38px;
+  height: 38px;
+  background: var(--primary);
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.logo .logo-icon-box i {
+  font-size: 1.3rem;
+  color: #fff;
+}
+
 .logo .sitename {
   font-family: var(--font-heading);
   font-size: 1.6rem;
@@ -2101,6 +2117,15 @@ body.register-page::before {
 
 /* ─── 19. RESPONSIVE ─────────────────────────────────────────── */
 
+/* [DEMO-5C-1 / C1-05] Hide desktop navmenu below xl (1200px) so main.css's
+   mobile-nav-active overlay and navmenu ul never occlude .main-header or #mobileNavPanel */
+@media (max-width: 1199px) {
+  .header .header-nav .navmenu,
+  .header .header-nav .navmenu ul {
+    display: none !important;
+  }
+}
+
 /* Tablet */
 @media (max-width: 992px) {
   .desktop-search-form {
@@ -2178,6 +2203,78 @@ body.register-page::before {
   .cart-item-price,
   .cart-item-subtotal {
     font-size: 0.9rem;
+  }
+
+  /* [DEMO-5C-1 / C1-05] Responsive header compaction on narrow mobile viewports (e.g. 390px) */
+  .header .main-header > .container-fluid > .d-flex {
+    padding-top: 10px !important;
+    padding-bottom: 10px !important;
+    gap: 6px !important;
+  }
+
+  .header .main-header .logo {
+    gap: 6px !important;
+    min-width: 0;
+  }
+
+  .header .main-header .logo .logo-icon-box {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+  }
+
+  .header .main-header .logo .logo-icon-box i {
+    font-size: 1.1rem;
+  }
+
+  .header .main-header .logo .sitename {
+    font-size: 1.15rem;
+  }
+
+  .header .main-header .header-actions {
+    gap: 2px !important;
+  }
+
+  .header .main-header .header-actions .header-action-btn {
+    padding: 6px;
+    min-width: 34px;
+    height: 34px;
+    justify-content: center;
+  }
+
+  .header .main-header .header-actions .header-action-btn i {
+    font-size: 1.15rem !important;
+  }
+}
+
+@media (max-width: 420px) {
+  .header .main-header > .container-fluid {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+
+  .header .main-header .logo .logo-icon-box {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+  }
+
+  .header .main-header .logo .logo-icon-box i {
+    font-size: 0.98rem;
+  }
+
+  .header .main-header .logo .sitename {
+    font-size: 1.02rem;
+  }
+
+  .header .main-header .header-actions .header-action-btn {
+    padding: 5px;
+    min-width: 32px;
+    height: 32px;
+  }
+
+  .header .main-header .header-actions .header-action-btn i {
+    font-size: 1.08rem !important;
   }
 }
 

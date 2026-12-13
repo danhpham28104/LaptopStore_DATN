@@ -23,16 +23,24 @@ public class AdminOrderController {
     /** Bắt buộc: trạng thái ReturnRequest quyết định các trạng thái Admin được phép chọn (DA_HOAN_TRA/DA_HOAN_TIEN). */
     private final com.laptopstore.laptopstore.Service.ReturnRequestService returnRequestService;
 
+    /** [DEMO-5C-1 / C1-03] Chỉ đọc: lịch sử trạng thái và sổ giao dịch thanh toán cho trang chi tiết đơn Admin. */
+    private final com.laptopstore.laptopstore.Repository.OrderStatusHistoryRepository orderStatusHistoryRepository;
+    private final com.laptopstore.laptopstore.Repository.PaymentTransactionRepository paymentTransactionRepository;
+
     /**
      * [DEMO-4E] Constructor injection: thiếu dependency là lỗi cấu hình và phải lộ ra ngay khi tạo controller,
      * thay vì null-guard im lặng (bản DEMO-4D) khiến danh sách đơn mất trạng thái đổi trả mà không báo lỗi.
      */
     public AdminOrderController(OrderService orderService,
                                 com.laptopstore.laptopstore.Service.AdminOrderWorkflowService workflowService,
-                                com.laptopstore.laptopstore.Service.ReturnRequestService returnRequestService) {
+                                com.laptopstore.laptopstore.Service.ReturnRequestService returnRequestService,
+                                com.laptopstore.laptopstore.Repository.OrderStatusHistoryRepository orderStatusHistoryRepository,
+                                com.laptopstore.laptopstore.Repository.PaymentTransactionRepository paymentTransactionRepository) {
         this.orderService = java.util.Objects.requireNonNull(orderService, "orderService");
         this.workflowService = java.util.Objects.requireNonNull(workflowService, "workflowService");
         this.returnRequestService = java.util.Objects.requireNonNull(returnRequestService, "returnRequestService");
+        this.orderStatusHistoryRepository = java.util.Objects.requireNonNull(orderStatusHistoryRepository, "orderStatusHistoryRepository");
+        this.paymentTransactionRepository = java.util.Objects.requireNonNull(paymentTransactionRepository, "paymentTransactionRepository");
     }
 
     /** [DEMO-5A-E, D-11] Chỉ để ẩn lựa chọn; chốt chặn thật ở OrderService. */
@@ -230,9 +238,29 @@ public class AdminOrderController {
 
         com.laptopstore.laptopstore.entity.ReturnRequest returnReq = returnRequestService.findByOrderId(order.getId()).orElse(null);
         com.laptopstore.laptopstore.enums.ReturnStatus retStatus = returnReq != null ? returnReq.getStatus() : null;
+
+        // [DEMO-5C-1 / C1-03] Chỉ đọc lịch sử trạng thái, sổ giao dịch thanh toán và số liệu đối soát thực tế từ Backend
+        List<com.laptopstore.laptopstore.entity.OrderStatusHistory> statusHistories =
+                orderStatusHistoryRepository.findByOrderIdOrderByChangedAtAsc(order.getId());
+        List<com.laptopstore.laptopstore.entity.PaymentTransaction> paymentTransactions =
+                paymentTransactionRepository.findByOrderIdOrderByIdAsc(order.getId());
+        java.math.BigDecimal paymentDue = com.laptopstore.laptopstore.Service.PaymentReconciliation.due(order);
+        java.math.BigDecimal paymentReceived = com.laptopstore.laptopstore.Service.PaymentReconciliation.received(order.getPayment());
+        java.math.BigDecimal paymentMissing = paymentDue.subtract(paymentReceived).max(java.math.BigDecimal.ZERO);
+        java.math.BigDecimal paymentExcess = paymentReceived.subtract(paymentDue).max(java.math.BigDecimal.ZERO);
+        com.laptopstore.laptopstore.Service.PaymentReconciliation.State reconciliationState =
+                com.laptopstore.laptopstore.Service.PaymentReconciliation.stateOf(order);
+
         model.addAttribute("order", order);
         model.addAttribute("items", order.getOrderItems());
         model.addAttribute("returnRequest", returnReq);
+        model.addAttribute("statusHistories", statusHistories);
+        model.addAttribute("paymentTransactions", paymentTransactions);
+        model.addAttribute("paymentDue", paymentDue);
+        model.addAttribute("paymentReceived", paymentReceived);
+        model.addAttribute("paymentMissing", paymentMissing);
+        model.addAttribute("paymentExcess", paymentExcess);
+        model.addAttribute("reconciliationState", reconciliationState);
         model.addAttribute("adminNextStatuses", computeAdminAllowedNextStatuses(order, retStatus));
         model.addAttribute("canDeleteOrder", isOrderSafelyDeletable(order));
         model.addAttribute("pageTitle", "Chi tiết đơn hàng #" + id);

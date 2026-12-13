@@ -124,9 +124,9 @@
             <td class="compare-spec-title"><i class="bi bi-tag me-2" style="color:var(--primary);"></i>Giá bán chính thức</td>
             <td th:each="p : ${products}" class="text-center">
               <span class="fw-bold text-danger fs-5"
-                    th:text="${#numbers.formatDecimal(p.finalPrice, 0, 'COMMA', 0, 'POINT')} + ' ₫'"></span>
+                    th:text="${#numbers.formatDecimal(p.finalPrice, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></span>
               <div th:if="${p.salePercent != null and p.salePercent > 0}" class="small text-muted text-decoration-line-through"
-                   th:text="${#numbers.formatDecimal(p.price, 0, 'COMMA', 0, 'POINT')} + ' ₫'"></div>
+                   th:text="${#numbers.formatDecimal(p.price, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></div>
             </td>
           </tr>
 

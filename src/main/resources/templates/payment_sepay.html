@@ -229,7 +229,7 @@
     <!-- Amount -->
     <div class="amount-section">
         <div class="amount-label">Tổng tiền thanh toán</div>
-        <div class="amount-value" th:text="${#numbers.formatDecimal(order.totalAmount, 0, 'COMMA', 0, 'POINT')} + ' ₫'"></div>
+        <div class="amount-value" th:text="${#numbers.formatDecimal(order.totalAmount, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></div>
     </div>
 
     <!-- [DEMO-5C-0] Đơn không còn được chuyển khoản (đã có tiền vào, đủ, thừa, hủy, quá hạn): thay toàn bộ phần #payArea bên dưới -->

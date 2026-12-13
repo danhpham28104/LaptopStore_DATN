@@ -104,7 +104,7 @@
               <h6 class="fw-bold text-dark mb-1" th:text="${p.name}">Tên sản phẩm</h6>
               <span class="badge bg-secondary mb-2" th:text="${p.brand != null ? p.brand.name : 'N/A'}">Hãng</span>
               <div class="text-primary fw-bold mb-3 fs-5"
-                   th:text="${#numbers.formatDecimal(p.finalPrice, 0, 'COMMA', 0, 'POINT')} + ' ₫'">0 ₫</div>
+                   th:text="${#numbers.formatDecimal(p.finalPrice, 0, 'POINT', 0, 'COMMA')} + ' ₫'">0 ₫</div>
               <a th:href="@{'/product/' + ${p.id}}" class="btn btn-sm btn-outline-primary w-100 mb-2">
                 Xem chi tiết
               </a>

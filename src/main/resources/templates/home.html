@@ -183,10 +183,10 @@
                         </div>
                         <div class="product-price">
                             <span class="price-final"
-                                  th:text="${#numbers.formatDecimal(p.finalPrice, 0, 'COMMA', 0, 'POINT')} + ' ₫'"></span>
+                                  th:text="${#numbers.formatDecimal(p.finalPrice, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></span>
                             <span class="price-old"
                                   th:if="${p.salePercent != null and p.salePercent > 0}"
-                                  th:text="${#numbers.formatDecimal(p.price, 0, 'COMMA', 0, 'POINT')} + ' ₫'"></span>
+                                  th:text="${#numbers.formatDecimal(p.price, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></span>
                         </div>
                         <!-- Rating -->
                         <div class="small mb-2">
