@@ -78,12 +78,11 @@
           </div>
 
           <!-- Product Info -->
-          <div class="product-info">
+          <div class="product-info" th:with="q=${@pricing.of(item.product)}">
             <div class="product-category" th:text="${item.product.brand != null ? item.product.brand.name : 'Laptop'}">Thương hiệu</div>
             <h4 class="product-name">
               <a th:href="@{'/product/' + ${item.product.id}}" th:text="${item.product.name}" th:title="${item.product.name}">Tên sản phẩm</a>
-              <span class="sale-badge" th:if="${item.product.salePercent != null and item.product.salePercent > 0}"
-                    th:text="'-' + ${item.product.salePercent} + '%'">-10%</span>
+              <th:block th:replace="~{fragments/product_price :: discountBadge(${q}, 'sale-badge')}"></th:block>
             </h4>
 
             <!-- Specs -->
@@ -94,10 +93,7 @@
 
             <!-- Price -->
             <div class="product-price">
-              <span class="price-final"
-                    th:text="${#numbers.formatDecimal(item.product.finalPrice, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></span>
-              <span class="price-old" th:if="${item.product.salePercent != null and item.product.salePercent > 0}"
-                    th:text="${#numbers.formatDecimal(item.product.price, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></span>
+              <th:block th:replace="~{fragments/product_price :: cardPrice(${q}, 'price-final', 'price-old')}"></th:block>
             </div>
 
             <!-- CTA Buttons -->

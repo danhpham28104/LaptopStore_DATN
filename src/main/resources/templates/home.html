@@ -98,6 +98,7 @@
                              onerror="this.style.display='none';this.parentElement.innerHTML='<span style=\'font-weight:700;font-size:0.82rem;color:var(--text);\'>' + this.alt + '</span>'">
                     </div>
                 </div>
+                </th:block>
             </div>
         </div>
     </section>
@@ -152,6 +153,7 @@
                  th:each="p, iterStat : ${recommendations}"
                  th:data-index="${iterStat.index}"
                  th:classappend="${iterStat.index >= 4} ? 'd-none' : ''">
+                <th:block th:with="q=${@pricing.of(p)}">
                 <div class="product-item" style="position:relative;">
                     <span class="badge-recommended"><i class="bi bi-sparkles"></i> Gợi ý AI</span>
 
@@ -171,9 +173,7 @@
                         <div class="product-category" th:text="${p.brand != null ? p.brand.name : 'Khác'}">Hãng</div>
                         <h4 class="product-name">
                             <a th:href="@{'/product/' + ${p.id}}" th:text="${p.name}" th:title="${p.name}">Tên laptop</a>
-                            <span class="sale-badge"
-                                  th:if="${p.salePercent != null and p.salePercent > 0}"
-                                  th:text="'-' + ${p.salePercent} + '%'"></span>
+                            <th:block th:replace="~{fragments/product_price :: discountBadge(${q}, 'sale-badge')}"></th:block>
                         </h4>
                         <div class="display-tags">
                             <span class="spec-tag" th:if="${p.cpu != null and !p.cpu.isBlank()}" th:text="${p.cpu}"></span>
@@ -182,11 +182,7 @@
                             <span class="spec-tag" th:if="${p.gpu != null and !p.gpu.isBlank()}" th:text="${p.gpu}"></span>
                         </div>
                         <div class="product-price">
-                            <span class="price-final"
-                                  th:text="${#numbers.formatDecimal(p.finalPrice, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></span>
-                            <span class="price-old"
-                                  th:if="${p.salePercent != null and p.salePercent > 0}"
-                                  th:text="${#numbers.formatDecimal(p.price, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></span>
+                            <th:block th:replace="~{fragments/product_price :: cardPrice(${q}, 'price-final', 'price-old')}"></th:block>
                         </div>
                         <!-- Rating -->
                         <div class="small mb-2">
@@ -228,6 +224,7 @@
                         </div>
                     </div>
                 </div>
+                </th:block>
             </div>
         </div>
     </section>
@@ -362,23 +359,24 @@
 
             <!-- PHÂN TRANG -->
             <div th:if="${totalPages != null and totalPages > 0}"
+                 th:with="basePage=${paginationBasePath != null ? paginationBasePath : '/home'}"
                  class="pagination d-flex justify-content-center align-items-center mt-4 gap-1">
                 <a th:if="${currentPage > 0}"
-                   th:href="${selectedCategorySlug != null} ? @{/home(page=${currentPage - 1}, categorySlug=${selectedCategorySlug})} : @{/home(page=${currentPage - 1})}"
+                   th:href="@{${basePage}(page=${currentPage - 1}, q=${searchQuery}, brand=${searchBrand}, categorySlug=${selectedCategorySlug}, ram=${searchRam}, cpu=${searchCpu}, color=${searchColor}, storage=${searchStorage}, minPrice=${minPrice}, maxPrice=${maxPrice})}"
                    class="btn btn-outline-dark"
                    style="border-radius:var(--radius-sm);">
                     <i class="bi bi-chevron-left"></i>
                 </a>
 
                 <span th:each="i : ${#numbers.sequence(0, totalPages - 1)}">
-                    <a th:href="${selectedCategorySlug != null} ? @{/home(page=${i}, categorySlug=${selectedCategorySlug})} : @{/home(page=${i})}"
+                    <a th:href="@{${basePage}(page=${i}, q=${searchQuery}, brand=${searchBrand}, categorySlug=${selectedCategorySlug}, ram=${searchRam}, cpu=${searchCpu}, color=${searchColor}, storage=${searchStorage}, minPrice=${minPrice}, maxPrice=${maxPrice})}"
                        th:text="${i + 1}"
                        th:classappend="${i == currentPage} ? 'btn btn-dark' : 'btn btn-outline-dark'"
                        style="border-radius:var(--radius-sm);min-width:38px;"></a>
                 </span>
 
                 <a th:if="${currentPage < totalPages - 1}"
-                   th:href="${selectedCategorySlug != null} ? @{/home(page=${currentPage + 1}, categorySlug=${selectedCategorySlug})} : @{/home(page=${currentPage + 1})}"
+                   th:href="@{${basePage}(page=${currentPage + 1}, q=${searchQuery}, brand=${searchBrand}, categorySlug=${selectedCategorySlug}, ram=${searchRam}, cpu=${searchCpu}, color=${searchColor}, storage=${searchStorage}, minPrice=${minPrice}, maxPrice=${maxPrice})}"
                    class="btn btn-outline-dark"
                    style="border-radius:var(--radius-sm);">
                     <i class="bi bi-chevron-right"></i>

@@ -233,8 +233,8 @@
                 <a th:href="@{'/product/' + ${p.id}}" class="text-decoration-none text-dark" th:text="${p.name}" th:title="${p.name}">Tên SP</a>
               </h6>
               <div class="mt-auto pt-2 border-top d-flex align-items-center justify-content-between">
-                <div>
-                  <span class="fw-bold text-danger" th:text="${#numbers.formatDecimal(p.finalPrice, 0, 'POINT', 0, 'COMMA')} + ' ₫'">0 ₫</span>
+                <div th:with="q=${@pricing.of(p)}">
+                  <th:block th:replace="~{fragments/product_price :: cardPrice(${q}, 'fw-bold text-danger', 'small text-muted text-decoration-line-through ms-1')}"></th:block>
                 </div>
                 <a th:href="@{'/product/' + ${p.id}}" class="btn btn-sm btn-outline-primary rounded-circle" title="Xem chi tiết">
                   <i class="bi bi-arrow-right"></i>

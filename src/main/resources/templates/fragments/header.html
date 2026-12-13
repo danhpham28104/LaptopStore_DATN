@@ -576,15 +576,21 @@
 
           const itemsHtml = items.map(function(item) {
             const specs = [item.brandName, item.cpu, item.ram].filter(Boolean).map(escapeHtml).join(' • ');
-            const hasSale = item.salePercent && item.salePercent > 0;
-            const oldPriceHtml = hasSale
+            const effective = item.effectivePrice != null ? item.effectivePrice : item.finalPrice;
+            const hasDiscount = item.savings != null ? Number(item.savings) > 0 : (item.salePercent && item.salePercent > 0);
+            const discountPct = item.savingsPercent != null ? Number(item.savingsPercent) : Number(item.salePercent || 0);
+            const pctHtml = (hasDiscount && discountPct > 0)
+              ? `<span class="badge bg-danger ms-1">-${pctSafe(discountPct)}%</span>`
+              : '';
+            const oldPriceHtml = hasDiscount
               ? `<div class="text-muted text-decoration-line-through" style="font-size:0.74rem;">${formatVnd(item.price)}</div>`
               : '';
+            function pctSafe(v) { return Math.max(0, Math.round(Number(v) || 0)); }
             return `
               <a href="/product/${item.id}" class="live-search-item">
                 <img src="${escapeHtml(item.image || '/images/default-avatar.png')}" onerror="this.src='/images/default-avatar.png'" alt="">
                 <div class="flex-grow-1 min-w-0">
-                  <div class="fw-semibold text-truncate" style="font-size:0.88rem;">${highlightText(item.name, query)}</div>
+                  <div class="fw-semibold text-truncate" style="font-size:0.88rem;">${highlightText(item.name, query)}${pctHtml}</div>
                   <div class="live-search-meta text-truncate">
                     <span>ID: <strong>${highlightText(item.productCode, query)}</strong></span>
                     ${item.model ? `<span> • Model: ${highlightText(item.model, query)}</span>` : ''}
@@ -592,7 +598,7 @@
                   </div>
                 </div>
                 <div class="text-end flex-shrink-0 ms-2">
-                  <div class="fw-bold" style="color:var(--primary,#d70018);font-size:0.86rem;">${formatVnd(item.finalPrice)}</div>
+                  <div class="fw-bold" style="color:var(--primary,#d70018);font-size:0.86rem;">${formatVnd(effective)}</div>
                   ${oldPriceHtml}
                 </div>
               </a>

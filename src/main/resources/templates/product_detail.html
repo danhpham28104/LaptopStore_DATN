@@ -185,23 +185,9 @@
             </div>
 
             <!-- Pricing -->
-            <div class="pricing-section">
-              <div class="product-price-box mb-2 d-flex align-items-center flex-wrap gap-2">
-                <!-- Giá sau giảm -->
-                <span class="sale-price fw-bold"
-                      th:if="${product.salePercent != null and product.salePercent > 0}"
-                      th:text="${#numbers.formatDecimal(product.finalPrice, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></span>
-
-                <!-- Giá gốc -->
-                <span class="original-price text-muted"
-                      th:classappend="${product.salePercent != null and product.salePercent > 0} ? 'text-decoration-line-through' : 'sale-price'"
-                      th:text="${#numbers.formatDecimal(product.price, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></span>
-
-                <!-- Badge giảm giá -->
-                <span class="sale-badge"
-                      th:if="${product.salePercent != null and product.salePercent > 0}"
-                      th:text="'-' + ${product.salePercent} + '%'"></span>
-              </div>
+            <div class="pricing-section" id="productDetailPricing"
+                 th:with="q=${priceQuote != null ? priceQuote : @pricing.of(product)}">
+              <th:block th:replace="~{fragments/product_price :: detailPrice(${q})}"></th:block>
 
               <div class="savings-info">
                 <span class="save-amount" th:if="${product.stock > 0}">

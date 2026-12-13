@@ -17,10 +17,12 @@ import java.util.List;
 import java.util.Objects;
 
 @Controller
-@RequestMapping("/product")
 public class ProductController {
 
+    private static final int LIST_PAGE_SIZE = 12;
+
     @Autowired private ProductService productService;
+    @Autowired private PricingService pricingService;
     @Autowired private BrandService brandService;
     @Autowired private ProductVariantService productVariantService;
     @Autowired private UserService userService;
@@ -30,8 +32,8 @@ public class ProductController {
     @Autowired private WishlistService wishlistService;
     @Autowired private AnalyticsEventService analyticsEventService;
 
-    // Danh sách sản phẩm (Thymeleaf)
-    @GetMapping
+    // Danh sách sản phẩm (hỗ trợ cả /product và /products, tìm kiếm, lọc và phân trang)
+    @GetMapping({"/product", "/products"})
     public String listProducts(@RequestParam(required = false) String q,
                                @RequestParam(required = false) String brand,
                                @RequestParam(required = false) String categorySlug,
@@ -41,12 +43,13 @@ public class ProductController {
                                @RequestParam(required = false) String storage,
                                @RequestParam(required = false) Double minPrice,
                                @RequestParam(required = false) Double maxPrice,
+                               @RequestParam(required = false) Integer page,
                                Model model,
                                HttpServletRequest request) {
 
         model.addAttribute("brands", brandService.getAllBrands());
 
-        List<Product> products;
+        List<Product> allMatches;
         boolean hasFilter = (q != null && !q.isBlank()) ||
                             (brand != null && !brand.isBlank()) ||
                             (categorySlug != null && !categorySlug.isBlank()) ||
@@ -57,11 +60,16 @@ public class ProductController {
                             minPrice != null || maxPrice != null;
 
         if (hasFilter) {
-            products = productService.advancedSearch(q, brand, categorySlug, ram, cpu, color, storage, minPrice, maxPrice);
-            model.addAttribute("searchQuery", q);
-            model.addAttribute("searchBrand", brand);
-            model.addAttribute("selectedCategorySlug", categorySlug);
-            model.addAttribute("searchColor", color);
+            allMatches = productService.advancedSearch(q, brand, categorySlug, ram, cpu, color, storage, minPrice, maxPrice);
+            model.addAttribute("searchQuery", (q != null && !q.isBlank()) ? q.trim() : null);
+            model.addAttribute("searchBrand", (brand != null && !brand.isBlank()) ? brand.trim() : null);
+            model.addAttribute("selectedCategorySlug", (categorySlug != null && !categorySlug.isBlank()) ? categorySlug.trim() : null);
+            model.addAttribute("searchRam", (ram != null && !ram.isBlank()) ? ram.trim() : null);
+            model.addAttribute("searchCpu", (cpu != null && !cpu.isBlank()) ? cpu.trim() : null);
+            model.addAttribute("searchColor", (color != null && !color.isBlank()) ? color.trim() : null);
+            model.addAttribute("searchStorage", (storage != null && !storage.isBlank()) ? storage.trim() : null);
+            model.addAttribute("minPrice", minPrice);
+            model.addAttribute("maxPrice", maxPrice);
             model.addAttribute("isSearch", true);
 
             // 🔹 Track search event (async, non-blocking)
@@ -70,23 +78,37 @@ public class ProductController {
                         AnalyticsEventService.extractSessionId(request),
                         getCurrentUserId(),
                         q,
-                        products.size()
+                        allMatches.size()
                 );
             }
         } else {
-            products = productService.getVisibleProducts();
+            allMatches = productService.getVisibleProducts();
             model.addAttribute("isSearch", false);
         }
 
-        model.addAttribute("products", products);
-        model.addAttribute("currentPage", 0);
-        model.addAttribute("totalPages", 1);
+        boolean paginate = page != null || "/products".equals(request.getRequestURI());
+        if (paginate) {
+            int totalPages = allMatches.isEmpty() ? 0 : (allMatches.size() + LIST_PAGE_SIZE - 1) / LIST_PAGE_SIZE;
+            int requestedPage = page != null ? page : 0;
+            int safePage = totalPages == 0 ? 0 : Math.max(0, Math.min(requestedPage, totalPages - 1));
+            int fromIdx = safePage * LIST_PAGE_SIZE;
+            int toIdx = Math.min(fromIdx + LIST_PAGE_SIZE, allMatches.size());
+            List<Product> pagedProducts = fromIdx >= allMatches.size() ? List.of() : allMatches.subList(fromIdx, toIdx);
+            model.addAttribute("products", pagedProducts);
+            model.addAttribute("currentPage", safePage);
+            model.addAttribute("totalPages", totalPages);
+        } else {
+            model.addAttribute("products", allMatches);
+            model.addAttribute("currentPage", 0);
+            model.addAttribute("totalPages", allMatches.isEmpty() ? 0 : 1);
+        }
+        model.addAttribute("paginationBasePath", request.getRequestURI());
 
         return "home";
     }
 
     // Chi tiết sản phẩm
-    @GetMapping({"/detail/{id}", "/{id}"})
+    @GetMapping({"/product/detail/{id}", "/product/{id}"})
     public String productDetail(@PathVariable Long id,
                                 @RequestParam(required = false) Long orderItemId,
                                 Model model,
@@ -95,6 +117,8 @@ public class ProductController {
         Product product = productService.getVisibleProductById(id)
                 .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
                         org.springframework.http.HttpStatus.NOT_FOUND, "Sản phẩm không tồn tại hoặc đã ngừng kinh doanh."));
+
+        model.addAttribute("priceQuote", pricingService.quote(product));
 
         // [GALLERY-FIX] Chỉ đưa URL ảnh dùng được ra view: cắt khoảng trắng, bỏ mục rỗng và chuỗi "null"/"undefined"
         // (tránh render src/data-image/data-zoom thành "null" → trình duyệt gọi /product/null). Không đổi dữ liệu.
