@@ -9,7 +9,21 @@
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
 
   <style>
-    body { background-color: #f5f7fb; font-family: 'Segoe UI', sans-serif; color: #1f2937; }
+    body { background-color: #f5f7fb; font-family: 'Segoe UI', sans-serif; color: #1f2937; overflow-x: hidden; }
+    .content { max-width: 100%; overflow-x: clip; }
+    .stepper-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 4px; }
+    .stepper-wrapper { margin: 25px 0 10px 0; min-width: 540px; }
+    @media (max-width: 991.98px) {
+      .navbar {
+        height: auto !important;
+        min-height: 60px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+      }
+      .content {
+        padding-top: 88px !important;
+      }
+    }
 
     .chart-box {
       background: #fff;
@@ -20,7 +34,6 @@
     }
 
     /* Stepper Styling */
-    .stepper-wrapper { margin: 25px 0 10px 0; }
     .stepper-line {
       position: absolute;
       top: 20px;
@@ -56,22 +69,22 @@
 <div th:replace="~{fragments/admin_sidebar :: adminSidebar('orders')}"></div>
 
 <!-- Navbar -->
-<nav class="navbar navbar-light bg-white shadow-sm px-4">
-    <div class="container-fluid d-flex justify-content-between align-items-center p-0">
-        <span class="fw-bold text-dark fs-5">
+<nav class="navbar navbar-light bg-white shadow-sm px-2 px-md-4">
+    <div class="container-fluid d-flex justify-content-between align-items-center p-0 flex-wrap gap-2">
+        <span class="fw-bold text-dark fs-6 fs-md-5 min-w-0 text-truncate">
             📦 Chi Tiết Đơn Hàng #<span th:text="${order.orderCode ?: order.id}"></span>
         </span>
 
-        <div class="d-flex align-items-center gap-3">
-            <a th:href="@{/}" class="btn btn-outline-primary btn-sm d-inline-flex align-items-center gap-1">
-                <i class="bi bi-globe"></i> <span>Xem Website</span>
+        <div class="d-flex align-items-center gap-2 gap-md-3 flex-shrink-0">
+            <a th:href="@{/}" class="btn btn-outline-primary btn-sm d-inline-flex align-items-center gap-1" title="Xem Website">
+                <i class="bi bi-globe"></i> <span class="d-none d-sm-inline">Xem Website</span>
             </a>
-            <span class="text-secondary fw-semibold">
+            <span class="text-secondary fw-semibold d-none d-sm-inline">
               👋 Admin
             </span>
-            <form th:action="@{/logout}" method="post">
-                <button class="btn btn-outline-danger btn-sm" type="submit">
-                    <i class="bi bi-box-arrow-right"></i> Đăng xuất
+            <form th:action="@{/logout}" method="post" class="m-0">
+                <button class="btn btn-outline-danger btn-sm d-inline-flex align-items-center gap-1" type="submit" title="Đăng xuất">
+                    <i class="bi bi-box-arrow-right"></i> <span class="d-none d-sm-inline">Đăng xuất</span>
                 </button>
             </form>
         </div>
@@ -120,7 +133,7 @@
 
   <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
     <h4 class="fw-bold m-0">Đơn hàng <span class="text-danger" th:text="${order.orderCode ?: '#' + order.id}"></span></h4>
-    <div class="d-flex align-items-center gap-2">
+    <div class="d-flex align-items-center gap-2 flex-wrap">
       <form sec:authorize="hasRole('ADMIN')"
             th:if="${canDeleteOrder}"
             th:action="@{'/admin/orders/delete/' + ${order.id}}"
@@ -170,7 +183,7 @@
   <!-- ⏱️ Order Status Timeline Stepper -->
   <div class="chart-box mb-4">
     <div class="d-flex align-items-center justify-content-between mb-3 border-bottom pb-2 flex-wrap gap-2">
-      <div class="d-flex align-items-center gap-2">
+      <div class="d-flex align-items-center gap-2 flex-wrap min-w-0">
         <h6 class="fw-bold mb-0"><i class="bi bi-clock-history text-danger me-2"></i>Thanh tiến trình đơn hàng (Order Timeline)</h6>
         <span class="badge" th:classappend="${order.orderStatus.badgeClass}" th:text="${order.orderStatus.displayName}"></span>
         <span th:if="${order.inventoryDeducted}" class="badge bg-light text-success border border-success">
@@ -193,9 +206,9 @@
             method="post"
             th:attr="data-otp-verified=${order.otpVerified}"
             onsubmit="return confirmDetailStatusChange(this)"
-            class="d-flex align-items-center gap-2">
+            class="d-flex align-items-center gap-2 flex-wrap">
         <input type="hidden" name="redirectTo" value="detail" />
-        <select name="status" id="detailStatusSelect" class="form-select form-select-sm fw-bold w-auto border-secondary" required
+        <select name="status" id="detailStatusSelect" class="form-select form-select-sm fw-bold w-auto border-secondary" style="max-width: 100%;" required
                 onchange="syncDetailSubmitBtn(this)">
           <option value="" disabled selected>-- Chuyển sang trạng thái --</option>
           <option th:each="st : ${adminNextStatuses}"
@@ -222,7 +235,8 @@
       </div>
     </div>
 
-    <div th:if="${order.orderStatus.stepIndex > 0}" class="stepper-wrapper d-flex justify-content-between position-relative">
+    <div th:if="${order.orderStatus.stepIndex > 0}" class="stepper-scroll">
+    <div class="stepper-wrapper d-flex justify-content-between position-relative">
       <div class="stepper-line"></div>
 
       <div class="step-item text-center position-relative z-1"
@@ -280,6 +294,7 @@
         </div>
         <div class="step-title fw-bold mt-2 small">Hoàn thành</div>
       </div>
+    </div>
     </div>
   </div>
 

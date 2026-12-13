@@ -31,9 +31,13 @@ if (-not $env:SEPAY_WEBHOOK_SECRET) {
     $env:SEPAY_WEBHOOK_SECRET = "local_presentation_demo_secret_" + (Get-Date -Format "yyyyMMddHHmmss")
 }
 
+# Co lap tuyet doi voi phien COD cuc bo truoc do (tranh env LOCAL_OTP_ENABLED=true anh huong trinh dien)
+$env:LOCAL_OTP_ENABLED = "false"
+
 Write-Host "=== KHOI DONG LAPTOPSTORE TRINH DIEN (demo-test + H2 rieng) ===" -ForegroundColor Cyan
 Write-Host "URL:        http://127.0.0.1:$Port"
 Write-Host "DB:         $MvFile"
+Write-Host "Che do:     demo-test (OTP Demo + SePay mo phong, Local OTP TAT)"
 Write-Host "SePay that: BLOCKED FOR REAL PAYMENT (chi dung SePay mo phong / webhook cuc bo)"
 Write-Host "==================================================================="
 
@@ -44,7 +48,12 @@ $springArgs = @(
     "--app.schema.h2-migrations.backup-dir=$backupUrl",
     "--app.upload.dir=$uploadUrl",
     "--app.seed.demo=false",
-    "--app.rag.sync-on-startup=$ragSync"
+    "--app.rag.sync-on-startup=$ragSync",
+    "--app.local.otp.enabled=false",
+    "--app.demo.isolated=true",
+    "--app.demo.otp.enabled=true",
+    "--app.demo.payment.enabled=true",
+    "--payment.sepay.webhook.mode=demo"
 )
 
 & .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=demo-test" "-Dspring-boot.run.arguments=$($springArgs -join ' ')"
