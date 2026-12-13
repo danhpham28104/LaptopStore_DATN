@@ -40,7 +40,7 @@
         <div>
             <h4 class="fw-bold mb-1">Đối soát thanh toán &amp; Giao dịch SePay</h4>
             <p class="text-muted small mb-0">
-                Theo dõi số tiền phải trả đã chốt trên đơn, tổng đã nhận, thiếu/thừa, giữ kho đối soát và thao tác được phép theo D-7..D-11.
+                Theo dõi số tiền phải trả đã chốt trên đơn, tổng đã nhận, chênh lệch thiếu/thừa và thực hiện xử lý đối soát.
             </p>
         </div>
         <button type="button" class="btn btn-outline-primary btn-sm text-nowrap" id="btnRefreshAll">
@@ -52,11 +52,9 @@
         <div class="d-flex align-items-start gap-2">
             <i class="bi bi-shield-check text-primary fs-5"></i>
             <div>
-                <strong>Quy tắc đối soát DEMO-5A-E (D-7..D-11):</strong>
-                Mở trang, tìm kiếm, lọc và tải lại đều là thao tác <strong>chỉ đọc</strong>.
-                Tiền phải trả luôn lấy từ đơn hàng đã chốt (<code>Order.totalAmount</code>), không thay đổi theo giá sản phẩm sau này.
-                Theo <strong>D-11</strong>, chỉ <strong>ADMIN</strong> được chấp nhận đơn chuyển thừa tiền; thao tác chuyển trạng thái đi qua kiểm tra quyền ở Backend.
-                SePay thật hiện ở trạng thái <strong>BLOCKED FOR REAL PAYMENT</strong>.
+                <strong>Lưu ý đối soát:</strong>
+                Số tiền phải trả được cố định theo đơn hàng đã đặt và không thay đổi khi giá sản phẩm cập nhật sau này.
+                Thao tác tìm kiếm và lọc chỉ xem dữ liệu. Chỉ <strong>Quản trị viên</strong> mới có quyền chấp nhận đơn chuyển thừa tiền.
             </div>
         </div>
     </div>
@@ -159,8 +157,7 @@
         <div class="tab-pane fade" id="tabUnmatched" role="tabpanel">
             <div class="alert alert-secondary small mb-3">
                 <i class="bi bi-info-circle me-1"></i>
-                Đây là các khoản tiền chuyển khoản vào hệ thống nhưng mã đơn nhận được không khớp với đơn hàng nào (<code>UNMATCHED</code>).
-                Theo hợp đồng Backend hiện tại, màn hình này chỉ đọc để nhân viên đối chiếu thủ công; hệ thống <strong>chưa hỗ trợ API gắn tay giao dịch chưa khớp vào đơn hàng</strong>.
+                Danh sách các khoản chuyển khoản chưa khớp với đơn hàng nào trong hệ thống. Bạn có thể tra cứu mã giao dịch và đối chiếu thủ công với đơn hàng tương ứng.
             </div>
             <div class="card shadow-sm">
                 <div class="card-body p-0">
@@ -208,7 +205,7 @@
             </div>
             <div class="modal-footer justify-content-between flex-wrap gap-2">
                 <a id="detailAdminOrderLink" href="/admin/orders" class="btn btn-outline-dark btn-sm">
-                    <i class="bi bi-box-arrow-up-right me-1"></i>Mở chi tiết đơn Admin (5C-1)
+                    <i class="bi bi-box-arrow-up-right me-1"></i>Chi tiết đơn hàng
                 </a>
                 <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Đóng</button>
             </div>

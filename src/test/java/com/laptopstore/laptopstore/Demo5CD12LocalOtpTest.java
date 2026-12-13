@@ -111,8 +111,9 @@ class Demo5CD12LocalOtpTest extends Demo5CSupport {
                         .session(buyerSession).with(user(buyer.getUsername()).roles("USER")))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
-        assertTrue(pageHtml.contains("OTP thử nghiệm cục bộ"));
-        assertFalse(pageHtml.contains("CHẾ ĐỘ OTP DEMO"));
+        assertTrue(pageHtml.contains("id=\"localOtpBanner\""));
+        assertTrue(pageHtml.contains("Mã xác thực"));
+        assertFalse(pageHtml.contains("id=\"demoOtpBanner\""));
         assertFalse(Pattern.compile("/otp/(send|resend|verify)\\?").matcher(pageHtml).find());
 
         // Other user is redirected / 403

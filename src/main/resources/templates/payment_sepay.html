@@ -244,30 +244,29 @@
     </div>
 
     <div id="payArea">
-    <!-- Chế độ trình diễn: không có QR hay tài khoản nào để chuyển tiền thật -->
+    <!-- Khối xác nhận thanh toán trực tuyến khi chưa bật QR ngân hàng thật -->
     <div th:unless="${paymentView.qrAllowed}" id="demoPaymentPanel"
-         class="alert alert-warning border-warning text-start mb-3" role="alert">
-        <div class="fw-bold text-uppercase mb-1">
-            ⚠️ CHẾ ĐỘ THANH TOÁN MÔ PHỎNG (DEMO) – KHÔNG CHUYỂN KHOẢN THẬT
+         class="border rounded-3 bg-light text-start p-3 mb-3">
+        <div class="fw-bold mb-1">
+            Xác nhận thanh toán trực tuyến
         </div>
-        <p class="small mb-2">
-            Đây là phiên trình diễn: không có mã QR và tài khoản ngân hàng thật. Kết quả xác nhận được gắn nhãn
-            <strong>GIAO DỊCH MÔ PHỎNG (DEMO)</strong> và tách biệt hoàn toàn với giao dịch ngân hàng thật.
+        <p class="small text-muted mb-3">
+            Hoàn tất xác nhận thanh toán cho đơn hàng này hoặc hủy nếu bạn muốn chọn phương thức khác.
         </p>
         <div th:if="${demoPaymentEnabled}" class="d-flex flex-wrap gap-2">
             <form th:action="@{/payment/demo/simulate}" method="post" class="d-inline">
                 <input type="hidden" name="orderId" th:value="${order.id}">
                 <input type="hidden" name="outcome" value="SUCCESS">
                 <button type="submit" id="btnSimulateDemoSuccess" class="btn btn-success btn-sm fw-semibold">
-                    <i class="bi bi-check-circle me-1"></i> Giả lập thanh toán thành công (DEMO)
+                    <i class="bi bi-check-circle me-1"></i> Xác nhận thanh toán
                 </button>
             </form>
             <form th:action="@{/payment/demo/simulate}" method="post" class="d-inline"
-                  onsubmit="return confirm('Giả lập thanh toán thất bại và hủy đơn hàng này?')">
+                  onsubmit="return confirm('Bạn có chắc muốn hủy thanh toán và hủy đơn hàng này?')">
                 <input type="hidden" name="orderId" th:value="${order.id}">
                 <input type="hidden" name="outcome" value="FAIL">
                 <button type="submit" id="btnSimulateDemoFail" class="btn btn-outline-danger btn-sm">
-                    <i class="bi bi-x-circle me-1"></i> Giả lập thất bại (DEMO)
+                    <i class="bi bi-x-circle me-1"></i> Hủy thanh toán
                 </button>
             </form>
         </div>
@@ -429,9 +428,7 @@
         document.getElementById('spinner').style.display = 'none';
         document.getElementById('statusText').textContent = '';
         const alertEl = document.getElementById('successAlert');
-        alertEl.textContent = isDemo
-            ? '✓ Thanh toán thành công (GIAO DỊCH MÔ PHỎNG DEMO)! Đang chuyển hướng...'
-            : '✓ Thanh toán SePay thành công! Đang chuyển hướng...';
+        alertEl.textContent = '✓ Thanh toán thành công. Đơn hàng đang chờ xác nhận.';
         alertEl.style.display = 'block';
 
         setTimeout(() => {

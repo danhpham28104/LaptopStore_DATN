@@ -273,36 +273,26 @@
       </div>
     </div>
 
-    <!-- Banner Chế độ OTP DEMO (CHỈ hiển thị khi app.demo.otp.enabled=true trên môi trường cô lập) -->
+    <!-- Khối hiển thị mã xác thực (chỉ hiện khi cấu hình on-screen OTP được bật) -->
     <div th:if="${demoOtpEnabled}" id="demoOtpBanner"
-         class="alert alert-warning border-warning mb-3" role="alert" style="font-size: 0.9rem;">
-      <div class="fw-bold text-uppercase mb-1">
-        ⚠️ CHẾ ĐỘ OTP DEMO – KHÔNG GỬI SMS THẬT
-      </div>
-      <div class="small mb-2">
-        Môi trường trình diễn cục bộ đang bật cờ <code>app.demo.otp.enabled=true</code>. Mã OTP thử nghiệm cho đơn hàng này:
-      </div>
+         class="border rounded-3 bg-light p-3 mb-3" style="font-size: 0.92rem;">
+      <div class="small text-muted fw-semibold mb-2">Mã xác thực</div>
       <div class="d-flex align-items-center justify-content-between bg-white border rounded px-3 py-2">
-        <span class="fw-bold fs-4 text-danger" id="demoOtpCodeValue" style="letter-spacing: 6px; font-family: monospace;">------</span>
+        <span class="fw-bold fs-4 text-primary" id="demoOtpCodeValue" style="letter-spacing: 6px; font-family: monospace;">------</span>
         <button type="button" class="btn btn-sm btn-outline-primary" id="fillDemoOtpBtn" onclick="fillDemoOtp()">
-          Điền mã Demo
+          Điền mã
         </button>
       </div>
     </div>
 
-    <!-- [D-12] Banner OTP thử nghiệm cục bộ cho profile thường (CHỈ hiển thị khi bind loopback & bật cờ app.local.otp.enabled=true) -->
+    <!-- Khối hiển thị mã xác thực cục bộ (chỉ hiện khi bật cờ app.local.otp.enabled=true trên loopback) -->
     <div th:if="${localOtpEnabled}" id="localOtpBanner"
-         class="alert alert-info border-info mb-3" role="alert" style="font-size: 0.9rem;">
-      <div class="fw-bold text-uppercase mb-1">
-        🧪 OTP thử nghiệm cục bộ – KHÔNG GỬI SMS THẬT
-      </div>
-      <div class="small mb-2">
-        Cấu hình máy cá nhân đang bật <code>app.local.otp.enabled=true</code> (ràng buộc loopback). Mã xác thực cho chính đơn hàng trong phiên này:
-      </div>
+         class="border rounded-3 bg-light p-3 mb-3" style="font-size: 0.92rem;">
+      <div class="small text-muted fw-semibold mb-2">Mã xác thực</div>
       <div class="d-flex align-items-center justify-content-between bg-white border rounded px-3 py-2">
         <span class="fw-bold fs-4 text-primary" id="localOtpCodeValue" style="letter-spacing: 6px; font-family: monospace;">------</span>
         <button type="button" class="btn btn-sm btn-outline-primary" id="fillLocalOtpBtn" onclick="fillDemoOtp()">
-          Điền mã cục bộ
+          Điền mã
         </button>
       </div>
     </div>
@@ -485,10 +475,8 @@
       const data = await response.json();
       if (data.success) {
         updateDemoOtpDisplay(data);
-        if (data.alreadyActive && data.demoOtpRestored) {
-          showAlert('✓ Mã OTP Demo vẫn còn hiệu lực và đã được hiển thị lại.', 'success');
-        } else if (data.alreadyActive && data.localOtpRestored) {
-          showAlert('✓ Mã OTP thử nghiệm cục bộ vẫn còn hiệu lực và đã được hiển thị lại.', 'success');
+        if (data.alreadyActive && (data.demoOtpRestored || data.localOtpRestored)) {
+          showAlert('✓ Mã xác thực vẫn còn hiệu lực.', 'success');
         } else {
           showAlert('✓ ' + (data.message || 'OTP đã được gửi'), 'success');
         }

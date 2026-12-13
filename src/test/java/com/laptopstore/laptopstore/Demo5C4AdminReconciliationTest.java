@@ -72,7 +72,8 @@ class Demo5C4AdminReconciliationTest extends Demo5ASupport {
             String html = res.getResponse().getContentAsString(StandardCharsets.UTF_8);
             assertTrue(html.contains("admin-reconciliation.js"));
             assertTrue(html.contains("/admin/reconciliation"));
-            assertTrue(html.contains("BLOCKED FOR REAL PAYMENT"));
+            assertTrue(html.contains("Chi tiết đơn hàng"));
+            assertFalse(html.contains("DEMO-5A-E"));
         }
 
         // WAREHOUSE không truy cập được /admin/reconciliation và sidebar ở /admin/products cũng ẩn link đối soát

@@ -230,13 +230,11 @@ public class OtpController {
             } else if (sendResult.demoMode()) {
                 rememberOnScreenOtp(session, DEMO_OTP_SESSION_ATTR, orderId, sendResult);
                 body.put("demoOtpCode", sendResult.demoOtpCode());
-                body.put("message", (isResend ? "Đã tạo lại mã OTP (CHẾ ĐỘ DEMO – KHÔNG GỬI SMS THẬT)." : "Đã tạo mã OTP (CHẾ ĐỘ DEMO – KHÔNG GỬI SMS THẬT)."));
+                body.put("message", isResend ? "Đã tạo lại mã xác thực OTP." : "Đã tạo mã xác thực OTP.");
             } else if (sendResult.localTestMode()) {
                 rememberOnScreenOtp(session, LOCAL_OTP_SESSION_ATTR, orderId, sendResult);
                 body.put("localOtpCode", sendResult.demoOtpCode());
-                body.put("message", (isResend
-                        ? "Đã tạo lại mã OTP thử nghiệm cục bộ (KHÔNG gửi SMS thật)."
-                        : "Đã tạo mã OTP thử nghiệm cục bộ (KHÔNG gửi SMS thật)."));
+                body.put("message", isResend ? "Đã tạo lại mã xác thực OTP." : "Đã tạo mã xác thực OTP.");
             } else {
                 body.put("message", isResend ? "OTP mới đã được gửi đến số điện thoại người nhận." : "OTP đã gửi đến số điện thoại người nhận.");
             }

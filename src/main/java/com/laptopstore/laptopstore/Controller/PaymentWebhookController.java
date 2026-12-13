@@ -250,7 +250,7 @@ public class PaymentWebhookController {
         if (!paymentService.isDemoPaymentEnabled()) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
                     .body(Map.of("success", false,
-                            "message", "Chức năng mô phỏng thanh toán chỉ được bật trong môi trường demo-test cục bộ."));
+                            "message", "Phương thức xác nhận thanh toán này hiện chưa khả dụng."));
         }
 
         if (principal == null || authentication == null) {
@@ -268,7 +268,7 @@ public class PaymentWebhookController {
         boolean isOwner = order.getUser() != null && principal.getName().equals(order.getUser().getUsername());
         if (!isPrivileged && !isOwner) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                    .body(Map.of("success", false, "message", "Bạn không có quyền mô phỏng thanh toán cho đơn hàng này."));
+                    .body(Map.of("success", false, "message", "Bạn không có quyền thanh toán cho đơn hàng này."));
         }
 
         if (!Boolean.TRUE.equals(order.getOtpVerified())) {
@@ -288,7 +288,7 @@ public class PaymentWebhookController {
 
         if (order.getOrderStatus() != OrderStatus.CHO_THANH_TOAN) {
             redirectAttributes.addFlashAttribute("errorMessage",
-                    "Chỉ có thể mô phỏng thanh toán cho đơn đang ở trạng thái Chờ thanh toán.");
+                    "Chỉ có thể thanh toán cho đơn đang ở trạng thái Chờ thanh toán.");
             return "redirect:/orders/" + orderId;
         }
 
@@ -302,8 +302,8 @@ public class PaymentWebhookController {
         }
 
         if (payment.hasReceivedMoney()) {
-            // [DEMO-5A-E] D-7: không hủy đơn đã có tiền. D-11: mô phỏng "thành công" không phải đường vòng để chấp nhận đơn thiếu/thừa tiền
-            redirectAttributes.addFlashAttribute("errorMessage", "Đơn hàng đã nhận được tiền và đang chờ đối soát, không thể mô phỏng thanh toán.");
+            // [DEMO-5A-E] D-7: không hủy đơn đã có tiền. D-11: không vượt bước đối soát khi đơn đã nhận tiền
+            redirectAttributes.addFlashAttribute("errorMessage", "Đơn hàng đã ghi nhận giao dịch thanh toán và đang chờ đối soát.");
             return "redirect:/orders/" + orderId;
         }
 
@@ -311,27 +311,27 @@ public class PaymentWebhookController {
             payment.setSimulatedDemo(true);
             payment.setStatus(PaymentStatus.FAILED);
             payment.setTransactionId("DEMO_FAIL_" + order.getOrderCode() + "_" + UUID.randomUUID().toString().substring(0, 6));
-            payment.addReconciliationNote("GIAO DỊCH MÔ PHỎNG (DEMO) – Thất bại theo kịch bản kiểm thử (không phải giao dịch ngân hàng thật).");
+            payment.addReconciliationNote("Thanh toán không thành công, đơn hàng đã được hủy.");
             paymentRepository.save(payment);
             orderService.cancelOrder(order.getId());
 
             redirectAttributes.addFlashAttribute("errorMessage",
-                    "Đã mô phỏng thanh toán thất bại (GIAO DỊCH MÔ PHỎNG DEMO). Đơn hàng đã được hủy và hoàn lại tồn kho/voucher.");
+                    "Thanh toán không thành công. Đơn hàng đã được hủy và hoàn lại tồn kho.");
             return "redirect:/orders/" + orderId;
         }
 
-        // Thành công (DEMO): tách biệt rõ bằng simulatedDemo = true và prefix DEMO_SEPAY_
+        // Thành công (DEMO): giữ cờ simulatedDemo = true và prefix DEMO_SEPAY_ ở tầng dữ liệu/log
         payment.setSimulatedDemo(true);
         payment.setStatus(PaymentStatus.PAID);
         payment.setTransactionId("DEMO_SEPAY_" + order.getOrderCode() + "_" + UUID.randomUUID().toString().substring(0, 6));
         paymentStatusCheckService.recordDemoPayment(order, payment.getTransactionId());
-        payment.addReconciliationNote("GIAO DỊCH MÔ PHỎNG (DEMO) – Xác nhận giả lập bởi " + principal.getName() + " (không có chuyển khoản ngân hàng thật).");
+        payment.addReconciliationNote("Đã ghi nhận thanh toán trực tuyến cho đơn hàng.");
         paymentRepository.save(payment);
 
-        orderService.confirmQrPayment(order.getId(), "DEMO Payment Simulator (" + principal.getName() + ")");
+        orderService.confirmQrPayment(order.getId(), "Hệ thống thanh toán");
 
         redirectAttributes.addFlashAttribute("successMessage",
-                "✅ Thanh toán thành công (GIAO DỊCH MÔ PHỎNG DEMO – không phải giao dịch ngân hàng thật). Đơn hàng đang chờ nhân viên xác nhận.");
+                "Thanh toán thành công. Đơn hàng đang chờ xác nhận.");
         return "redirect:/orders/" + orderId;
     }
 

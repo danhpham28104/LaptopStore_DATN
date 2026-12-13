@@ -248,10 +248,10 @@ public class PresentationDbImporter {
         long rUser = insertRole(h2, "ROLE_USER", "Khach hang");
 
         // 2. Accounts (presentation only; password encoded via generated BCrypt hash)
-        long uAdmin = insertUser(h2, "admin", "admin@techstore.com", "Admin Trinh Dien", "0900000001", bcryptHash);
-        long uSale = insertUser(h2, "sale_demo", "sale_demo@techstore.com", "Sale Trinh Dien", "0900000002", bcryptHash);
-        long uWh = insertUser(h2, "warehouse_demo", "warehouse_demo@techstore.com", "Kho Trinh Dien", "0900000003", bcryptHash);
-        long uBuyer = insertUser(h2, "khach_demo", "khach_demo@techstore.com", "Nguyen Van Demo", "0901234567", bcryptHash);
+        long uAdmin = insertUser(h2, "admin", "admin@techstore.com", "Quản trị viên", "0900000001", bcryptHash);
+        long uSale = insertUser(h2, "sale_demo", "sale_demo@techstore.com", "Trần Minh Quân", "0900000002", bcryptHash);
+        long uWh = insertUser(h2, "warehouse_demo", "warehouse_demo@techstore.com", "Lê Hoàng Nam", "0900000003", bcryptHash);
+        long uBuyer = insertUser(h2, "khach_demo", "khach_demo@techstore.com", "Nguyễn Minh Anh", "0901234567", bcryptHash);
 
         linkUserRole(h2, uAdmin, rAdmin);
         linkUserRole(h2, uSale, rSale);
@@ -262,21 +262,21 @@ public class PresentationDbImporter {
         try (PreparedStatement ps = h2.prepareStatement(
                 "INSERT INTO address (user_id, full_name, phone, address_line, ward, district, city, is_default) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")) {
             ps.setLong(1, uBuyer);
-            ps.setString(2, "Nguyen Van Demo");
+            ps.setString(2, "Nguyễn Minh Anh");
             ps.setString(3, "0901234567");
-            ps.setString(4, "268 Ly Thuong Kiet");
-            ps.setString(5, "Phuong 14");
-            ps.setString(6, "Quan 10");
-            ps.setString(7, "TP Ho Chi Minh");
+            ps.setString(4, "268 Lý Thường Kiệt");
+            ps.setString(5, "Phường 14");
+            ps.setString(6, "Quận 10");
+            ps.setString(7, "TP. Hồ Chí Minh");
             ps.setBoolean(8, true);
             ps.executeUpdate();
         }
 
-        // 4. Vouchers (PUBLIC for smart voucher demo)
+        // 4. Vouchers (PUBLIC for smart voucher)
         Timestamp now = Timestamp.valueOf(LocalDateTime.now().minusDays(1));
         Timestamp end = Timestamp.valueOf(LocalDateTime.now().plusDays(60));
-        insertVoucher(h2, "WELCOME10", "PERCENT", new BigDecimal("10"), null, new BigDecimal("2500000"), 100, now, end, "Giam 10% (toi da 2.500.000 d) don chao mung");
-        insertVoucher(h2, "DEMO500K", "AMOUNT", new BigDecimal("500000"), new BigDecimal("10000000"), null, 100, now, end, "Giam 500.000 d cho don tu 10 trieu");
+        insertVoucher(h2, "WELCOME10", "PERCENT", new BigDecimal("10"), null, new BigDecimal("2500000"), 100, now, end, "Giảm 10% (tối đa 2.500.000 ₫) cho đơn hàng chào mừng");
+        insertVoucher(h2, "DEMO500K", "AMOUNT", new BigDecimal("500000"), new BigDecimal("10000000"), null, 100, now, end, "Giảm 500.000 ₫ cho đơn hàng từ 10.000.000 ₫");
 
         // 5. Paused BRAND campaign on ASUS (brand_id=4) ready to activate live in /admin/promotions
         Long asusId = scalarLong(h2, "SELECT id FROM brand WHERE LOWER(name) = 'asus' LIMIT 1");
@@ -287,8 +287,8 @@ public class PresentationDbImporter {
                     "INSERT INTO promotion_campaign (name, description, discount_type, discount_value, status, start_at, end_at, usage_limit, used_count, priority, created_at, created_by, updated_at, updated_by, version) "
                             + "VALUES (?, ?, 'PERCENT', 15.00, 'PAUSED', ?, ?, 50, 0, 10, CURRENT_TIMESTAMP, 'system_seed', CURRENT_TIMESTAMP, 'system_seed', 0)",
                     Statement.RETURN_GENERATED_KEYS)) {
-                ps.setString(1, "Uu dai trinh dien Laptop ASUS 15%");
-                ps.setString(2, "Chien dich san sang cho buoi bao ve (kich hoat truc tiep tai /admin/promotions)");
+                ps.setString(1, "Ưu đãi laptop ASUS 15%");
+                ps.setString(2, "Giảm 15% cho các dòng laptop ASUS chính hãng");
                 ps.setTimestamp(3, cStart);
                 ps.setTimestamp(4, cEnd);
                 ps.executeUpdate();

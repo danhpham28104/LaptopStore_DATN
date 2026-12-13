@@ -266,7 +266,7 @@
 
         const isRunningBase = item.status === 'ACTIVE';
         const btnEdit = el('button', isRunningBase ? 'btn btn-sm btn-outline-dark' : 'btn btn-sm btn-outline-warning',
-            isRunningBase ? 'Xem / D-6' : 'Sửa');
+            isRunningBase ? 'Xem chi tiết' : 'Sửa');
         btnEdit.type = 'button';
         btnEdit.addEventListener('click', () => openEditModal(item.id));
 

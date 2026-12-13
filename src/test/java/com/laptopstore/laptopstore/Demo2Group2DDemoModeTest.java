@@ -20,6 +20,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -103,12 +104,13 @@ class Demo2Group2DDemoModeTest {
         order.setOtpVerified(true);
         order = orderService.saveOrder(order);
 
-        // Trang thanh toán hiển thị rõ khung GIAO DỊCH MÔ PHỎNG (DEMO)
+        // Trang thanh toán hiển thị khung xác nhận thanh toán trực tuyến (#demoPaymentPanel)
         mockMvc.perform(get("/checkout/sepay")
                         .with(user(owner.getUsername()).roles("USER"))
                         .param("orderId", order.getId().toString()))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("GIAO DỊCH MÔ PHỎNG (DEMO)")));
+                .andExpect(content().string(containsString("id=\"demoPaymentPanel\"")))
+                .andExpect(content().string(containsString("Xác nhận thanh toán")));
 
         // 1. Thiếu CSRF -> bị chặn 403
         mockMvc.perform(post("/payment/demo/simulate")
@@ -140,21 +142,24 @@ class Demo2Group2DDemoModeTest {
         assertTrue(paidOrder.getPayment().isSimulatedDemo());
         assertTrue(paidOrder.getPayment().getTransactionId().startsWith("DEMO_SEPAY_"));
 
-        // 4. Nhãn "GIAO DỊCH MÔ PHỎNG (DEMO)" hiển thị rõ ở cả chi tiết đơn khách, danh sách Admin và chi tiết Admin
+        // 4. Trạng thái thanh toán hiển thị gọn gàng trên chi tiết đơn khách, danh sách Admin và chi tiết Admin (không lộ nhãn nội bộ DEMO)
         mockMvc.perform(get("/orders/" + order.getId())
                         .with(user(owner.getUsername()).roles("USER")))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("GIAO DỊCH MÔ PHỎNG (DEMO)")));
+                .andExpect(content().string(containsString("Đã thanh toán")))
+                .andExpect(content().string(not(containsString("GIAO DỊCH MÔ PHỎNG"))));
 
         mockMvc.perform(get("/admin/orders")
                         .with(user("admin").roles("ADMIN")))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("GIAO DỊCH MÔ PHỎNG (DEMO)")));
+                .andExpect(content().string(containsString("Chờ xác nhận")))
+                .andExpect(content().string(not(containsString("GIAO DỊCH MÔ PHỎNG"))));
 
         mockMvc.perform(get("/admin/orders/" + order.getId())
                         .with(user("admin").roles("ADMIN")))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("GIAO DỊCH MÔ PHỎNG (DEMO)")));
+                .andExpect(content().string(containsString("Đã thanh toán")))
+                .andExpect(content().string(not(containsString("GIAO DỊCH MÔ PHỎNG"))));
     }
 
     @Test

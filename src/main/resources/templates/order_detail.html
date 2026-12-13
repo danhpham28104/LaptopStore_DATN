@@ -221,9 +221,6 @@
                                (order.payment.status != null and order.payment.status.name() == 'FAILED' ? 'bg-danger' :
                                (order.payment.status != null and order.payment.status.name() == 'REFUNDED' ? 'bg-dark' : 'bg-warning text-dark'))}"
               th:text="${order.payment.status != null ? order.payment.status.displayName : 'Chờ thanh toán'}"></span>
-        <span th:if="${order.payment.simulatedDemo}" class="badge bg-warning text-dark border border-warning ms-1">
-          ⚠️ GIAO DỊCH MÔ PHỎNG (DEMO)
-        </span>
         <div th:if="${paymentView.notice == null and customerReconciliationNote != null and !customerReconciliationNote.isBlank()}"
              class="small text-muted mt-1" th:text="${customerReconciliationNote}"></div>
       </div>
@@ -319,9 +316,6 @@
                                (payment.status != null and payment.status.name() == 'REFUND_PENDING' ? 'bg-warning text-dark' :
                                (payment.status != null and payment.status.name() == 'REFUNDED' ? 'bg-dark' : 'bg-secondary'))))}"
               th:text="${payment.status != null ? payment.status.displayName : 'Chờ thanh toán'}"></span>
-        <span th:if="${payment.simulatedDemo}" class="badge bg-warning text-dark border border-warning ms-1">
-          ⚠️ GIAO DỊCH MÔ PHỎNG (DEMO)
-        </span>
       </div>
 
       <div class="mb-2">

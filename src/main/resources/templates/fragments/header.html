@@ -112,14 +112,15 @@
             <div class="dropdown account-dropdown" sec:authorize="isAuthenticated()">
               <button class="header-action-btn" data-bs-toggle="dropdown" aria-label="Tài khoản của tôi">
                 <i class="bi bi-person-circle" style="font-size:1.35rem;"></i>
-                <span class="ms-1 d-none d-xl-inline" sec:authentication="name"
-                      style="font-size:0.85rem;max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+                <span class="ms-1 d-none d-xl-inline"
+                      th:text="${currentUserDisplayName != null ? currentUserDisplayName : #authentication.name}"
+                      style="font-size:0.85rem;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
                 <i class="bi bi-chevron-down d-none d-xl-inline" style="font-size:0.7rem;"></i>
               </button>
 
               <div class="dropdown-menu dropdown-menu-end">
                 <div class="dropdown-header">
-                  <h6>Xin chào, <span sec:authentication="name">Bạn</span> 👋</h6>
+                  <h6>Xin chào, <span th:text="${currentUserDisplayName != null ? currentUserDisplayName : #authentication.name}">Bạn</span> 👋</h6>
                   <p>Quản lý tài khoản của bạn</p>
                 </div>
                 <div class="dropdown-body">

@@ -410,10 +410,9 @@
                     </div>
                     <div class="metric-row">
                         <span class="text-muted">
-                            SePay Demo
-                            <span class="badge bg-warning text-dark border border-warning ms-1">Mô phỏng</span>
+                            <i class="bi bi-credit-card text-primary me-1"></i>Thanh toán trực tuyến
                         </span>
-                        <span class="fw-semibold text-warning-emphasis"
+                        <span class="fw-semibold text-primary"
                               th:text="${salesSummary != null ? #numbers.formatDecimal(salesSummary.simulatedPaymentRevenue, 0, 'POINT', 0, 'COMMA') + ' ₫ (' + salesSummary.simulatedPaymentOrders + ' đơn)' : '0 ₫ (0 đơn)'}">0 ₫</span>
                     </div>
                 </div>
@@ -565,7 +564,6 @@
                             <td>
                                 <span th:if="${o.otpVerified}" class="badge bg-info-subtle text-info border border-info-subtle"><i class="bi bi-shield-check"></i> Đã OTP</span>
                                 <span th:unless="${o.otpVerified}" class="badge bg-warning-subtle text-warning-emphasis border border-warning">Chưa OTP</span>
-                                <span th:if="${o.payment != null and o.payment.simulatedDemo}" class="badge bg-warning text-dark ms-1">Mô phỏng</span>
                             </td>
                         </tr>
 

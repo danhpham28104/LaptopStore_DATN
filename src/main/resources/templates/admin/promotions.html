@@ -52,11 +52,10 @@
         <div class="d-flex align-items-start gap-2">
             <i class="bi bi-info-circle-fill text-warning fs-5"></i>
             <div>
-                <strong>Quy tắc giá DEMO-5A &amp; D-6:</strong>
-                Đây là giảm giá trực tiếp trên sản phẩm (khác với <strong>Voucher</strong> nhập ở Checkout).
-                Giữa <code>salePercent</code> và các chiến dịch đang chạy, khách hàng luôn nhận <strong>giá thấp nhất</strong> (không cộng dồn các chiến dịch),
-                giảm tối đa <strong>90%</strong> giá niêm yết và Voucher sẽ trừ sau giá khuyến mãi.
-                Chiến dịch <strong>Đang chạy</strong> phải <strong>Tạm dừng</strong> trước khi chỉnh sửa trường nghiệp vụ và không làm thay đổi số tiền của các đơn hàng đã tạo.
+                <strong>Quy tắc áp dụng khuyến mãi:</strong>
+                Đây là giảm giá trực tiếp trên sản phẩm (tách biệt với <strong>Voucher</strong> nhập ở trang thanh toán).
+                Khi sản phẩm có nhiều mức giảm giá, khách hàng tự động nhận <strong>mức giá tốt nhất</strong> (không cộng dồn, giảm tối đa <strong>90%</strong> giá niêm yết) và Voucher sẽ trừ sau giá khuyến mãi.
+                Tạm dừng chiến dịch trước khi chỉnh sửa; mọi thay đổi không ảnh hưởng đến số tiền của các đơn hàng đã tạo.
             </div>
         </div>
     </div>
@@ -133,8 +132,8 @@
                 <div id="activeLockBanner" class="alert alert-warning d-none">
                     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
                         <div>
-                            <strong><i class="bi bi-lock-fill me-1"></i>Quy tắc D-6:</strong>
-                            Chiến dịch đang <strong>ACTIVE</strong> không được phép sửa trực tiếp. Hãy tạm dừng chiến dịch trước khi chỉnh sửa và kích hoạt lại.
+                            <strong><i class="bi bi-lock-fill me-1"></i>Chiến dịch đang chạy:</strong>
+                            Tạm dừng chiến dịch trước khi chỉnh sửa thông tin, sau đó có thể kích hoạt lại.
                         </div>
                         <button type="button" class="btn btn-sm btn-warning fw-semibold text-nowrap" id="btnPauseFromModal">
                             <i class="bi bi-pause-circle me-1"></i>Tạm dừng để chỉnh sửa

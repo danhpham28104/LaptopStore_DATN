@@ -103,7 +103,7 @@ class Demo5COtpSafetyTest extends Demo5CSupport {
         webhook(mode, STRONG);
         assertFalse(otpService.isDemoModeEnabled());
         MvcResult page = perform(get("/otp/verify").param("orderId", order.getId().toString()).with(user(buyer.getUsername()).roles("USER")));
-        assertFalse(page.getResponse().getContentAsString(StandardCharsets.UTF_8).contains("CHẾ ĐỘ OTP DEMO"));
+        assertFalse(page.getResponse().getContentAsString(StandardCharsets.UTF_8).contains("id=\"demoOtpBanner\""));
         MvcResult r = send("/otp/send");
         assertEquals(503, r.getResponse().getStatus());
         assertFalse(r.getResponse().getContentAsString(StandardCharsets.UTF_8).contains("demoOtpCode"));

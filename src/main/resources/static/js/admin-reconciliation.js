@@ -32,7 +32,7 @@
 
     const TX_SOURCE_LABELS = {
         SEPAY: 'Chuyển khoản SePay',
-        DEMO: 'SePay Mô phỏng (DEMO)'
+        DEMO: 'Thanh toán trực tuyến'
     };
 
     const TX_OUTCOME_LABELS = {
@@ -456,7 +456,7 @@
 
         // 4. Ledger transactions (payment_transaction)
         const txBox = el('div', 'border rounded p-3 bg-white');
-        txBox.appendChild(el('h6', 'fw-bold mb-2', 'Sổ giao dịch thanh toán (payment_transaction)'));
+        txBox.appendChild(el('h6', 'fw-bold mb-2', 'Lịch sử giao dịch thanh toán'));
         const txs = v.transactions || [];
         if (!txs.length) {
             txBox.appendChild(el('div', 'small text-muted', 'Chưa có giao dịch chuyển khoản nào được ghi nhận cho đơn hàng này.'));
