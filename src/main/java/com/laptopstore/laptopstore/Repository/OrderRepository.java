@@ -28,6 +28,8 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     Optional<Order> findByOrderCode(String orderCode);
 
+    Optional<Order> findByOrderCodeIgnoreCase(String orderCode);
+
     /** [DEMO-5B+] Số đơn ở một trạng thái đã đặt từ trước thời điểm cho trước (tuổi đơn, chỉ đọc). */
     long countByOrderStatusAndCreatedAtBefore(OrderStatus status, LocalDateTime before);
 

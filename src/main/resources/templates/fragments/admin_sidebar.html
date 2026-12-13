@@ -186,6 +186,9 @@
       <a th:href="@{/admin/orders}" th:classappend="${activePage == 'orders'} ? 'active'">
         <i class="bi bi-receipt"></i><span>Đơn hàng</span>
       </a>
+      <a th:href="@{/admin/reconciliation}" th:classappend="${activePage == 'reconciliation'} ? 'active'">
+        <i class="bi bi-cash-coin text-info"></i><span>Đối soát thanh toán</span>
+      </a>
       <a th:href="@{/admin/returns}" th:classappend="${activePage == 'returns'} ? 'active'">
         <i class="bi bi-arrow-return-left text-danger"></i><span>Quản lý Đổi Trả</span>
       </a>

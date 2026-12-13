@@ -164,6 +164,9 @@ public class AdminOrderController {
         if ("detail".equalsIgnoreCase(redirectTo)) {
             return "redirect:/admin/orders/" + id;
         }
+        if ("reconciliation".equalsIgnoreCase(redirectTo)) {
+            return "redirect:/admin/reconciliation?orderId=" + id;
+        }
         return "redirect:/admin/orders";
     }
 
@@ -246,10 +249,22 @@ public class AdminOrderController {
                 paymentTransactionRepository.findByOrderIdOrderByIdAsc(order.getId());
         java.math.BigDecimal paymentDue = com.laptopstore.laptopstore.Service.PaymentReconciliation.due(order);
         java.math.BigDecimal paymentReceived = com.laptopstore.laptopstore.Service.PaymentReconciliation.received(order.getPayment());
-        java.math.BigDecimal paymentMissing = paymentDue.subtract(paymentReceived).max(java.math.BigDecimal.ZERO);
-        java.math.BigDecimal paymentExcess = paymentReceived.subtract(paymentDue).max(java.math.BigDecimal.ZERO);
         com.laptopstore.laptopstore.Service.PaymentReconciliation.State reconciliationState =
                 com.laptopstore.laptopstore.Service.PaymentReconciliation.stateOf(order);
+        boolean closedOrTerminated = order.getOrderStatus() == OrderStatus.DA_HUY
+                || reconciliationState == com.laptopstore.laptopstore.Service.PaymentReconciliation.State.REFUND_PENDING
+                || reconciliationState == com.laptopstore.laptopstore.Service.PaymentReconciliation.State.REFUNDED;
+        boolean isPaid = order.getPayment() != null && order.getPayment().getStatus() != null && order.getPayment().getStatus().isPaid();
+        java.math.BigDecimal paymentMissing = closedOrTerminated || isPaid
+                ? java.math.BigDecimal.ZERO
+                : paymentDue.subtract(paymentReceived).max(java.math.BigDecimal.ZERO);
+        java.math.BigDecimal paymentExcess = closedOrTerminated
+                ? java.math.BigDecimal.ZERO
+                : paymentReceived.subtract(paymentDue).max(java.math.BigDecimal.ZERO);
+        java.math.BigDecimal paymentRefund = reconciliationState == com.laptopstore.laptopstore.Service.PaymentReconciliation.State.REFUND_PENDING
+                ? (paymentReceived.signum() > 0 ? paymentReceived : paymentDue)
+                : (reconciliationState == com.laptopstore.laptopstore.Service.PaymentReconciliation.State.SETTLED_WITH_EXCESS
+                        ? paymentExcess : java.math.BigDecimal.ZERO);
 
         model.addAttribute("order", order);
         model.addAttribute("items", order.getOrderItems());
@@ -260,6 +275,7 @@ public class AdminOrderController {
         model.addAttribute("paymentReceived", paymentReceived);
         model.addAttribute("paymentMissing", paymentMissing);
         model.addAttribute("paymentExcess", paymentExcess);
+        model.addAttribute("paymentRefund", paymentRefund);
         model.addAttribute("reconciliationState", reconciliationState);
         model.addAttribute("adminNextStatuses", computeAdminAllowedNextStatuses(order, retStatus));
         model.addAttribute("canDeleteOrder", isOrderSafelyDeletable(order));

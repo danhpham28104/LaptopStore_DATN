@@ -131,6 +131,9 @@
           <i class="bi bi-trash me-1"></i> Xóa đơn đã hủy
         </button>
       </form>
+      <a th:href="@{/admin/reconciliation(orderId=${order.id})}" class="btn btn-outline-primary rounded-pill fw-semibold">
+        <i class="bi bi-cash-coin me-1"></i> Mở hồ sơ đối soát
+      </a>
       <a th:href="@{/admin/orders/{id}/print(id=${order.id})}" target="_blank" class="btn btn-success rounded-pill fw-semibold">
         <i class="bi bi-printer me-1"></i> In hóa đơn
       </a>
@@ -447,10 +450,15 @@
               <strong class="text-danger" id="adminPaymentMissing"
                       th:text="${#numbers.formatDecimal(paymentMissing, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></strong>
             </div>
-            <div class="d-flex justify-content-between mb-0" th:if="${paymentExcess != null and paymentExcess.signum() > 0}">
-              <span class="text-muted" th:text="${order.orderStatus.name() == 'DA_HUY' ? 'Cần hoàn lại:' : 'Chuyển thừa / Cần hoàn:'}"></span>
+            <div class="d-flex justify-content-between mb-1" th:if="${paymentExcess != null and paymentExcess.signum() > 0}">
+              <span class="text-muted">Chuyển thừa:</span>
               <strong class="text-danger" id="adminPaymentExcess"
                       th:text="${#numbers.formatDecimal(paymentExcess, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></strong>
+            </div>
+            <div class="d-flex justify-content-between mb-0" th:if="${paymentRefund != null and paymentRefund.signum() > 0}">
+              <span class="text-muted">Cần hoàn lại (chưa hoàn):</span>
+              <strong class="text-danger" id="adminPaymentRefund"
+                      th:text="${#numbers.formatDecimal(paymentRefund, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></strong>
             </div>
           </div>
         </div>
@@ -477,9 +485,15 @@
             <tr th:each="tx : ${paymentTransactions}">
               <td th:text="${tx.receivedAt != null ? #temporals.format(tx.receivedAt, 'dd/MM/yyyy HH:mm:ss') : '—'}"></td>
               <td><code th:text="${tx.transactionId}"></code></td>
-              <td><span class="badge bg-light text-dark border" th:text="${tx.source}"></span></td>
+              <td>
+                <span class="badge bg-light text-dark border"
+                      th:text="${tx.source == 'SEPAY' ? 'Chuyển khoản SePay' : (tx.source == 'DEMO' ? 'SePay Mô phỏng (DEMO)' : tx.source)}"></span>
+              </td>
               <td class="text-end fw-semibold" th:text="${#numbers.formatDecimal(tx.amount, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></td>
-              <td><span class="badge bg-secondary-subtle text-dark border" th:text="${tx.outcome}"></span></td>
+              <td>
+                <span class="badge bg-secondary-subtle text-dark border"
+                      th:text="${tx.outcome == 'PAID' ? 'Đủ tiền' : (tx.outcome == 'UNDERPAID' ? 'Nhận thiếu' : (tx.outcome == 'OVERPAID' ? 'Nhận thừa' : (tx.outcome == 'EXTRA_AFTER_PAID' ? 'Nhận thêm sau khi đã thanh toán' : (tx.outcome == 'LATE_AFTER_CANCEL' ? 'Tiền vào sau khi đã hủy' : (tx.outcome == 'WRONG_STATE' ? 'Tiền vào sai trạng thái đơn' : (tx.outcome == 'OUT_OF_STOCK' ? 'Đủ tiền nhưng hết hàng' : (tx.outcome == 'UNMATCHED' ? 'Chưa khớp đơn' : tx.outcome)))))))}"></span>
+              </td>
               <td class="text-end" th:text="${tx.receivedTotal != null ? (#numbers.formatDecimal(tx.receivedTotal, 0, 'POINT', 0, 'COMMA') + ' ₫') : '—'}"></td>
             </tr>
             </tbody>
