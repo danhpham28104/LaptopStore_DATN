@@ -6,20 +6,25 @@ import com.laptopstore.laptopstore.Repository.ProductRepository;
 import com.laptopstore.laptopstore.Repository.PromotionCampaignRepository;
 import com.laptopstore.laptopstore.Repository.PromotionUsageRepository;
 import com.laptopstore.laptopstore.dto.PriceQuote;
+import com.laptopstore.laptopstore.dto.ProductSyncRequest;
 import com.laptopstore.laptopstore.dto.PromotionRequest;
 import com.laptopstore.laptopstore.dto.PromotionView;
 import com.laptopstore.laptopstore.entity.*;
 import com.laptopstore.laptopstore.enums.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
 /**
@@ -47,16 +52,19 @@ public class PromotionCampaignService {
     private final CategoryRepository categories;
     private final BrandRepository brands;
     private final PricingService pricing;
+    private final ObjectProvider<RagIntegrationService> ragIntegrationProvider;
 
     public PromotionCampaignService(PromotionCampaignRepository campaigns, PromotionUsageRepository usages,
                                     ProductRepository products, CategoryRepository categories,
-                                    BrandRepository brands, PricingService pricing) {
+                                    BrandRepository brands, PricingService pricing,
+                                    ObjectProvider<RagIntegrationService> ragIntegrationProvider) {
         this.campaigns = campaigns;
         this.usages = usages;
         this.products = products;
         this.categories = categories;
         this.brands = brands;
         this.pricing = pricing;
+        this.ragIntegrationProvider = ragIntegrationProvider;
     }
 
     // ───────────────────────── lỗi có mã ổn định ─────────────────────────
@@ -149,7 +157,48 @@ public class PromotionCampaignService {
         c.markUpdated(actor, now);
         campaigns.saveAndFlush(c);
         log.info("[Promotion][STATUS] #{} {} -> {} bởi {}", c.getId(), from, to, actor);
+        scheduleRagSyncAfterCommit(c);
         return view(c);
+    }
+
+    /**
+     * [DEMO-5D / D-4] Sau khi kích hoạt/tạm dừng chiến dịch và transaction commit, đẩy lại giá hiệu lực cho các sản phẩm
+     * chịu ảnh hưởng sang ChromaDB bất đồng bộ (không chặn giao diện Admin và không làm hỏng transaction nếu RAG tắt).
+     */
+    private void scheduleRagSyncAfterCommit(PromotionCampaign c) {
+        RagIntegrationService rag = ragIntegrationProvider != null ? ragIntegrationProvider.getIfAvailable() : null;
+        if (rag == null) return;
+        try {
+            List<PricingPolicy.Campaign> running = pricing.runningCampaigns();
+            String sig = RagIntegrationService.campaignSignature(running);
+            Collection<Product> affected = productsInScope(PricingPolicy.Campaign.of(c)).values();
+            List<ProductSyncRequest> requests = affected.stream()
+                    .filter(RagIntegrationService::isEligibleForRag)
+                    .map(p -> rag.mapToSyncRequest(p, PricingService.quote(p, running)))
+                    .toList();
+            Runnable pushTask = () -> CompletableFuture.runAsync(() -> {
+                boolean allOk = true;
+                for (ProductSyncRequest req : requests) {
+                    if (!rag.pushSyncRequest(req)) {
+                        allOk = false;
+                        break;
+                    }
+                }
+                if (allOk) {
+                    rag.recordSyncedCampaigns(sig, running);
+                }
+            });
+            if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        pushTask.run();
+                    }
+                });
+            }
+        } catch (Exception ex) {
+            log.warn("[Promotion][RAG-SYNC] Không lập lịch đồng bộ RAG sau đổi trạng thái #{}: {}", c.getId(), ex.getMessage());
+        }
     }
 
     private PromotionCampaign lock(Long id) {

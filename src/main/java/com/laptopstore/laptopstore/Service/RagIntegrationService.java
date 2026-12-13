@@ -2,6 +2,7 @@ package com.laptopstore.laptopstore.Service;
 
 import com.laptopstore.laptopstore.dto.ChatRequestDto;
 import com.laptopstore.laptopstore.dto.ChatResponseDto;
+import com.laptopstore.laptopstore.dto.PriceQuote;
 import com.laptopstore.laptopstore.dto.ProductSyncRequest;
 import com.laptopstore.laptopstore.dto.RagSyncReport;
 import com.laptopstore.laptopstore.dto.RecommendedProductDto;
@@ -51,16 +52,46 @@ public class RagIntegrationService {
     private final RestClient chatClient;
     private final RestClient syncClient;
     private final String baseUrl;
+    private final PricingService pricingService;
+    private volatile String lastSyncedCampaignSignature;
+    private volatile List<PricingPolicy.Campaign> lastObservedCampaigns = List.of();
 
     public RagIntegrationService(@Value("${rag.service.url}") String ragServiceUrl,
                                  @Value("${rag.service.connect-timeout-ms:3000}") int connectTimeoutMs,
                                  @Value("${rag.service.chat-timeout-ms:45000}") int chatTimeoutMs,
-                                 @Value("${rag.service.sync-timeout-ms:120000}") int syncTimeoutMs) {
+                                 @Value("${rag.service.sync-timeout-ms:120000}") int syncTimeoutMs,
+                                 PricingService pricingService) {
         this.baseUrl = ragServiceUrl;
+        this.pricingService = pricingService;
         this.chatClient = buildClient(ragServiceUrl, connectTimeoutMs, chatTimeoutMs);
         this.syncClient = buildClient(ragServiceUrl, connectTimeoutMs, syncTimeoutMs);
         log.info("[RAG] RagIntegrationService baseUrl={} connectTimeout={}ms chatTimeout={}ms syncTimeout={}ms",
                 ragServiceUrl, connectTimeoutMs, chatTimeoutMs, syncTimeoutMs);
+    }
+
+    public String getLastSyncedCampaignSignature() {
+        return lastSyncedCampaignSignature;
+    }
+
+    public List<PricingPolicy.Campaign> getLastObservedCampaigns() {
+        return lastObservedCampaigns;
+    }
+
+    public void recordSyncedCampaigns(String signature, List<PricingPolicy.Campaign> campaigns) {
+        this.lastSyncedCampaignSignature = signature;
+        this.lastObservedCampaigns = campaigns != null ? List.copyOf(campaigns) : List.of();
+    }
+
+    /** Chữ ký ổn định của tập chiến dịch đang chạy để phát hiện thay đổi giá khuyến mãi (kích hoạt, tạm dừng, hết hạn, hết lượt). */
+    public static String campaignSignature(Collection<PricingPolicy.Campaign> running) {
+        if (running == null || running.isEmpty()) return "";
+        return running.stream()
+                .sorted(Comparator.comparing(PricingPolicy.Campaign::id))
+                .map(c -> c.id() + ":" + c.version() + ":" + c.type() + ":" + c.value() + ":" + c.priority()
+                        + ":P" + c.productIds().stream().sorted().map(String::valueOf).collect(Collectors.joining(","))
+                        + ":C" + c.categoryIds().stream().sorted().map(String::valueOf).collect(Collectors.joining(","))
+                        + ":B" + c.brandIds().stream().sorted().map(String::valueOf).collect(Collectors.joining(",")))
+                .collect(Collectors.joining("|"));
     }
 
     private static RestClient buildClient(String url, int connectMs, int readMs) {
@@ -236,7 +267,10 @@ public class RagIntegrationService {
         report.setExcludedCount(excluded);
 
         try {
-            List<ProductSyncRequest> payload = eligible.stream().map(this::mapToSyncRequest).toList();
+            List<PricingPolicy.Campaign> running = pricingService.runningCampaigns();
+            List<ProductSyncRequest> payload = eligible.stream()
+                    .map(p -> mapToSyncRequest(p, PricingService.quote(p, running)))
+                    .toList();
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("products", payload);
             body.put("deleteMissing", true);
@@ -254,6 +288,9 @@ public class RagIntegrationService {
                 return report;
             }
             report.setSuccess(Boolean.TRUE.equals(res.get("success")));
+            if (report.isSuccess()) {
+                recordSyncedCampaigns(campaignSignature(running), running);
+            }
             report.setUpserted(toInt(res.get("upserted")));
             report.setUnchanged(toInt(res.get("unchanged")));
             report.setFailedIds(toLongList(res.get("failedIds")));
@@ -305,12 +342,15 @@ public class RagIntegrationService {
             }
             List<Long> missing = eligible.keySet().stream().filter(id -> !vec.containsKey(id)).toList();
             List<Long> orphan = vec.keySet().stream().filter(id -> !eligible.containsKey(id)).toList();
+            Map<Long, PriceQuote> quotes = pricingService.quoteAll(eligible.values());
             List<String> priceMismatch = new ArrayList<>();
             List<String> stockMismatch = new ArrayList<>();
             for (Map.Entry<Long, Product> e : eligible.entrySet()) {
                 Map<String, Object> v = vec.get(e.getKey());
                 if (v == null) continue;
-                double dbPrice = e.getValue().getFinalPrice().doubleValue();
+                PriceQuote q = quotes.get(e.getKey());
+                BigDecimal effective = (q != null && q.effectivePrice() != null) ? q.effectivePrice() : e.getValue().getFinalPrice();
+                double dbPrice = effective != null ? effective.doubleValue() : 0.0;
                 double vPrice = ((Number) v.getOrDefault("price", 0)).doubleValue();
                 if (Math.abs(dbPrice - vPrice) > 1.0) {
                     priceMismatch.add(e.getKey() + ": DB=" + (long) dbPrice + " / vector=" + (long) vPrice);
@@ -344,16 +384,23 @@ public class RagIntegrationService {
     // MAPPING
     // ─────────────────────────────────────────────────────────────────────────
 
-    /** Map từ entity Product sang ProductSyncRequest — chỉ dùng dữ liệu có thật. */
+    /** Map từ entity Product sang ProductSyncRequest — dùng giá bán hiệu lực từ PricingService (DEMO-5A / D-4). */
     public ProductSyncRequest mapToSyncRequest(Product product) {
+        return mapToSyncRequest(product, pricingService.quote(product));
+    }
+
+    /** Map từ entity Product kèm PriceQuote đã tính sẵn (tránh truy vấn lặp chiến dịch khi đồng bộ hàng loạt). */
+    public ProductSyncRequest mapToSyncRequest(Product product, PriceQuote quote) {
         ProductSyncRequest req = new ProductSyncRequest();
         req.setId(product.getId());
         req.setName(product.getName().trim());
         req.setBrand(product.getBrand() != null && product.getBrand().getName() != null
                 ? product.getBrand().getName() : "Khác");
 
-        BigDecimal finalPrice = product.getFinalPrice();
-        req.setPrice(finalPrice != null ? finalPrice.doubleValue() : 0.0);
+        BigDecimal effectivePrice = (quote != null && quote.effectivePrice() != null)
+                ? quote.effectivePrice()
+                : product.getFinalPrice();
+        req.setPrice(effectivePrice != null ? effectivePrice.doubleValue() : 0.0);
 
         Integer ram = parseRamGb(product.getRam());
         req.setRam(ram != null ? ram : 0);

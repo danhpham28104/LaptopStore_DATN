@@ -372,7 +372,16 @@
     const cols = items.slice(0, 3);
     const cell = v => (v === null || v === undefined || v === '') ? '<span style="color:#9ca3af">Chưa có thông tin</span>' : escapeHtml(v);
     const rows = [
-      ['Giá bán', p => p.price ? escapeHtml(formatPrice(p.price)) : cell('')],
+      ['Giá bán', p => {
+        if (!p.price) return cell('');
+        const hasSale = p.salePercent > 0 && p.originalPrice > p.price;
+        if (hasSale) {
+          return `<strong style="color:#dc2626">${escapeHtml(formatPrice(p.price))}</strong>`
+            + ` <span style="font-size:.72rem;color:#6b7280;text-decoration:line-through">${escapeHtml(formatPrice(p.originalPrice))}</span>`
+            + ` <span style="font-size:.7rem;background:#fee2e2;color:#b91c1c;padding:1px 4px;border-radius:4px;font-weight:600">-${toId(p.salePercent)}%</span>`;
+        }
+        return escapeHtml(formatPrice(p.price));
+      }],
       ['CPU', p => cell(p.cpu)],
       ['RAM', p => cell(p.ram)],
       ['GPU', p => cell(p.gpu)],

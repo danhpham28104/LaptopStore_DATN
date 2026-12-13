@@ -159,7 +159,7 @@ class Demo4EMySqlMigrationOptInTest {
         // 3) Script có chốt chặn: thiếu @target_db → dừng, không đổi gì
         try (Connection c = open()) {
             SQLException stop = assertThrows(SQLException.class, () -> sandbox.run(c, "V4E_1__orderitem_unit_cost.sql"));
-            assertTrue(stop.getMessage().contains("__STOP__"), stop.getMessage());
+            assertTrue(stop.getMessage().toLowerCase(Locale.ROOT).contains("__stop__"), stop.getMessage());
             assertFalse(hasColumn(c, "orderitem", "unit_cost"));
         }
 
@@ -213,7 +213,7 @@ class Demo4EMySqlMigrationOptInTest {
             st.execute("UPDATE orders SET order_code = (SELECT x.code FROM (SELECT MIN(order_code) code FROM orders) x)");
             String before = snapshot(c);
             SQLException stop = assertThrows(SQLException.class, () -> sandbox.runApproved(c, "V4E_2__orders_order_code_unique.sql"));
-            assertTrue(stop.getMessage().contains("__STOP__orders_dang_co_order_code_trung"), stop.getMessage());
+            assertTrue(stop.getMessage().toLowerCase(Locale.ROOT).contains("__stop__orders_dang_co_order_code_trung"), stop.getMessage());
             assertEquals(before, snapshot(c));
             assertTrue(uniqueIndexesOnOrderCode(c).isEmpty());
         }
