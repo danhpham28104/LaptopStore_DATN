@@ -1,5 +1,6 @@
 package com.laptopstore.laptopstore.Service;
 
+import com.laptopstore.laptopstore.Repository.BrandRepository;
 import com.laptopstore.laptopstore.Repository.CategoryRepository;
 import com.laptopstore.laptopstore.Repository.ProductRepository;
 import com.laptopstore.laptopstore.Repository.PromotionCampaignRepository;
@@ -44,14 +45,17 @@ public class PromotionCampaignService {
     private final PromotionUsageRepository usages;
     private final ProductRepository products;
     private final CategoryRepository categories;
+    private final BrandRepository brands;
     private final PricingService pricing;
 
     public PromotionCampaignService(PromotionCampaignRepository campaigns, PromotionUsageRepository usages,
-                                    ProductRepository products, CategoryRepository categories, PricingService pricing) {
+                                    ProductRepository products, CategoryRepository categories,
+                                    BrandRepository brands, PricingService pricing) {
         this.campaigns = campaigns;
         this.usages = usages;
         this.products = products;
         this.categories = categories;
+        this.brands = brands;
         this.pricing = pricing;
     }
 
@@ -179,20 +183,109 @@ public class PromotionCampaignService {
         return view(load(id));
     }
 
+    public record NamedOption(Long id, String name, boolean active, long productCount) {}
+
+    public record CatalogOptions(List<NamedOption> categories, List<NamedOption> brands) {}
+
+    public record ProductOption(Long id, String productCode, String name, String brandName, String categoryName,
+                                BigDecimal listPrice, BigDecimal regularPrice, int salePercent, boolean active) {}
+
+    @Transactional(readOnly = true)
+    public CatalogOptions catalogOptions() {
+        List<NamedOption> catOpts = categories.findAll().stream()
+                .sorted(Comparator.comparing(Category::getName, String.CASE_INSENSITIVE_ORDER))
+                .map(c -> new NamedOption(c.getId(), c.getName(), Boolean.TRUE.equals(c.getActive()), products.countByCategory_Id(c.getId())))
+                .toList();
+        List<NamedOption> brandOpts = brands.findAll().stream()
+                .sorted(Comparator.comparing(Brand::getName, String.CASE_INSENSITIVE_ORDER))
+                .map(b -> new NamedOption(b.getId(), b.getName(), b.isActive(), products.countByBrand_Id(b.getId())))
+                .toList();
+        return new CatalogOptions(catOpts, brandOpts);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ProductOption> searchCatalogProducts(String keyword, Long categoryId, Long brandId, int limit) {
+        int maxRows = Math.max(1, Math.min(limit, 100));
+        String q = keyword == null ? "" : keyword.trim().toLowerCase(Locale.ROOT);
+        Map<Long, String> catNames = categories.findAll().stream().collect(Collectors.toMap(Category::getId, Category::getName));
+        Map<Long, String> brandNames = brands.findAll().stream().collect(Collectors.toMap(Brand::getId, Brand::getName));
+        return products.findAll().stream()
+                .filter(p -> categoryId == null || Objects.equals(categoryId(p), categoryId))
+                .filter(p -> brandId == null || Objects.equals(brandId(p), brandId))
+                .filter(p -> {
+                    if (q.isEmpty()) return true;
+                    String bName = brandNames.getOrDefault(brandId(p), "").toLowerCase(Locale.ROOT);
+                    String cName = catNames.getOrDefault(categoryId(p), "").toLowerCase(Locale.ROOT);
+                    return (p.getName() != null && p.getName().toLowerCase(Locale.ROOT).contains(q))
+                            || (p.getProductCode() != null && p.getProductCode().toLowerCase(Locale.ROOT).contains(q))
+                            || (p.getModel() != null && p.getModel().toLowerCase(Locale.ROOT).contains(q))
+                            || bName.contains(q) || cName.contains(q)
+                            || String.valueOf(p.getId()).contains(q);
+                })
+                .sorted(Comparator.comparing(Product::getId).reversed())
+                .limit(maxRows)
+                .map(p -> new ProductOption(
+                        p.getId(), p.getProductCode(), p.getName(),
+                        brandNames.get(brandId(p)), catNames.get(categoryId(p)),
+                        p.getPrice(), p.getFinalPrice(),
+                        p.getSalePercent() != null ? p.getSalePercent() : 0, p.isActive()))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public PromotionView.DraftPreview draftPreview(PromotionRequest r, Long excludeId) {
+        if (r == null) {
+            throw new PromotionException(ErrorCode.VALIDATION_FAILED, "Thiếu nội dung xem trước.");
+        }
+        Map<String, String> errors = new LinkedHashMap<>();
+        PromotionDiscountType discountType = validateDiscount(r, errors);
+        Set<PromotionTarget> targetSet = validateTargets(r, errors);
+        if (r.startAt() != null || r.endAt() != null) {
+            if (!saneDate(r.startAt())) errors.put("startAt", "Bắt buộc, năm 2000–2100");
+            if (!saneDate(r.endAt())) errors.put("endAt", "Bắt buộc, năm 2000–2100");
+            if (saneDate(r.startAt()) && saneDate(r.endAt()) && !r.startAt().isBefore(r.endAt())) {
+                errors.put("endAt", "Phải sau thời điểm bắt đầu");
+            }
+        }
+        int prio = r.priority() == null ? 0 : r.priority();
+        if (prio < 0 || prio > MAX_PRIORITY) errors.put("priority", "Từ 0 đến " + MAX_PRIORITY);
+        if (!errors.isEmpty()) {
+            throw new PromotionException(ErrorCode.VALIDATION_FAILED, "Dữ liệu xem trước không hợp lệ.", errors);
+        }
+        long synthId = excludeId != null ? excludeId : -1L;
+        PricingPolicy.Campaign draft = new PricingPolicy.Campaign(
+                synthId, 0L, r.name() != null ? r.name().strip() : "", null,
+                discountType, r.discountValue(), prio, r.endAt() != null ? r.endAt() : LocalDateTime.MAX,
+                ids(targetSet, PromotionTargetType.PRODUCT),
+                ids(targetSet, PromotionTargetType.CATEGORY),
+                ids(targetSet, PromotionTargetType.BRAND));
+        PromotionView.Preview preview = buildPreview(draft);
+        List<PromotionView.Conflict> conflicts = (r.startAt() != null && r.endAt() != null)
+                ? computeConflicts(draft, excludeId, r.startAt(), r.endAt())
+                : List.of();
+        return new PromotionView.DraftPreview(preview, conflicts);
+    }
+
     @Transactional(readOnly = true)
     public List<PromotionView.Conflict> conflicts(Long id) {
         PromotionCampaign mine = load(id);
+        return computeConflicts(PricingPolicy.Campaign.of(mine), id, mine.getStartAt(), mine.getEndAt());
+    }
+
+    private List<PromotionView.Conflict> computeConflicts(PricingPolicy.Campaign a, Long excludeId,
+                                                          LocalDateTime startAt, LocalDateTime endAt) {
         LocalDateTime now = pricing.now();
-        PricingPolicy.Campaign a = PricingPolicy.Campaign.of(mine);
         Map<Long, Product> scope = productsInScope(a);
         List<PromotionView.Conflict> out = new ArrayList<>();
         for (PromotionCampaign other : campaigns.findAllWithTargets()) {
-            if (other.getId().equals(id) || other.effectiveStatus(now) == PromotionEffectiveStatus.EXPIRED) continue;
-            LocalDateTime from = max(mine.getStartAt(), other.getStartAt());
-            LocalDateTime to = mine.getEndAt().isBefore(other.getEndAt()) ? mine.getEndAt() : other.getEndAt();
+            if ((excludeId != null && other.getId().equals(excludeId))
+                    || other.effectiveStatus(now) == PromotionEffectiveStatus.EXPIRED) continue;
+            LocalDateTime from = max(startAt, other.getStartAt());
+            LocalDateTime to = endAt.isBefore(other.getEndAt()) ? endAt : other.getEndAt();
             if (!from.isBefore(to)) continue;
             PricingPolicy.Campaign b = PricingPolicy.Campaign.of(other);
-            List<Product> shared = scope.values().stream().filter(p -> b.covers(p.getId(), categoryId(p))).toList();
+            List<Product> shared = scope.values().stream()
+                    .filter(p -> b.covers(p.getId(), categoryId(p), brandId(p))).toList();
             if (shared.isEmpty()) continue;
             List<PromotionView.Sample> samples = shared.stream().limit(CONFLICT_SAMPLES).map(p -> {
                 PriceQuote winner = PricingService.quote(p, List.of(a, b));
@@ -207,7 +300,10 @@ public class PromotionCampaignService {
 
     @Transactional(readOnly = true)
     public PromotionView.Preview preview(Long id) {
-        PricingPolicy.Campaign c = PricingPolicy.Campaign.of(load(id));
+        return buildPreview(PricingPolicy.Campaign.of(load(id)));
+    }
+
+    private PromotionView.Preview buildPreview(PricingPolicy.Campaign c) {
         Collection<Product> scope = productsInScope(c).values();
         List<PromotionView.Preview.Row> rows = new ArrayList<>();
         int applicable = 0;
@@ -245,14 +341,19 @@ public class PromotionCampaignService {
         return p.getCategory() != null ? p.getCategory().getId() : null;
     }
 
+    private static Long brandId(Product p) {
+        return p.getBrand() != null ? p.getBrand().getId() : null;
+    }
+
     private static LocalDateTime max(LocalDateTime a, LocalDateTime b) {
         return a.isAfter(b) ? a : b;
     }
 
     private Map<Long, Product> productsInScope(PricingPolicy.Campaign c) {
         Map<Long, Product> out = new TreeMap<>();
-        products.findAllById(c.productIds()).forEach(p -> out.put(p.getId(), p));
+        if (!c.productIds().isEmpty()) products.findAllById(c.productIds()).forEach(p -> out.put(p.getId(), p));
         if (!c.categoryIds().isEmpty()) products.findByCategory_IdIn(c.categoryIds()).forEach(p -> out.put(p.getId(), p));
+        if (!c.brandIds().isEmpty()) products.findByBrand_IdIn(c.brandIds()).forEach(p -> out.put(p.getId(), p));
         return out;
     }
 
@@ -265,7 +366,9 @@ public class PromotionCampaignService {
                 .collect(Collectors.toMap(Product::getId, Product::getName));
         Map<Long, String> categoryNames = categories.findAllById(targetIds(cs, PromotionTargetType.CATEGORY)).stream()
                 .collect(Collectors.toMap(Category::getId, Category::getName));
-        return cs.stream().map(c -> PromotionView.of(c, now, productNames, categoryNames)).toList();
+        Map<Long, String> brandNames = brands.findAllById(targetIds(cs, PromotionTargetType.BRAND)).stream()
+                .collect(Collectors.toMap(Brand::getId, Brand::getName));
+        return cs.stream().map(c -> PromotionView.of(c, now, productNames, categoryNames, brandNames)).toList();
     }
 
     private static Set<Long> targetIds(Collection<PromotionCampaign> cs, PromotionTargetType type) {
@@ -313,22 +416,8 @@ public class PromotionCampaignService {
             errors.put("description", "Tối đa " + MAX_DESCRIPTION + " ký tự");
         }
 
-        v.type = parse(PromotionDiscountType.class, r.discountType());
-        if (v.type == null) errors.put("discountType", "Phải là PERCENT hoặc FIXED_AMOUNT");
-
+        v.type = validateDiscount(r, errors);
         v.value = r.discountValue();
-        if (v.value == null) {
-            errors.put("discountValue", "Bắt buộc");
-        } else if (v.value.signum() <= 0) {
-            errors.put("discountValue", "Phải lớn hơn 0");
-        } else if (v.type == PromotionDiscountType.PERCENT) {
-            if (v.value.compareTo(BigDecimal.valueOf(PricingPolicy.MAX_DISCOUNT_PERCENT)) > 0 || v.value.scale() > 2) {
-                errors.put("discountValue", "Phần trăm phải từ trên 0 đến " + PricingPolicy.MAX_DISCOUNT_PERCENT + ", tối đa 2 chữ số thập phân");
-            }
-        } else if (v.value.compareTo(MAX_FIXED_AMOUNT) > 0 || v.value.scale() > 2
-                || v.value.remainder(BigDecimal.ONE).signum() != 0) {
-            errors.put("discountValue", "Số tiền giảm phải là số nguyên đồng, tối đa " + MAX_FIXED_AMOUNT.toPlainString());
-        }
 
         v.startAt = r.startAt();
         v.endAt = r.endAt();
@@ -346,26 +435,60 @@ public class PromotionCampaignService {
             errors.put("usageLimit", "Từ 1 đến " + MAX_USAGE_LIMIT + ", hoặc để trống nếu không giới hạn");
         }
 
-        List<PromotionRequest.Target> ts = r.targets() == null ? List.of() : r.targets();
-        if (ts.isEmpty()) errors.put("targets", "Chọn ít nhất một sản phẩm hoặc danh mục");
-        else if (ts.size() > MAX_TARGETS) errors.put("targets", "Tối đa " + MAX_TARGETS + " mục");
-        else {
-            for (PromotionRequest.Target t : ts) {
-                PromotionTargetType type = t == null ? null : parse(PromotionTargetType.class, t.type());
-                if (type == null || t.id() == null) {
-                    errors.put("targets", "Mỗi mục cần type là PRODUCT hoặc CATEGORY và id");
-                    break;
-                }
-                v.targets.add(new PromotionTarget(type, t.id()));
-            }
-        }
-        if (!errors.containsKey("targets")) {
-            missingTargets(v.targets).ifPresent(m -> errors.put("targets", m));
-        }
+        v.targets.addAll(validateTargets(r, errors));
         if (!errors.isEmpty()) {
             throw new PromotionException(ErrorCode.VALIDATION_FAILED, "Dữ liệu chương trình không hợp lệ.", errors);
         }
         return v;
+    }
+
+    private PromotionDiscountType validateDiscount(PromotionRequest r, Map<String, String> errors) {
+        PromotionDiscountType type = parse(PromotionDiscountType.class, r.discountType());
+        if (type == null) errors.put("discountType", "Phải là PERCENT hoặc FIXED_AMOUNT");
+
+        BigDecimal value = r.discountValue();
+        if (value == null) {
+            errors.put("discountValue", "Bắt buộc");
+        } else if (value.signum() <= 0) {
+            errors.put("discountValue", "Phải lớn hơn 0");
+        } else if (type == PromotionDiscountType.PERCENT) {
+            if (value.compareTo(BigDecimal.valueOf(PricingPolicy.MAX_DISCOUNT_PERCENT)) > 0 || value.scale() > 2) {
+                errors.put("discountValue", "Phần trăm phải từ trên 0 đến " + PricingPolicy.MAX_DISCOUNT_PERCENT + ", tối đa 2 chữ số thập phân");
+            }
+        } else if (value.compareTo(MAX_FIXED_AMOUNT) > 0 || value.scale() > 2
+                || value.remainder(BigDecimal.ONE).signum() != 0) {
+            errors.put("discountValue", "Số tiền giảm phải là số nguyên đồng, tối đa " + MAX_FIXED_AMOUNT.toPlainString());
+        }
+        return type;
+    }
+
+    private Set<PromotionTarget> validateTargets(PromotionRequest r, Map<String, String> errors) {
+        Set<PromotionTarget> parsed = new LinkedHashSet<>();
+        List<PromotionRequest.Target> ts = r.targets() == null ? List.of() : r.targets();
+        if (ts.isEmpty()) {
+            errors.put("targets", "Chọn ít nhất một sản phẩm, danh mục hoặc thương hiệu");
+        } else if (ts.size() > MAX_TARGETS) {
+            errors.put("targets", "Tối đa " + MAX_TARGETS + " mục");
+        } else {
+            PromotionTargetType expectedType = null;
+            for (PromotionRequest.Target t : ts) {
+                PromotionTargetType type = t == null ? null : parse(PromotionTargetType.class, t.type());
+                if (type == null || t.id() == null) {
+                    errors.put("targets", "Mỗi mục cần type là PRODUCT, CATEGORY hoặc BRAND và id");
+                    break;
+                }
+                if (expectedType == null) expectedType = type;
+                else if (expectedType != type) {
+                    errors.put("targets", "Mỗi chiến dịch chỉ chọn một kiểu phạm vi áp dụng (Sản phẩm, Danh mục hoặc Thương hiệu)");
+                    break;
+                }
+                parsed.add(new PromotionTarget(type, t.id()));
+            }
+        }
+        if (!errors.containsKey("targets")) {
+            missingTargets(parsed).ifPresent(m -> errors.put("targets", m));
+        }
+        return parsed;
     }
 
     private void requireTargetsExist(Set<PromotionTarget> targets) {
@@ -375,11 +498,17 @@ public class PromotionCampaignService {
     }
 
     private Optional<String> missingTargets(Set<PromotionTarget> targets) {
-        Set<Long> p = ids(targets, PromotionTargetType.PRODUCT), c = ids(targets, PromotionTargetType.CATEGORY);
-        products.findAllById(p).forEach(x -> p.remove(x.getId()));
-        categories.findAllById(c).forEach(x -> c.remove(x.getId()));
-        if (p.isEmpty() && c.isEmpty()) return Optional.empty();
-        return Optional.of("Không tồn tại" + (p.isEmpty() ? "" : " sản phẩm " + p) + (c.isEmpty() ? "" : " danh mục " + c));
+        Set<Long> p = ids(targets, PromotionTargetType.PRODUCT);
+        Set<Long> c = ids(targets, PromotionTargetType.CATEGORY);
+        Set<Long> b = ids(targets, PromotionTargetType.BRAND);
+        if (!p.isEmpty()) products.findAllById(p).forEach(x -> p.remove(x.getId()));
+        if (!c.isEmpty()) categories.findAllById(c).forEach(x -> c.remove(x.getId()));
+        if (!b.isEmpty()) brands.findAllById(b).forEach(x -> b.remove(x.getId()));
+        if (p.isEmpty() && c.isEmpty() && b.isEmpty()) return Optional.empty();
+        return Optional.of("Không tồn tại"
+                + (p.isEmpty() ? "" : " sản phẩm " + p)
+                + (c.isEmpty() ? "" : " danh mục " + c)
+                + (b.isEmpty() ? "" : " thương hiệu " + b));
     }
 
     private static Set<Long> ids(Set<PromotionTarget> targets, PromotionTargetType type) {

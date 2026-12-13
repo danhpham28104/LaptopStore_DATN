@@ -175,7 +175,7 @@ class Demo5APromotionApiTest extends Demo5ASupport {
             "targets       | []",
             "targets       | null",
             "targets       | [null]",
-            "targets       | [{\"type\":\"BRAND\",\"id\":1}]",
+            "targets       | [{\"type\":\"VARIANT\",\"id\":1}]",
             "targets       | [{\"type\":\"PRODUCT\"}]",
             "targets       | [{\"type\":\"PRODUCT\",\"id\":-1}]"
     })

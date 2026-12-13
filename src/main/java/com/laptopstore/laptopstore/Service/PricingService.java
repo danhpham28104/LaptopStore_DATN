@@ -47,7 +47,9 @@ public class PricingService {
     }
 
     public static PriceQuote quote(Product product, Collection<PricingPolicy.Campaign> running) {
-        return PricingPolicy.quote(product.getId(), product.getCategory() != null ? product.getCategory().getId() : null,
+        return PricingPolicy.quote(product.getId(),
+                product.getCategory() != null ? product.getCategory().getId() : null,
+                product.getBrand() != null ? product.getBrand().getId() : null,
                 product.getPrice(), product.getPrice() != null ? product.getFinalPrice() : null, running);
     }
 
