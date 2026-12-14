@@ -308,6 +308,22 @@ class Demo5BAssistantTest extends Demo5ASupport {
         assertTrue(r.path("metrics").isEmpty());
     }
 
+    @Test
+    void b15_tinh_hinh_ton_kho_khong_nham_tu_hinh_trong_ten_san_pham() throws Exception {
+        Product duo = newProduct("DUO", 45_000_000, 0, null, 10);
+        duo.setName("ASUS Zenbook Duo UX8406MA 2 Màn Hình");
+        productRepository.save(duo);
+        JsonNode r = ask("Tình hình tồn kho hiện tại thế nào?");
+        assertEquals("STOCK", r.path("intent").asText());
+        assertFalse(r.path("answer").asText().contains("ASUS Zenbook Duo"),
+                "Không được nhầm từ 'hình' trong 'Tình hình' với 'Màn Hình': " + r);
+        assertTrue(r.path("metrics").toString().contains("availableStock"),
+                "Phải trả về tổng quan tồn kho toàn cửa hàng: " + r);
+        JsonNode specific = ask("ASUS Zenbook Duo còn bao nhiêu máy?");
+        assertTrue(specific.path("answer").asText().contains("ASUS Zenbook Duo"),
+                "Hỏi đúng tên model vẫn phải tìm ra sản phẩm: " + specific);
+    }
+
     // ───────────── an toàn ─────────────
 
     /** Hỏi đủ mọi loại câu: không một dòng nào trong database thay đổi, Hibernate không ghi lệnh nào. */

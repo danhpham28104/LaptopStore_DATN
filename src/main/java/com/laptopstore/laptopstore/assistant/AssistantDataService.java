@@ -326,7 +326,11 @@ public class AssistantDataService {
         return score.entrySet().stream().filter(e -> e.getValue() == best).map(Map.Entry::getKey).collect(Collectors.toSet());
     }
 
-    private static final Set<String> GENERIC = Set.of("laptop", "gaming", "san", "pham", "may", "tinh", "model", "top", "ban", "hang", "con", "kho", "thang", "nam", "ngay", "tuan", "quy", "doanh", "thu", "nhat", "chay");
+    private static final Set<String> GENERIC = Set.of(
+            "laptop", "gaming", "san", "pham", "may", "tinh", "hinh", "man", "inch",
+            "model", "top", "ban", "hang", "con", "kho", "ton", "sap", "het", "can", "nhap",
+            "hien", "tai", "the", "nao", "thang", "nam", "ngay", "tuan", "quy",
+            "doanh", "thu", "nhat", "chay", "van", "phong", "hoc", "tap", "moi");
 
     // ───────────────────────── đơn hàng ─────────────────────────
 
