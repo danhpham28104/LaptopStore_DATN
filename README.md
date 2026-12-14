@@ -35,6 +35,25 @@
 
 ---
 
+## 📸 Hình Ảnh Minh Họa Tính Năng Nổi Bật
+
+| 1. Chatbot AI Tư Vấn Mua Sắm (`/api/ai/chat`) | 2. Quản Lý Khuyến Mãi (`/admin/promotions`) |
+| :---: | :---: |
+| ![Chatbot AI Tư Vấn Mua Sắm](docs/screenshots/01_ai_rag_chatbot_promo_pricing.png) | ![Quản Lý Khuyến Mãi](docs/screenshots/04_admin_promotions.png) |
+| *Kết nối FastAPI + ChromaDB + Gemini, phản ánh đúng giá khuyến mãi hiệu lực và tự động fallback an toàn khi dịch vụ AI tắt.* | *Tạo/kích hoạt/tạm dừng chiến dịch theo `PRODUCT`, `CATEGORY`, `BRAND`; xem trước sản phẩm chịu tác động và xung đột giá.* |
+
+| 3. Báo Cáo BI & Trợ Lý AI Kinh Doanh (`/admin/assistant`) | 4. Đối Soát Thanh Toán (`/admin/reconciliation`) |
+| :---: | :---: |
+| ![Trợ Lý AI Kinh Doanh](docs/screenshots/06_admin_ai_business_assistant.png) | ![Đối Soát Thanh Toán](docs/screenshots/07_admin_reconciliation.png) |
+| *Java tính toàn bộ số liệu doanh thu thuần, lợi nhuận gộp (`unit_cost`), tồn kho & RFM; Gemini hỗ trợ hiểu câu hỏi và phân tích khi Admin đồng ý.* | *Theo dõi `payment_transaction`, tra cứu từng đơn, xử lý thiếu/thừa tiền (chỉ `ROLE_ADMIN` chấp nhận thừa tiền) và giao dịch `UNMATCHED`.* |
+
+| 5. Kho & Ví Voucher Khách Hàng (`/vouchers`) | 6. Thanh Toán QR Tham Chiếu (`/checkout/sepay`) |
+| :---: | :---: |
+| ![Kho & Ví Voucher Khách Hàng](docs/screenshots/02_customer_voucher_wallet.png) | ![Thanh Toán QR Tham Chiếu](docs/screenshots/03_reference_qr_payment.png) |
+| *Nhận mã `CLAIM_REQUIRED`, nhận mã `PRIVATE` Admin phát và tự động áp dụng mức giảm tốt nhất tại Checkout.* | *Hỗ trợ COD và thanh toán QR tham chiếu nội bộ chuẩn ISO/IEC 18004, bảo vệ chủ đơn, CSRF và chống ghi trùng.* |
+
+---
+
 ## 🏗️ Kiến Trúc Hệ Thống
 
 ```text
