@@ -1,138 +1,73 @@
-# 🛒💻 LaptopStore - Nền Tảng Thương Mại Điện Tử Laptop & Điện Máy Thông Minh
+# 💻 LaptopStore – Hệ Thống Thương Mại Điện Tử Bán Laptop & Trợ Lý AI (ĐATN 2026)
 
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5.6-brightgreen.svg)](https://spring.io/projects/spring-boot)
 [![Java](https://img.shields.io/badge/Java-17-orange.svg)](https://www.oracle.com/java/)
+[![MySQL](https://img.shields.io/badge/MySQL-8.0-4479A1.svg)](https://www.mysql.com/)
 [![Python RAG](https://img.shields.io/badge/AI%20Microservice-FastAPI%20%7C%20ChromaDB-blue.svg)](https://fastapi.tiangolo.com/)
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED.svg)](https://www.docker.com/)
-[![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-> **LaptopStore** là hệ thống thương mại điện tử bán lẻ laptop và thiết bị công nghệ hiện đại được phát triển trên nền tảng **Spring Boot 3** và kiến trúc **Microservice AI**. Hệ thống tích hợp **Trợ lý AI Copilot (RAG - Retrieval-Augmented Generation)** tư vấn cấu hình chuẩn xác 100%, cổng **Thanh toán tự động qua VietQR / SePay**, hệ thống **Xác thực mã OTP qua Email**, và hỗ trợ triển khai **Docker / Render Cloud**.
-
----
-
-## 🌟 Tính Năng Nổi Bật
-
-### 👤 1. Dành Cho Khách Hàng (Client Interface)
-
-- 🔍 **Tìm kiếm & Bộ lọc đa tiêu chí nâng cao**:
-  - Lọc sản phẩm theo thương hiệu (Apple, Dell, Asus, Lenovo, Acer, MSI, HP, Gigabyte...).
-  - Lọc chi tiết theo mức giá, nhu cầu sử dụng (*Gaming, Đồ họa - Kỹ thuật, Mỏng nhẹ - Doanh nhân, Học tập - Văn phòng*).
-  - Lọc theo thông số phần cứng: Dung lượng RAM (8GB, 16GB, 32GB...), Card đồ họa (NVIDIA RTX, GTX, Intel Iris Xe...), Loại CPU, Ổ cứng SSD.
-
-- 💻 **Xem Chi tiết & Lựa chọn Biến thể sản phẩm**:
-  - Hỗ trợ xem nhiều biến thể cấu hình (RAM/SSD/Màu sắc) với mức giá cập nhật linh hoạt theo thời gian thực.
-  - Hiển thị tình trạng còn hàng / hết hàng trong kho.
-
-- ⚖️ **So sánh Sản phẩm Trực quan (Product Comparison)**:
-  - Cho phép chọn nhiều mẫu laptop để đưa vào bảng so sánh đối đầu thông số kỹ thuật (CPU, RAM, GPU, Màn hình, Trọng lượng, Giá cả) side-by-side giúp khách hàng dễ dàng đưa ra quyết định mua sắm.
-
-- ❤️ **Danh sách Yêu thích (Wishlist)**:
-  - Lưu lại các sản phẩm quan tâm vào danh sách cá nhân để theo dõi biến động giá và mua lại nhanh chóng.
-
-- ⭐ **Hệ thống Đánh giá & Bình luận (Reviews & Ratings)**:
-  - Khách hàng có thể gửi đánh giá từ 1 đến 5 sao, viết nhận xét và chia sẻ trải nghiệm sử dụng thực tế.
-
-- 🛒 **Quản lý Giỏ hàng & Áp mã Khuyến mãi (Voucher)**:
-  - Thêm/sửa/xóa sản phẩm trong giỏ hàng, tự động tính tổng tiền.
-  - Áp dụng **Mã giảm giá (Voucher)** theo phần trăm (%) hoặc số tiền cố định, tự động kiểm tra điều kiện đơn hàng tối thiểu và thời hạn hiệu lực.
-
-- 💳 **Thanh toán Tự động VietQR / SePay (Real-time Payment Gateway)** `[MỚI]`:
-  - Tự động sinh mã VietQR chuẩn NAPAS theo từng đơn hàng với nội dung chuyển khoản duy nhất (`ORDER_xxx`).
-  - Hệ thống tích hợp **Webhook SePay** lắng nghe thông báo biến động số dư ngân hàng và tự động cập nhật trạng thái đơn hàng thành `PAID` **chỉ trong vài giây** mà không cần xác nhận thủ công.
-
-- 🔐 **Xác thực OTP & Bảo mật Tài khoản** `[MỚI]`:
-  - Đăng ký tài khoản, đăng nhập an toàn với Spring Security 6.
-  - Xác thực qua **Mã OTP 6 chữ số** gửi qua Email (SendGrid / Spring Mail Integration) cho các tính năng đăng ký tài khoản và khôi phục / quên mật khẩu.
-
-- 🤖 **Trợ lý AI Copilot tư vấn mua sắm (RAG Chatbot)** `[MỚI]`:
-  - **Tư vấn thông minh dựa trên nhu cầu**: Phân tích ngữ cảnh câu hỏi bằng ngôn ngữ tự nhiên (ví dụ: *"Tôi có 20 triệu cần mua laptop học CNTT và chơi game FC Online"*).
-  - **Chế độ so sánh AI (Comparison Mode)**: Tự động so sánh ưu/nhược điểm các dòng máy khi người dùng hỏi dạng *"So sánh Asus ROG Strix và Lenovo Legion 5"*.
-  - **Chống ảo giác (Anti-hallucination Pipeline)**: Áp dụng cơ chế *Metadata Pre-filtering*, *Scoring Re-ranking Engine* và *Validation Layer* giúp đảm bảo 100% thông tin cấu hình, giá tiền và tình trạng kho hàng được gợi ý luôn trùng khớp với dữ liệu thực tế tại cửa hàng.
+> **LaptopStore** là nền tảng thương mại điện tử bán lẻ laptop được xây dựng trên **Java 17 / Spring Boot 3.5.6**, **MySQL 8.0** và **Microservice AI RAG (FastAPI + ChromaDB + Google Gemini)**. Hệ thống tập trung vào tính toàn vẹn giao dịch (giữ/trừ tồn kho, idempotency, đối soát thanh toán, snapshot giá), chính sách giá khuyến mãi & ví voucher thông minh, cùng trợ lý AI tư vấn mua sắm và trợ lý kinh doanh cho quản trị viên.
 
 ---
 
-### 🛡️ 2. Dành Cho Quản Trị Viên (Admin Dashboard)
+## 🌟 Tính Năng Chính
 
-- 📊 **Thống kê & Báo cáo Analytics (Business Intelligence)**:
-  - Biểu đồ theo dõi tổng doanh thu, số lượng đơn hàng, số khách hàng mới, sản phẩm bán chạy nhất và cảnh báo sản phẩm sắp hết hàng trong kho.
+### 1. Phía Khách Hàng (Storefront & Checkout)
+- **Tìm kiếm, Lọc & So sánh sản phẩm:** Lọc theo hãng, danh mục, khoảng giá, nhu cầu, thông số phần cứng (CPU, RAM, GPU, SSD); chọn biến thể màu sắc/cấu hình; so sánh thông số trực quan và quản lý danh sách yêu thích (`Wishlist`), đánh giá sản phẩm (`Reviews`).
+- **Chính sách giá khuyến mãi đồng nhất (`PricingService`):** Tính giá hiệu lực `min(giá sau salePercent, giá khuyến mãi tốt nhất)` từ giá niêm yết (không cộng dồn), đồng bộ xuyên suốt Trang chủ, Danh sách, Chi tiết sản phẩm, Giỏ hàng, Checkout và Chatbot AI.
+- **Kho Voucher & Ví cá nhân (`/vouchers`):**
+  - Hỗ trợ 3 loại phạm vi hiển thị: `PUBLIC`, `CLAIM_REQUIRED` (khách tự bấm nhận vào ví) và `PRIVATE` (Admin phát riêng cho từng tài khoản, cô lập tuyệt đối).
+  - Chống nhận trùng đồng thời qua `UNIQUE(user_id, voucher_id)` + giao dịch `REQUIRES_NEW`; không tiêu lượt khi lưu vào ví.
+- **Smart Voucher & Toàn vẹn Checkout (`/checkout`, `/checkout/buy-now`):**
+  - Tự động chọn voucher tiết kiệm thực tế tốt nhất từ 2 nguồn (*Đã sở hữu* + *Công khai*), giữ lựa chọn thủ công / *Không dùng voucher* qua F5.
+  - Khóa giỏ hàng & xác thực thay đổi giá (`CheckoutSnapshotService`), chống đặt đơn trùng lặp (`checkout_idempotency`), giữ tồn kho tạm (`reserved_stock`) và xác thực **OTP 6 chữ số** gắn chặt `(số điện thoại, đơn hàng)`.
+- **Thanh toán COD & QR Mô Phỏng (`/checkout/sepay`, `/orders/{id}`):**
+  - Hỗ trợ đặt đơn **COD** và **Thanh toán trực tuyến qua mã QR** (ở chế độ trình bày cục bộ: sinh mã QR SVG tham chiếu đơn hàng chuẩn ISO/IEC 18004 nội bộ, không liên kết tài khoản ngân hàng thật; cổng webhook tiền thật mặc định **ĐÓNG**).
+  - Cho phép theo dõi tiến trình đơn hàng, hủy đơn trước khi xác nhận (tự động giải phóng `reserved_stock` và hoàn lượt voucher).
+- **Chatbot AI Tư Vấn Mua Sắm (`/api/ai/chat`):** Kết nối microservice **Product-Comparison-RAG** (FastAPI + ChromaDB + Gemini), tư vấn theo ngân sách, nhu cầu, so sánh máy và phản ánh đúng giá khuyến mãi hiệu lực; tự động fallback an toàn khi dịch vụ AI tắt.
 
-- 📦 **Quản lý Sản phẩm & Hãng (Product & Brand Management)**:
-  - Quản lý danh mục thương hiệu và toàn bộ sản phẩm.
-  - Quản lý chi tiết biến thể (Variant), thông số kỹ thuật, hình ảnh sản phẩm và giá niêm yết/giá khuyến mãi.
-
-- 📑 **Quản lý Đơn hàng (Order Workflow Management)**:
-  - Quản lý quy trình xử lý đơn hàng chuyên nghiệp: `PENDING` (Chờ thanh toán) ➔ `PAID` (Đã thanh toán) ➔ `SHIPPING` (Đang giao) ➔ `DELIVERED` (Đã giao) ➔ `CANCELLED` (Đã hủy).
-  - Xem chi tiết nhật ký giao dịch Webhook từ ngân hàng SePay.
-
-- 🎟️ **Quản lý Mã giảm giá (Voucher Management)**:
-  - Tạo mới và quản lý mã voucher khống chế số lần sử dụng, số tiền giảm tối đa, giá trị đơn tối thiểu và thời hạn phát hành.
-
-- 💬 **Quản lý & Duyệt Đánh giá (Review Moderation)**:
-  - Quản trị viên duyệt, ẩn hoặc phản hồi lại các bình luận/đánh giá từ khách hàng.
-
-- 📤 **Xuất dữ liệu Báo cáo đa định dạng (Data Export)** `[MỚI]`:
-  - Xuất báo cáo danh sách đơn hàng, doanh thu, danh sách sản phẩm và tồn kho ra các định dạng **Excel (.xlsx)**, **PDF**, và **CSV** phục vụ công tác kiểm toán.
-
-- ⚡ **Đồng bộ Vector Database AI (ChromaDB Sync)** `[MỚI]`:
-  - Tự động đồng bộ dữ liệu sản phẩm từ MySQL sang ChromaDB Vector Store khi thêm/sửa/xóa sản phẩm.
-  - Hỗ trợ **Bulk Sync** (Đồng bộ hàng loạt) toàn bộ sản phẩm chỉ với 1 click.
+### 2. Phía Quản Trị Viên (Admin & Analytics)
+- **Quản lý Khuyến mãi (`/admin/promotions`):** Tạo/kích hoạt/tạm dừng chiến dịch giảm giá theo `PRODUCT`, `CATEGORY` hoặc `BRAND`, xem trước sản phẩm chịu tác động và xung đột giá trước khi lưu.
+- **Quản lý & Phát Voucher (`/admin/vouchers`):** Tạo mã giảm giá, tìm/chọn nhiều tài khoản để phát mã vào ví (`POST /admin/api/vouchers/{id}/distribute`), xem trước điều kiện và theo dõi danh sách chủ sở hữu.
+- **Quản lý Đơn hàng & Tồn kho (`/admin/orders`, `/admin/stock-log`, `/admin/returns`):** Quy trình trạng thái `CHO_THANH_TOAN` → `CHO_XAC_NHAN` → `DA_XAC_NHAN` → `CHUAN_BI_HANG` → `DANG_GIAO_HANG` → `DA_GIAO_HANG` → `HOAN_THANH` / `DA_HUY`; ghi nhận lịch sử trạng thái và nhật ký biến động kho (`stock_log`).
+- **Đối soát Thanh toán (`/admin/reconciliation`):** Theo dõi sổ giao dịch `payment_transaction`, tra cứu từng đơn, xử lý đơn thiếu/thừa tiền (chỉ `ROLE_ADMIN` được chấp nhận đơn thừa tiền) và giao dịch chưa khớp (`UNMATCHED`).
+- **Báo cáo BI & Trợ lý AI Kinh Doanh (`/admin/analytics/**`, `/admin/assistant`):** Thống kê doanh thu thuần, lợi nhuận gộp theo giá vốn (`unit_cost`), tồn kho khả dụng, RFM khách hàng, xuất CSV/dữ liệu báo cáo và hỏi đáp số liệu kinh doanh với AI (Java tính toàn bộ số liệu, Gemini hỗ trợ hiểu câu hỏi và phân tích khi Admin đồng ý).
 
 ---
 
-## 🏗️ Kiến Trúc Hệ Thống (Hybrid Microservices)
+## 🏗️ Kiến Trúc Hệ Thống
 
 ```text
- ┌───────────────────────────────────────────────────────────┐
- │                  Khách Hàng / Administrator               │
- └─────────────────────────────┬─────────────────────────────┘
-                               │ HTTP / HTML / REST API
-                               ▼
- ┌───────────────────────────────────────────────────────────┐
- │               Spring Boot Web Application                 │
- │   (MVC Controllers, Security, Service Layer, JPA Repo)    │
- └──────────┬──────────────────┬──────────────────┬──────────┘
-            │                  │                  │
-   Thanh toán Webhook          │ REST Client      │ JPA/SQL
-            ▼                  ▼                  ▼
-┌──────────────────┐ ┌──────────────────┐ ┌──────────────────┐
-│  SePay / VietQR  │ │  FastAPI RAG AI  │ │  MySQL Database  │
-│   Payment Gateway│ │   Microservice   │ │ (Aiven Cloud/Local)
-└──────────────────┘ └─────────┬────────┘ └──────────────────┘
-                               │
-                               ▼
-                     ┌──────────────────┐
-                     │ ChromaDB Vector  │
-                     │  & Gemini/OpenAI │
-                     └──────────────────┘
+                    ┌──────────────────────────────┐
+                    │   Khách Hàng / Admin (Web)   │
+                    └──────────────┬───────────────┘
+                                   │ HTTP / Thymeleaf / REST + CSRF
+                                   ▼
+┌──────────────────────────────────────────────────────────────────────┐
+│                   Spring Boot 3.5.6 (127.0.0.1:8080)                 │
+│  Security 6 • PricingService • VoucherWallet • OrderService          │
+│  PresentationModeGuard • SchemaReadinessGuard • ReferenceQrGenerator │
+└───────────────┬──────────────────────────────────┬───────────────────┘
+                │ JDBC (MySQL 8 / H2)              │ HTTP REST (JSON)
+                ▼                                  ▼
+┌───────────────────────────────┐    ┌─────────────────────────────────┐
+│         MySQL 8.0.42          │    │  FastAPI AI RAG (127.0.0.1:8000)│
+│  • laptopstore_db (nguồn)     │    │  • ChromaDB (vector sản phẩm)   │
+│  • laptopstore_presentation   │    │  • Gemini / SentenceTransformer │
+└───────────────────────────────┘    └─────────────────────────────────┘
 ```
 
 ---
 
 ## 🛠️ Công Nghệ Sử Dụng
 
-### 🟢 Backend Core (Java Spring Boot)
-* **Java 17 (LTS)** & **Spring Boot 3.5.6**
-* **Spring Security 6**: Phân quyền theo vai trò (`ROLE_USER`, `ROLE_ADMIN`), bảo mật CSRF và mã hóa BCrypt.
-* **Spring Data JPA & Hibernate**: Thao tác ORM với cơ sở dữ liệu quan hệ.
-* **Spring Mail & SendGrid API**: Gửi email xác nhận đơn hàng và mã xác thực OTP.
-* **Apache POI & iText PDF**: Xuất báo cáo dữ liệu định dạng Excel & PDF.
-* **Lombok & Guava**: Tối ưu hóa mã nguồn và tiện ích dữ liệu.
-
-### 🐍 AI Microservice (Python FastAPI)
-* **Python 3.10+** & **FastAPI**
-* **ChromaDB**: CSDL Vector chuyên dụng lưu trữ embedding sản phẩm.
-* **Google Gemini API / OpenAI API**: Xử lý ngôn ngữ tự nhiên và tổng hợp câu tư vấn.
-* **Pydantic**: Ràng buộc dữ liệu đầu ra Structured Output tránh lỗi parse JSON.
-* **Mock Mode (`MOCK_EMBEDDINGS=true`)**: Hỗ trợ chạy thử nghiệm AI Offline không cần Internet hay API Key.
-
-### 🎨 Frontend
-* **Thymeleaf Template Engine**: SSR Render giao diện linh hoạt.
-* **HTML5, CSS3, JavaScript (ES6+) & Bootstrap**: Giao diện responsive tối ưu cho cả Desktop & Mobile.
-* **Thymeleaf Extras Spring Security 6**: Hiển thị menu động theo quyền người dùng.
-
-### 🐳 Container & Deployment `[MỚI]`
-* **Docker & Dockerfile**: Multi-stage build tối ưu hóa dung lượng image.
-* **Cloud Deployment Support**: Sẵn sàng triển khai lên **Render / Railway / Heroku** kết hợp **Aiven Cloud MySQL**.
+| Tầng | Công nghệ |
+|---|---|
+| **Backend** | Java 17 (LTS), Spring Boot 3.5.6 (Web, Data JPA, Security 6, Validation, Mail), Hibernate 6, Lombok, Guava, SpringDoc OpenAPI |
+| **Database** | MySQL 8.0.42 (`TRANSACTION_READ_COMMITTED`, `ddl-auto=none` + `SchemaReadinessGuard`), H2 (cho test và chế độ demo H2 cô lập) |
+| **Frontend** | Thymeleaf (`thymeleaf-extras-springsecurity6`), Bootstrap 5.3, Bootstrap Icons, Vanilla JS (ES6+) |
+| **AI Microservice** | Python FastAPI, ChromaDB, Google Gemini (`gemini-3.1-flash-lite`), `sentence-transformers/all-MiniLM-L6-v2` *(repo riêng `Product-Comparison-RAG`)* |
+| **Kiểm thử** | JUnit 5, Spring Boot Test / MockMvc, MySQL 8 InnoDB opt-in integration tests |
 
 ---
 
@@ -140,134 +75,149 @@
 
 ```text
 LaptopStore/
+├── database/migrations/mysql/        # Bộ migration SQL có kiểm soát (V4E..V5C1A), rollback & MANIFEST.sha256
+├── docs/                             # Tài liệu đặc tả & hướng dẫn kỹ thuật bổ sung
+├── scripts/                          # Script vận hành PowerShell & Python
+│   ├── db_migrate.py                 # Công cụ kiểm tra & chạy migration MySQL an toàn
+│   ├── setup-mysql-presentation.ps1  # Tạo schema bản sao laptopstore_presentation & tài khoản riêng
+│   ├── start-mysql-presentation.ps1  # Chạy bản trình bày MySQL (cổng 8080, COD + QR mô phỏng)
+│   ├── start-rag-presentation.ps1    # Chạy FastAPI AI RAG (cổng 8000, ChromaDB cô lập)
+│   ├── backup-mysql-presentation.ps1 # Sao lưu schema trình bày
+│   ├── restore-mysql-presentation.ps1# Khôi phục schema trình bày (tự tạo bản pre_restore)
+│   ├── start-local-cod-otp.ps1       # Chạy profile thường + OTP cục bộ (chỉ COD)
+│   └── start-presentation.ps1        # Chạy chế độ demo-test trên H2 trình diễn (cổng 8088)
 ├── src/
-│   ├── main/
-│   │   ├── java/com/laptopstore/laptopstore/
-│   │   │   ├── Controller/          # Rest & MVC Controllers (Admin, Client, Auth, Cart, Order, RAG AI, Webhook, Export, OTP...)
-│   │   │   ├── Service/             # Xử lý nghiệp vụ chính (Order, SePay Payment, RAG Sync, Auth, OTP, Review...)
-│   │   │   ├── Repository/          # Spring Data JPA Repositories
-│   │   │   ├── entity/              # JPA Entities (User, Product, Order, Voucher, Brand, Review, Otp...)
-│   │   │   ├── dto/                 # Data Transfer Objects
-│   │   │   ├── security/            # Cấu hình Spring Security & UserDetailsService
-│   │   │   ├── config/              # Các Bean cấu hình (WebClient, Mail, Async...)
-│   │   │   └── enums/               # Enums (OrderStatus, PaymentStatus, Role...)
-│   │   └── resources/
-│   │       ├── templates/           # Giao diện Thymeleaf HTML (Client & Admin)
-│   │       ├── static/              # Assets (CSS, JS, Images, Icons)
-│   │       ├── application.properties # Cấu hình môi trường (Local / Render)
-│   │       └── laptops_sample.csv   # Dữ liệu mẫu laptop
-├── docs/                            # Tài liệu kỹ thuật chi tiết, API Spec & Hướng dẫn tích hợp AI RAG
-├── Dockerfile                       # File cấu hình đóng gói Docker Multi-stage
-├── pom.xml                          # Quản lý thư viện Maven
-└── README.md                        # Document hướng dẫn dự án
+│   ├── main/java/com/laptopstore/laptopstore/
+│   │   ├── assistant/                # Trợ lý AI kinh doanh cho Admin
+│   │   ├── config/                   # Security, Guards (PresentationModeGuard, SchemaReadinessGuard, LocalOtpGate), Seeders
+│   │   ├── Controller/               # MVC & REST Controllers (Client, Checkout, OTP, Webhook, Admin, RAG)
+│   │   ├── dto/                      # Data Transfer Objects
+│   │   ├── entity/                   # JPA Entities (31 bảng)
+│   │   ├── enums/                    # OrderStatus, PaymentMethod, PaymentStatus, VoucherVisibility...
+│   │   ├── Repository/               # Spring Data JPA Repositories
+│   │   ├── security/                 # Custom UserDetailsService & AuthenticationProvider
+│   │   ├── Service/                  # Nghiệp vụ lõi (Order, Pricing, VoucherWallet, Payment, RAG Sync...)
+│   │   └── util/                     # Tiện ích
+│   └── main/resources/
+│       ├── application.properties                    # Cấu hình MySQL chuẩn (mặc định tắt thanh toán thật)
+│       ├── application-mysql-presentation.properties # Profile trình bày MySQL cô lập
+│       ├── application-demo-test.properties          # Profile demo-test dùng H2
+│       ├── static/                                   # CSS, JS, hình ảnh
+│       └── templates/                                # Giao diện Thymeleaf (Client & Admin)
+├── src/test/java/                    # Bộ kiểm thử tự động H2 & MySQL opt-in
+├── Dockerfile                        # Đóng gói container ứng dụng Spring Boot
+└── pom.xml                           # Cấu hình Maven
 ```
 
 ---
 
-## ⚙️ Hướng Dẫn Cài Đặt & Chạy Dự Án
+## ⚙️ Hướng Dẫn Cài Đặt & Chạy Dự Án (Windows PowerShell)
 
-### 📋 Yêu cầu môi trường
-* **Java Development Kit (JDK)**: Phiên bản 17 trở lên.
-* **Apache Maven**: Phiên bản 3.8+ (hoặc dùng `mvnw` đi kèm).
-* **MySQL Server**: Phiên bản 8.0+ (hoặc kết nối Aiven Cloud MySQL).
-* **Python**: 3.10+ (Nếu muốn chạy AI Microservice).
-* **Docker** *(Tùy chọn nếu muốn chạy qua Container)*.
-
----
-
-### 🚀 Cách 1: Chạy Local (Maven + MySQL)
-
-#### 1️⃣ Clone Repository
-```bash
-git clone https://github.com/danhpham28104/LaptopStore.git
-cd LaptopStore
-```
-
-#### 2️⃣ Cấu hình Cơ sở dữ liệu MySQL
-Tạo cơ sở dữ liệu mới trong MySQL:
-```sql
-CREATE DATABASE LAPTOPSTORE_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-```
-
-Chỉnh sửa thông tin kết nối trong `src/main/resources/application.properties`:
-```properties
-# Configuration MySQL
-spring.datasource.url=jdbc:mysql://localhost:3306/LAPTOPSTORE_db?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Ho_Chi_Minh
-spring.datasource.username=root
-spring.datasource.password=your_password
-
-# Cấu hình SePay Webhook Payment Gateway
-payment.sepay.va-account=YOUR_VA_ACCOUNT
-payment.sepay.bank-code=MBBank
-
-# Cấu hình RAG AI Service (Chạy local FastAPI)
-rag.service.url=http://127.0.0.1:8000
-```
-
-#### 3️⃣ Khởi động Ứng dụng Spring Boot
-```bash
-# Windows
-mvn spring-boot:run
-
-# Linux / macOS
-./mvnw spring-boot:run
-```
-
-Truy cập ứng dụng tại:
-* 🌐 **Trang chủ Khách hàng**: `http://localhost:8080/`
-* 🔐 **Trang Quản trị Admin**: `http://localhost:8080/admin`
+### Yêu cầu môi trường
+- **JDK 17+** (khuyến nghị JDK 17 LTS)
+- **MySQL Server 8.0+** (cùng `mysql.exe` / `mysqldump.exe`)
+- **Python 3.10+** (nếu chạy kèm microservice `Product-Comparison-RAG`)
+- Không cần cài Maven sẵn (dùng wrapper `.\mvnw.cmd` đi kèm).
 
 ---
 
-### 🐳 Cách 2: Chạy Bằng Docker Container `[MỚI]`
+### Chế độ A: Bản Trình Bày MySQL Đầy Đủ Dữ Liệu (Khuyến nghị)
+Chạy trên bản sao cô lập `laptopstore_presentation` (`127.0.0.1:8080`), hỗ trợ **COD** + **Thanh toán QR tham chiếu mô phỏng**, tách biệt hoàn toàn với `laptopstore_db` gốc (có `PresentationModeGuard` chặn ở Backend nếu trỏ nhầm `laptopstore_db`).
 
-Hệ thống đã chuẩn bị sẵn `Dockerfile` hỗ trợ build nhanh:
+#### 1. Khởi tạo schema bản sao (chạy 1 lần đầu với tài khoản MySQL có quyền `root`)
+```powershell
+cd D:\LaptopStore
+powershell -ExecutionPolicy Bypass -File ".\scripts\setup-mysql-presentation.ps1" -AdminUser root
+```
+*(Script tạo schema `laptopstore_presentation`, schema test `laptopstore_presentation_test`, tài khoản ứng dụng riêng `laptopstore_pres_user` và lưu thông tin đăng nhập cục bộ ngoài Git tại `local_demo_data\mysql_presentation.env`.)*
 
-#### 1️⃣ Build Docker Image
+#### 2. Khởi động dịch vụ (2 cửa sổ PowerShell)
+- **Cửa sổ 1 – AI RAG FastAPI (`http://127.0.0.1:8000`, ChromaDB cô lập):**
+  ```powershell
+  cd D:\LaptopStore
+  powershell -ExecutionPolicy Bypass -File ".\scripts\start-rag-presentation.ps1" -Port 8000
+  ```
+- **Cửa sổ 2 – Website Spring Boot (`http://127.0.0.1:8080/`):**
+  ```powershell
+  cd D:\LaptopStore
+  powershell -ExecutionPolicy Bypass -File ".\scripts\start-mysql-presentation.ps1" -Port 8080 -EnableRag
+  ```
+
+#### 3. Sao lưu & Khôi phục bản trình bày
+```powershell
+# Sao lưu trạng thái hiện tại:
+powershell -ExecutionPolicy Bypass -File ".\scripts\backup-mysql-presentation.ps1" -Label before_rehearsal
+
+# Khôi phục về mốc sạch ban đầu (phải tắt Website cổng 8080 trước):
+powershell -ExecutionPolicy Bypass -File ".\scripts\restore-mysql-presentation.ps1" -CleanBaseline
+```
+
+---
+
+### Chế độ B: Profile Thường + OTP Cục Bộ (Chỉ COD trên `laptopstore_db`)
+Dùng khi muốn chạy trực tiếp trên `laptopstore_db` mà vẫn khóa thanh toán trực tuyến (`OnlinePaymentGate = CLOSED`):
+```powershell
+cd D:\LaptopStore
+powershell -ExecutionPolicy Bypass -File ".\scripts\start-local-cod-otp.ps1" -Port 8080
+```
+
+### Chế độ C: H2 Cô Lập (`demo-test`, cổng `8088`)
+Không chạm vào MySQL, dùng file H2 trình diễn riêng:
+```powershell
+cd D:\LaptopStore
+powershell -ExecutionPolicy Bypass -File ".\scripts\start-presentation.ps1" -Port 8088
+```
+
+### Chế độ D: Chạy bằng Docker
 ```bash
 docker build -t laptopstore-app .
-```
-
-#### 2️⃣ Run Container
-```bash
 docker run -p 8080:8080 \
-  -e SPRING_DATASOURCE_URL=jdbc:mysql://your-db-host:3306/LAPTOPSTORE_db \
-  -e SPRING_DATASOURCE_USERNAME=your_username \
-  -e SPRING_DATASOURCE_PASSWORD=your_password \
+  -e DB_URL="jdbc:mysql://host.docker.internal:3306/laptopstore_db?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Ho_Chi_Minh&allowPublicKeyRetrieval=true&useSSL=false" \
+  -e DB_USER=your_db_user \
+  -e DB_PASS=your_db_password \
   laptopstore-app
 ```
 
 ---
 
-## 🌐 Các API Endpoints Chính
+## 🔒 An Toàn Dữ Liệu & Quản Lý Schema
 
-| Phương thức | Đường dẫn API | Mô tả |
-| :--- | :--- | :--- |
-| `GET` | `/` | Trang chủ hiển thị sản phẩm nổi bật & khuyến mãi |
-| `GET` | `/products` | Trang tìm kiếm & lọc sản phẩm nâng cao |
-| `GET` | `/products/{id}` | Xem chi tiết sản phẩm & biến thể cấu hình |
-| `GET` | `/compare` | Trang so sánh đối đầu thông số sản phẩm |
-| `POST` | `/cart/add` | Thêm sản phẩm & biến thể vào giỏ hàng |
-| `GET` | `/checkout` | Trang đặt hàng, chọn phương thức & áp mã giảm giá |
-| `POST` | `/api/otp/send` | Gửi mã OTP xác minh qua Email |
-| `POST` | `/api/otp/verify` | Kiểm tra tính hợp lệ của mã OTP |
-| `POST` | `/api/rag/chat` | Endpoint tương tác với Trợ lý AI Copilot |
-| `POST` | `/api/sepay/webhook` | Webhook tiếp nhận thanh toán tự động từ SePay VietQR |
-| `GET` | `/admin` | Dashboard thống kê doanh thu & đơn hàng |
-| `GET` | `/admin/products` | Quản lý danh sách sản phẩm |
-| `GET` | `/admin/analytics/export/excel` | Xuất báo cáo doanh thu ra file Excel |
-| `GET` | `/admin/analytics/export/pdf` | Xuất báo cáo doanh thu ra file PDF |
+- **Migration có kiểm soát:** Không dùng `hibernate.ddl-auto=update` trên MySQL (`application.properties` đặt `none` + `app.schema.guard.mode=fail`). Các thay đổi schema được thực hiện qua `scripts/db_migrate.py` kèm sao lưu và `MANIFEST.sha256`.
+- **An toàn thanh toán:** `payment.sepay.webhook.mode` mặc định là `disabled` và `payment.sepay.real-payment-verified=false`. Không lưu khóa bí mật webhook hay mật khẩu DB vào mã nguồn/Git.
 
 ---
 
-## ✍️ Tác Giả & Liên Hệ
+## 🧪 Kiểm Thử Tự Động
 
-* **Tác giả**: Phạm Danh
-* **GitHub**: [@danhpham28104](https://github.com/danhpham28104)
-* **Project Repository**: [LaptopStore_DATN](https://github.com/danhpham28104/LaptopStore)
+- **Chạy toàn bộ hồi quy H2 (không cần MySQL):**
+  ```powershell
+  cd D:\LaptopStore
+  .\mvnw.cmd test
+  ```
+- **Chạy kiểm thử MySQL 8 InnoDB cô lập (trên `laptopstore_presentation_test`):**
+  ```powershell
+  .\mvnw.cmd test "-Dtest=MySqlPresentationIsolatedOptInTest" `
+    "-Dit.presentation.mysql.url=jdbc:mysql://127.0.0.1:3306/laptopstore_presentation_test" `
+    "-Dit.presentation.mysql.user=laptopstore_pres_user" `
+    "-Dit.presentation.mysql.password=<MAT_KHAU_CUC_BO>"
+  ```
 
 ---
 
-## 📄 Giấy Phép (License)
+## 🌐 Một Số Đường Dẫn Chính
 
-Dự án được phát triển phục vụ mục đích học tập, nghiên cứu và Đồ án Tốt nghiệp / Portfolio cá nhân. Tự do tham khảo và phát triển thêm!
+| Nhóm | Đường dẫn | Mô tả |
+|---|---|---|
+| **Khách hàng** | `/`, `/products`, `/product/{id}`, `/compare` | Trang chủ, tìm kiếm/lọc, chi tiết biến thể, so sánh |
+| **Ví & Mua hàng** | `/vouchers`, `/cart`, `/checkout`, `/checkout/buy-now` | Kho/ví voucher, giỏ hàng, Smart Voucher, đặt hàng |
+| **OTP & Thanh toán** | `/otp/verify`, `/checkout/sepay`, `/orders/{id}` | Xác thực OTP, trang QR thanh toán, chi tiết & hủy đơn |
+| **AI Chatbot** | `POST /api/ai/chat` | Hỏi đáp & gợi ý sản phẩm qua RAG Microservice |
+| **Quản trị** | `/admin`, `/admin/orders`, `/admin/promotions`, `/admin/vouchers`, `/admin/reconciliation`, `/admin/analytics/overview`, `/admin/assistant` | Dashboard, đơn hàng, khuyến mãi, phát voucher, đối soát, BI & trợ lý AI |
+
+---
+
+## ✍️ Tác Giả
+
+- **Tác giả:** Phạm Danh
+- **GitHub:** [@danhpham28104](https://github.com/danhpham28104)
+- **Repository:** [LaptopStore_DATN](https://github.com/danhpham28104/LaptopStore_DATN)
