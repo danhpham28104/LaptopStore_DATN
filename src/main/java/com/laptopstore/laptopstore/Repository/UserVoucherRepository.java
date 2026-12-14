@@ -12,8 +12,16 @@ import java.util.List;
 @Repository
 public interface UserVoucherRepository extends JpaRepository<UserVoucher, Long> {
 
-    @Query("SELECT uv FROM UserVoucher uv JOIN FETCH uv.voucher WHERE uv.user.id = :userId ORDER BY uv.assignedAt ASC, uv.id ASC")
+    @Query("SELECT uv FROM UserVoucher uv JOIN FETCH uv.voucher WHERE uv.user.id = :userId ORDER BY uv.assignedAt DESC, uv.id DESC")
     List<UserVoucher> findAllByUserIdWithVoucher(@Param("userId") Long userId);
+
+    @Query("SELECT uv FROM UserVoucher uv JOIN FETCH uv.user WHERE uv.voucher.id = :voucherId ORDER BY uv.assignedAt DESC, uv.id DESC")
+    List<UserVoucher> findAllByVoucherIdWithUser(@Param("voucherId") Long voucherId);
+
+    @Query("SELECT uv.voucher.id, COUNT(uv) FROM UserVoucher uv GROUP BY uv.voucher.id")
+    List<Object[]> countGroupedByVoucherId();
+
+    long countByVoucher_Id(Long voucherId);
 
     boolean existsByUser_IdAndVoucher_Id(Long userId, Long voucherId);
 

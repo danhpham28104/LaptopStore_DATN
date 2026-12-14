@@ -82,6 +82,9 @@ public class SecurityConfig {
                 .requestMatchers("/admin/export/orders", "/admin/export/revenue").hasAnyRole("ADMIN", "SALE")
                 .requestMatchers("/admin/export/**").hasAnyRole("ADMIN", "SALE", "WAREHOUSE")
 
+                // ─── PHÁT VOUCHER VÀO VÍ KHÁCH HÀNG: chỉ ADMIN (đặt trước luật /admin/vouchers/** của SALE) ───
+                .requestMatchers("/admin/api/vouchers", "/admin/api/vouchers/**").hasRole("ADMIN")
+
                 // ─── ADMIN + SALE (Đơn hàng, Đổi trả, Voucher, Review) ───
                 .requestMatchers("/admin/orders/**").hasAnyRole("ADMIN", "SALE")
                 .requestMatchers("/admin/returns/**").hasAnyRole("ADMIN", "SALE")

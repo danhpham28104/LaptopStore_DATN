@@ -81,6 +81,12 @@
                 <i class="bi bi-inbox" style="font-size:1.5rem;display:block;margin-bottom:6px;"></i>
                 Bạn chưa có voucher nào
               </div>
+
+              <div class="pt-2 mt-2 border-top text-center">
+                <a th:href="@{/vouchers}" class="btn btn-outline-primary btn-sm w-100">
+                  <i class="bi bi-wallet2 me-1"></i>Ví Voucher &amp; Nhận thêm mã
+                </a>
+              </div>
             </div>
           </div>
 
@@ -132,6 +138,9 @@
                   </a>
                   <a th:href="@{/orders}" class="dropdown-item d-flex align-items-center gap-2">
                     <i class="bi bi-bag-check" style="color:var(--primary);"></i>Đơn hàng của tôi
+                  </a>
+                  <a th:href="@{/vouchers#my-vouchers}" class="dropdown-item d-flex align-items-center gap-2">
+                    <i class="bi bi-ticket-perforated" style="color:var(--primary);"></i>Voucher của tôi
                   </a>
                   <!-- Admin link nếu có quyền -->
                   <a th:href="@{/admin}" class="dropdown-item d-flex align-items-center gap-2"
@@ -218,6 +227,12 @@
             </a>
           </li>
           <li>
+            <a th:href="@{/vouchers}"
+               th:classappend="${currentUri != null and currentUri.startsWith('/vouchers')} ? 'active' : ''">
+              <i class="bi bi-ticket-perforated d-xl-none"></i> Kho Voucher
+            </a>
+          </li>
+          <li>
             <a th:href="@{/wishlist}"
                th:classappend="${currentUri != null and currentUri.startsWith('/wishlist')} ? 'active' : ''">
               <i class="bi bi-heart d-xl-none"></i> Yêu thích
@@ -281,6 +296,9 @@
           </a>
           <a th:href="@{/products/compare}" class="mobile-nav-link">
             <i class="bi bi-arrow-left-right"></i> So sánh Laptop
+          </a>
+          <a th:href="@{/vouchers}" class="mobile-nav-link">
+            <i class="bi bi-ticket-perforated"></i> Kho Voucher
           </a>
           <a th:href="@{/wishlist}" class="mobile-nav-link">
             <i class="bi bi-heart"></i> Yêu thích

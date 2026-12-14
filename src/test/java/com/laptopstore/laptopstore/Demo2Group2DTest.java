@@ -259,6 +259,6 @@ class Demo2Group2DTest {
                         .param("orderId", order.getId().toString())
                         .param("outcome", "SUCCESS"))
                 .andExpect(status().isForbidden())
-                .andExpect(content().string(containsString("demo-test")));
+                .andExpect(content().string(containsString("chưa khả dụng")));
     }
 }

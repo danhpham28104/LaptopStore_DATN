@@ -2,6 +2,7 @@ package com.laptopstore.laptopstore.Controller;
 
 import com.laptopstore.laptopstore.Service.BrandService;
 import com.laptopstore.laptopstore.Service.VoucherService;
+import com.laptopstore.laptopstore.Service.VoucherWalletService;
 import com.laptopstore.laptopstore.entity.Voucher;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -23,12 +24,16 @@ public class AdminVoucherController {
     @Autowired
     private BrandService brandService;
 
+    @Autowired
+    private VoucherWalletService voucherWalletService;
+
     /** 🔹 Danh sách voucher */
     @GetMapping
     public String listVouchers(Model model) {
         List<Voucher> vouchers = voucherService.getAll();
         model.addAttribute("vouchers", vouchers);
         model.addAttribute("brands", brandService.getAllBrands());
+        model.addAttribute("recipientCounts", voucherWalletService.getRecipientCountsByVoucherId());
         model.addAttribute("pageTitle", "Quản lý Voucher - LaptopStore Admin");
         model.addAttribute("active", "vouchers");
         return "admin/vouchers";
