@@ -32,8 +32,11 @@ public class CheckoutController {
     @Autowired private UserRepository userRepository;
     @Autowired private AddressService addressService;
     @Autowired private PaymentService paymentService;
+    @Autowired private ReferenceQrGenerator referenceQrGenerator;
     @Autowired private com.laptopstore.laptopstore.Service.OnlinePaymentGate onlinePaymentGate;
     @Autowired private com.laptopstore.laptopstore.Service.AnalyticsEventService analyticsEventService;
+    @Autowired private VoucherService voucherService;
+    @Autowired private CheckoutVoucherPreferenceService checkoutVoucherPreferenceService;
 
     /**  Trang checkout chính — thanh toán toàn giỏ hàng */
     @GetMapping
@@ -68,6 +71,22 @@ public class CheckoutController {
         model.addAttribute("user", user);
         model.addAttribute("cart", cart);
         model.addAttribute("expectedSubtotal", cart.getSubtotal());
+
+        // [DEMO-5C-1A] Đánh giá voucher tối ưu từ 2 nguồn (Đã sở hữu + Công khai) và giữ lựa chọn thủ công nếu có
+        java.util.List<VoucherService.ProductLine> voucherLines = buildCartVoucherLines(cart);
+        String cartCtxKey = CheckoutVoucherPreferenceService.cartContextKey(cart.getId());
+        CheckoutVoucherPreferenceService.Preference pref =
+                checkoutVoucherPreferenceService.get(request.getSession(false), user.getId(), cartCtxKey);
+        VoucherService.CheckoutVoucherSummary voucherSummary =
+                voucherService.evaluateForCheckout(user, voucherLines, pref);
+        BigDecimal initialVoucherDiscount = voucherSummary.activeOption() != null
+                ? voucherSummary.activeOption().actualDiscount() : BigDecimal.ZERO;
+        BigDecimal initialFinalTotal = voucherSummary.activeOption() != null
+                ? voucherSummary.activeOption().finalTotal() : cart.getSubtotal();
+        model.addAttribute("voucherSummary", voucherSummary);
+        model.addAttribute("initialVoucherDiscount", initialVoucherDiscount);
+        model.addAttribute("initialFinalTotal", initialFinalTotal);
+
         // [DEMO-4F-A] Ảnh chụp đúng nội dung đang hiển thị; form gửi lại token này khi đặt hàng
         com.laptopstore.laptopstore.dto.CheckoutSnapshot snapshot =
                 checkoutSnapshotService.create(request.getSession(), user, cart);
@@ -170,6 +189,22 @@ public class CheckoutController {
         model.addAttribute("brand", product.getBrand());
         model.addAttribute("onlinePaymentMode", onlinePaymentGate.mode().name());
         model.addAttribute("pageTitle", "Mua ngay – " + product.getName());
+
+        // [DEMO-5C-1A] Đánh giá voucher tối ưu cho phiên Mua ngay
+        java.util.List<VoucherService.ProductLine> buyNowLines = List.of(
+                new VoucherService.ProductLine(product, quantity, quote.effectivePrice()));
+        String buyNowCtxKey = CheckoutVoucherPreferenceService.buyNowContextKey(productId, variantId, quantity);
+        CheckoutVoucherPreferenceService.Preference pref =
+                checkoutVoucherPreferenceService.get(request.getSession(false), user.getId(), buyNowCtxKey);
+        VoucherService.CheckoutVoucherSummary voucherSummary =
+                voucherService.evaluateForCheckout(user, buyNowLines, pref);
+        BigDecimal initialVoucherDiscount = voucherSummary.activeOption() != null
+                ? voucherSummary.activeOption().actualDiscount() : BigDecimal.ZERO;
+        BigDecimal initialFinalTotal = voucherSummary.activeOption() != null
+                ? voucherSummary.activeOption().finalTotal() : quote.effectivePrice().multiply(BigDecimal.valueOf(quantity));
+        model.addAttribute("voucherSummary", voucherSummary);
+        model.addAttribute("initialVoucherDiscount", initialVoucherDiscount);
+        model.addAttribute("initialFinalTotal", initialFinalTotal);
 
         return "checkout_buynow";
     }
@@ -336,6 +371,18 @@ public class CheckoutController {
             return replayedRedirect(order, redirectAttributes);
         }
 
+        // [DEMO-5C-1A] Xóa lựa chọn voucher tạm của ngữ cảnh vừa đặt đơn thành công
+        if (productId != null) {
+            checkoutVoucherPreferenceService.clear(
+                    request.getSession(false), user.getId(),
+                    CheckoutVoucherPreferenceService.buyNowContextKey(productId, variantId, quantity));
+        } else {
+            Cart placedCart = cartService.getOrCreateCart(user);
+            checkoutVoucherPreferenceService.clear(
+                    request.getSession(false), user.getId(),
+                    CheckoutVoucherPreferenceService.cartContextKey(placedCart.getId()));
+        }
+
         // 🔹 Track ORDER_CREATED event
         String sessionId = com.laptopstore.laptopstore.Service.AnalyticsEventService.extractSessionId(request);
         analyticsEventService.trackOrderCreated(sessionId, user.getId(), order.getId(),
@@ -351,6 +398,24 @@ public class CheckoutController {
         return "redirect:/otp/verify?orderId=" + order.getId();
     }
 
+
+    private java.util.List<VoucherService.ProductLine> buildCartVoucherLines(Cart cart) {
+        if (cart == null || cart.getItems() == null || cart.getItems().isEmpty()) {
+            return List.of();
+        }
+        java.util.Map<Long, com.laptopstore.laptopstore.dto.PriceQuote> quotes =
+                pricingService.quoteAll(cart.getItems().stream().map(CartItem::getProduct).toList());
+        java.util.List<VoucherService.ProductLine> lines = new java.util.ArrayList<>();
+        for (CartItem ci : cart.getItems()) {
+            if (ci != null && ci.getProduct() != null && ci.getQuantity() > 0) {
+                BigDecimal unitPrice = quotes.containsKey(ci.getProduct().getId())
+                        ? quotes.get(ci.getProduct().getId()).effectivePrice()
+                        : ci.getProduct().getFinalPrice();
+                lines.add(new VoucherService.ProductLine(ci.getProduct(), ci.getQuantity(), unitPrice));
+            }
+        }
+        return lines;
+    }
 
     /** Trang của đơn đã tạo từ đúng yêu cầu này; {@code null} nếu chưa có. Khóa đã dùng cho nội dung khác → từ chối, không mời đặt thêm. */
     private String replayRedirect(User user, Long productId, String idempotencyKey, String requestHash, RedirectAttributes ra) {
@@ -420,16 +485,24 @@ public class CheckoutController {
             orderService.saveOrder(order);
         }
 
+        boolean demoEnabled = paymentService.isDemoPaymentEnabled();
         model.addAttribute("order", order);
         model.addAttribute("paymentView", view);
         model.addAttribute("qrUrl", qrUrl);
         model.addAttribute("remainingSeconds", Math.max(0L, java.time.Duration.between(java.time.LocalDateTime.now(), order.getPaymentDeadline()).getSeconds()));
-        model.addAttribute("demoPaymentEnabled", paymentService.isDemoPaymentEnabled());
+        model.addAttribute("paymentDeadlineText", order.getPaymentDeadline() != null
+                ? order.getPaymentDeadline().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))
+                : "");
+        model.addAttribute("demoPaymentEnabled", demoEnabled);
         if (qrUrl != null) {
             model.addAttribute("bankCode", paymentService.getBankCode());
             model.addAttribute("vaAccount", paymentService.getVaAccount());
+        } else if (demoEnabled) {
+            String refPayload = referenceQrGenerator.buildReferencePayload(order.getOrderCode(), view.total());
+            model.addAttribute("simulatedQrPayload", refPayload);
+            model.addAttribute("simulatedQrDataUri", referenceQrGenerator.generateSvgDataUri(refPayload));
         }
-        model.addAttribute("pageTitle", "Thanh toán SePay – " + order.getOrderCode());
+        model.addAttribute("pageTitle", "Thanh toán – " + order.getOrderCode());
 
         return "payment_sepay";
     }

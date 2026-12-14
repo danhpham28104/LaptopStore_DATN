@@ -209,7 +209,7 @@
                         </div>
                     </div>
                     <div class="col-md-6">
-                        <div class="text-uppercase text-muted fw-bold fs-8 mb-1">Giá vốn, lợi nhuận & mô phỏng</div>
+                        <div class="text-uppercase text-muted fw-bold fs-8 mb-1">Giá vốn &amp; lợi nhuận</div>
                         <div class="metric-line">
                             <span class="text-muted">Doanh thu có giá vốn</span>
                             <strong id="smCostedNet">Chưa đủ dữ liệu</strong>
@@ -227,10 +227,8 @@
                             <strong id="smMissingUnits">0 máy</strong>
                         </div>
                         <div class="metric-line">
-                            <span class="text-muted">
-                                SePay Demo <span class="badge bg-warning text-dark ms-1">Mô phỏng</span>
-                            </span>
-                            <strong class="text-warning-emphasis" id="smSimulated">0 ₫ (0 đơn)</strong>
+                            <span class="text-muted">Thanh toán trực tuyến</span>
+                            <strong class="text-primary" id="smSimulated">0 ₫ (0 đơn)</strong>
                         </div>
                         <div class="metric-line">
                             <span class="text-muted">Đã hoàn trả (ngoài doanh thu)</span>
@@ -543,7 +541,7 @@
             warnBanner.innerHTML = `<i class="bi bi-exclamation-triangle-fill me-2"></i><strong>Cảnh báo thiếu dữ liệu giá vốn (Độ phủ ${formatPercentNullable(summary.costCoveragePercent)}):</strong> Lợi nhuận gộp <strong>${formatVNDNullable(summary.grossProfit)}</strong> chỉ phản ánh phần doanh thu có giá vốn (<strong>${formatVNDNullable(summary.costedNetRevenue)}</strong> / <strong>${formatVND(summary.netRevenue)}</strong>), KHÔNG phải lợi nhuận của toàn bộ doanh thu. Còn <strong>${summary.unitsMissingCost}</strong> máy chưa có giá vốn${missingNames}.`;
         } else if (status === 'ESTIMATED') {
             warnBanner.className = 'alert alert-info mb-3 py-2 px-3 small';
-            warnBanner.innerHTML = `<i class="bi bi-info-circle-fill me-2"></i><strong>Lợi nhuận ước tính (ESTIMATED):</strong> Một phần đơn cũ chưa có giá vốn chốt (<code>unit_cost</code>) nên hệ thống đang ước tính theo giá nhập hiện hành.`;
+            warnBanner.innerHTML = `<i class="bi bi-info-circle-fill me-2"></i><strong>Lợi nhuận ước tính:</strong> Một số đơn hàng cũ chưa lưu giá vốn lúc xuất kho nên hệ thống đang ước tính theo giá nhập hiện hành.`;
         } else if (status === 'NO_DATA') {
             warnBanner.className = 'alert alert-danger mb-3 py-2 px-3 small';
             warnBanner.innerHTML = `<i class="bi bi-exclamation-octagon-fill me-2"></i><strong>Chưa có dữ liệu giá vốn:</strong> Các sản phẩm bán trong kỳ chưa có giá nhập nên lợi nhuận gộp hiển thị "Chưa đủ dữ liệu" (không tự coi giá vốn = 0).`;
@@ -552,13 +550,8 @@
             warnBanner.innerHTML = '';
         }
 
-        if (summary.simulatedPaymentOrders > 0 || Number(summary.simulatedPaymentRevenue || 0) > 0) {
-            simBanner.className = 'alert alert-warning mb-3 py-2 px-3 small';
-            simBanner.innerHTML = `<i class="bi bi-cone-striped me-2"></i><strong>Lưu ý thanh toán SePay Demo (Mô phỏng):</strong> Trong kỳ có <strong>${summary.simulatedPaymentOrders}</strong> đơn (${formatVND(summary.simulatedPaymentRevenue)}) thanh toán qua chế độ <strong>Mô phỏng Demo</strong> — đây không phải giao dịch chuyển khoản tiền thật.`;
-        } else {
-            simBanner.className = 'alert alert-info d-none mb-3 py-2 px-3 small';
-            simBanner.innerHTML = '';
-        }
+        simBanner.className = 'alert alert-info d-none mb-3 py-2 px-3 small';
+        simBanner.innerHTML = '';
     }
 
     function renderSalesSummaryDetails(s) {
@@ -721,7 +714,7 @@
 
         const labelNames = {
             COD: 'Thanh toán khi nhận hàng (COD)',
-            SEPAY: (summary.simulatedPaymentOrders > 0 ? 'SePay (Mô phỏng Demo)' : 'Chuyển khoản SePay'),
+            SEPAY: 'Chuyển khoản SePay',
             QR_CODE: 'Chuyển khoản QR',
             UNKNOWN: 'Khác'
         };

@@ -1,0 +1,173 @@
+body {
+    background-color: #f6f7fb;
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+}
+
+.promo-page {
+    padding: 0 20px 32px;
+    max-width: 1440px;
+}
+
+@media (max-width: 991.98px) {
+    .promo-page {
+        padding: 0 0 28px;
+    }
+}
+
+.promo-policy-card {
+    background: #fff8eb;
+    border: 1px solid #f7d99c;
+    border-radius: 10px;
+    padding: 12px 16px;
+    font-size: 0.9rem;
+}
+
+.promo-status-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.promo-status-pills .btn {
+    border-radius: 999px;
+    font-size: 0.84rem;
+}
+
+.promo-status-pills .btn.active {
+    background-color: #d70018;
+    border-color: #d70018;
+    color: #fff;
+}
+
+.scope-selector {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+}
+
+@media (max-width: 767.98px) {
+    .scope-selector {
+        grid-template-columns: 1fr;
+    }
+}
+
+.scope-option {
+    border: 1.5px solid #dee2e6;
+    border-radius: 10px;
+    padding: 10px 12px;
+    cursor: pointer;
+    background: #fff;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+}
+
+.scope-option:hover {
+    border-color: #d70018;
+}
+
+.scope-option.active {
+    border-color: #d70018;
+    background: #fff5f6;
+}
+
+.scope-option input[type="radio"] {
+    margin-top: 3px;
+    accent-color: #d70018;
+}
+
+.selected-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-height: 34px;
+    padding: 6px 8px;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    background: #fafafa;
+}
+
+.promo-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: #eef2ff;
+    color: #1e3a8a;
+    border: 1px solid #c7d2fe;
+    border-radius: 999px;
+    padding: 3px 10px;
+    font-size: 0.82rem;
+    max-width: 100%;
+}
+
+.promo-chip span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.promo-chip button {
+    border: 0;
+    background: transparent;
+    color: #1e3a8a;
+    font-weight: 700;
+    line-height: 1;
+    padding: 0 2px;
+    cursor: pointer;
+}
+
+.catalog-product-list {
+    max-height: 270px;
+    overflow-y: auto;
+    border: 1px solid #dee2e6;
+    border-radius: 8px;
+    background: #fff;
+}
+
+.catalog-product-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 8px 12px;
+    border-bottom: 1px solid #f1f3f5;
+    cursor: pointer;
+}
+
+.catalog-product-row:last-child {
+    border-bottom: 0;
+}
+
+.catalog-product-row:hover {
+    background: #f8f9fa;
+}
+
+.promo-preview-box {
+    border: 1px solid #dee2e6;
+    border-radius: 10px;
+    padding: 12px;
+    background: #fcfcfd;
+}
+
+.promo-preview-table-wrap {
+    max-height: 260px;
+    overflow-y: auto;
+}
+
+.promo-badge-DRAFT { background-color: #e9ecef; color: #495057; }
+.promo-badge-SCHEDULED { background-color: #cff4fc; color: #055160; }
+.promo-badge-ACTIVE { background-color: #d1e7dd; color: #0f5132; }
+.promo-badge-PAUSED { background-color: #fff3cd; color: #664d03; }
+.promo-badge-EXPIRED { background-color: #f8d7da; color: #842029; }
+.promo-badge-EXHAUSTED { background-color: #e2d9f3; color: #432874; }
+
+.promo-actions-cell {
+    min-width: 210px;
+}
+
+.field-error-text {
+    color: #dc3545;
+    font-size: 0.82rem;
+    margin-top: 4px;
+    min-height: 1em;
+}

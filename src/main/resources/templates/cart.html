@@ -121,14 +121,14 @@
                 <!-- Unit price (mobile) -->
                 <div class="cart-item-price mt-1 d-lg-none"
                      th:if="${item.product != null}"
-                     th:text="${#numbers.formatDecimal(item.unitPriceAtAdd != null and item.unitPriceAtAdd > 0 ? item.unitPriceAtAdd : item.product.price, 0, 'COMMA', 0, 'POINT')} + ' ₫'">0 ₫</div>
+                     th:text="${#numbers.formatDecimal(item.unitPriceAtAdd != null and item.unitPriceAtAdd > 0 ? item.unitPriceAtAdd : item.product.price, 0, 'POINT', 0, 'COMMA')} + ' ₫'">0 ₫</div>
               </div>
 
               <!-- Unit price (desktop) -->
               <div class="cart-item-price d-none d-lg-block"
                    style="min-width:110px;text-align:right;"
                    th:if="${item.product != null}"
-                   th:text="${#numbers.formatDecimal(item.unitPriceAtAdd != null and item.unitPriceAtAdd > 0 ? item.unitPriceAtAdd : item.product.price, 0, 'COMMA', 0, 'POINT')} + ' ₫'">0 ₫</div>
+                   th:text="${#numbers.formatDecimal(item.unitPriceAtAdd != null and item.unitPriceAtAdd > 0 ? item.unitPriceAtAdd : item.product.price, 0, 'POINT', 0, 'COMMA')} + ' ₫'">0 ₫</div>
 
               <!-- Quantity control -->
               <div>
@@ -154,7 +154,7 @@
               <!-- Subtotal -->
               <div class="cart-item-subtotal d-none d-md-block"
                    th:if="${item.product != null}"
-                   th:text="${#numbers.formatDecimal(item.lineTotal != null and item.lineTotal > 0 ? item.lineTotal : (item.product.price.multiply(T(java.math.BigDecimal).valueOf(item.quantity * 1L))), 0, 'COMMA', 0, 'POINT')} + ' ₫'">0 ₫</div>
+                   th:text="${#numbers.formatDecimal(item.lineTotal != null and item.lineTotal > 0 ? item.lineTotal : (item.product.price.multiply(T(java.math.BigDecimal).valueOf(item.quantity * 1L))), 0, 'POINT', 0, 'COMMA')} + ' ₫'">0 ₫</div>
 
               <!-- Delete button -->
               <div>
@@ -187,7 +187,7 @@
 
               <div class="summary-row">
                 <span>Tạm tính (<span id="summarySelectedCount" th:text="${#lists.size(items)}">0</span> SP)</span>
-                <span id="summarySubtotal" th:text="${#numbers.formatDecimal(cart.subtotal, 0, 'COMMA', 0, 'POINT')} + ' ₫'">0 ₫</span>
+                <span id="summarySubtotal" th:text="${#numbers.formatDecimal(cart.subtotal, 0, 'POINT', 0, 'COMMA')} + ' ₫'">0 ₫</span>
               </div>
 
               <div class="summary-row">
@@ -198,12 +198,12 @@
               <div class="summary-row" th:if="${cart.discount != null and cart.discount.compareTo(T(java.math.BigDecimal).ZERO) > 0}">
                 <span>Giảm giá</span>
                 <span style="color:var(--primary);"
-                      th:text="'–' + ${#numbers.formatDecimal(cart.discount, 0, 'COMMA', 0, 'POINT')} + ' ₫'">–0 ₫</span>
+                      th:text="'–' + ${#numbers.formatDecimal(cart.discount, 0, 'POINT', 0, 'COMMA')} + ' ₫'">–0 ₫</span>
               </div>
 
               <div class="summary-total">
                 <span>Tổng cộng</span>
-                <span id="summaryTotal" th:text="${#numbers.formatDecimal(cart.total, 0, 'COMMA', 0, 'POINT')} + ' ₫'">0 ₫</span>
+                <span id="summaryTotal" th:text="${#numbers.formatDecimal(cart.total, 0, 'POINT', 0, 'COMMA')} + ' ₫'">0 ₫</span>
               </div>
 
               <a th:href="@{/checkout}" id="btnCheckout" class="btn-checkout">

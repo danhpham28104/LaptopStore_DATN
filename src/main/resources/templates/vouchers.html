@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta th:if="${_csrf != null}" name="_csrf" th:content="${_csrf.token}">
+  <meta th:if="${_csrf != null}" name="_csrf_header" th:content="${_csrf.headerName}">
+  <title>Kho Voucher &amp; Ưu đãi - LaptopStore</title>
+
+  <link th:href="@{/images/favicon.png}" rel="icon">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+  <link th:href="@{/css/bootstrap.min.css}" rel="stylesheet">
+  <link th:href="@{/css/main.css}" rel="stylesheet">
+  <link th:href="@{/css/style.css}" rel="stylesheet">
+
+  <style>
+    .voucher-hero {
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 60%, #b91c1c 100%);
+      color: #fff;
+      border-radius: 16px;
+      padding: 24px;
+    }
+    .voucher-item-card {
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 18px;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .voucher-item-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08);
+    }
+    .voucher-item-disabled {
+      opacity: 0.78;
+      background: #f8fafc;
+    }
+    .voucher-code-pill {
+      display: inline-block;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-weight: 700;
+      font-size: 0.92rem;
+      letter-spacing: 0.4px;
+      padding: 4px 10px;
+      border-radius: 8px;
+      background: #fef2f2;
+      color: #b91c1c;
+      border: 1px dashed #fca5a5;
+      word-break: break-all;
+    }
+    .voucher-section-title {
+      font-size: 1.2rem;
+      font-weight: 700;
+      color: #0f172a;
+    }
+  </style>
+</head>
+<body>
+
+<div th:replace="~{fragments/header :: siteHeader}"></div>
+
+<main class="main py-4">
+  <div class="container-fluid container-xl">
+
+    <!-- Banner & Tìm kiếm -->
+    <div class="voucher-hero mb-4">
+      <div class="row align-items-center g-3">
+        <div class="col-lg-7">
+          <h1 class="h3 fw-bold mb-2 text-white">
+            <i class="bi bi-ticket-perforated-fill me-2"></i>Kho Voucher &amp; Ưu đãi
+          </h1>
+          <p class="mb-0 text-white-50 small">
+            Quản lý voucher trong ví tài khoản, nhận các mã ưu đãi có giới hạn và áp dụng tự động mức giảm tốt nhất khi thanh toán.
+          </p>
+        </div>
+        <div class="col-lg-5">
+          <form th:action="@{/vouchers}" method="get" class="d-flex gap-2">
+            <input type="text" name="q" class="form-control"
+                   placeholder="Tìm theo mã, mô tả hoặc thương hiệu..."
+                   th:value="${voucherSearchQuery}">
+            <button type="submit" class="btn btn-light fw-semibold text-nowrap">
+              <i class="bi bi-search me-1"></i>Tìm
+            </button>
+            <a th:if="${voucherSearchQuery != null and !voucherSearchQuery.isEmpty()}"
+               th:href="@{/vouchers}" class="btn btn-outline-light text-nowrap">Xóa lọc</a>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <!-- Thông báo phản hồi thao tác nhận mã -->
+    <div id="voucherPageFeedback" class="d-none" role="alert"></div>
+
+    <!-- 1. VOUCHER CỦA TÔI -->
+    <section id="my-vouchers" class="mb-5">
+      <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+        <h2 class="voucher-section-title mb-0">
+          <i class="bi bi-wallet2 text-primary me-2"></i>Voucher của tôi
+          <span class="badge bg-primary rounded-pill ms-1" id="myVouchersCount"
+                th:text="${#lists.size(voucherCenter.myVouchers)}">0</span>
+        </h2>
+        <a th:href="@{/cart}" class="btn btn-outline-primary btn-sm">
+          <i class="bi bi-cart3 me-1"></i>Đến giỏ hàng áp dụng
+        </a>
+      </div>
+
+      <!-- Chưa đăng nhập -->
+      <div th:if="${!voucherCenter.authenticated}" class="card border-0 shadow-sm">
+        <div class="card-body d-flex flex-wrap align-items-center justify-content-between gap-3 p-4">
+          <div>
+            <h3 class="h6 fw-bold mb-1">Đăng nhập để xem ví Voucher của bạn</h3>
+            <p class="small text-muted mb-0">
+              Xem các mã giảm giá đã lưu hoặc được tặng riêng cho tài khoản của bạn và sử dụng tự động khi đặt hàng.
+            </p>
+          </div>
+          <div class="d-flex gap-2">
+            <a th:href="@{/login}" class="btn btn-primary btn-sm">
+              <i class="bi bi-box-arrow-in-right me-1"></i>Đăng nhập
+            </a>
+            <a th:href="@{/register}" class="btn btn-outline-primary btn-sm">Đăng ký</a>
+          </div>
+        </div>
+      </div>
+
+      <!-- Đã đăng nhập -->
+      <div th:if="${voucherCenter.authenticated}">
+        <div id="myVouchersEmpty"
+             th:classappend="${!#lists.isEmpty(voucherCenter.myVouchers)} ? 'd-none' : ''"
+             class="card border-0 bg-light text-center p-4">
+          <i class="bi bi-wallet2 text-muted fs-2 mb-2"></i>
+          <p class="mb-1 fw-semibold text-dark">Ví voucher của bạn hiện chưa có mã nào</p>
+          <p class="small text-muted mb-0">Bạn có thể bấm “Nhận mã” ở mục bên dưới hoặc sử dụng ngay các ưu đãi công khai tại trang thanh toán.</p>
+        </div>
+
+        <div class="row g-3" id="myVouchersGrid">
+          <div class="col-12 col-md-6 col-xl-4" th:each="card : ${voucherCenter.myVouchers}">
+            <div class="voucher-item-card h-100 d-flex flex-column justify-content-between"
+                 th:classappend="${!card.usable} ? ' voucher-item-disabled' : ''"
+                 th:attr="data-voucher-code=${card.code}">
+              <div>
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                  <span class="voucher-code-pill" th:text="${card.code}">CODE</span>
+                  <div class="d-flex flex-wrap gap-1">
+                    <span class="badge bg-primary text-white">Đã sở hữu</span>
+                    <span class="badge bg-dark text-white" th:if="${card.visibility == 'PRIVATE'}">Dành riêng cho bạn</span>
+                    <span class="badge"
+                          th:classappend="${card.usable} ? 'bg-success-subtle text-success-emphasis border border-success-subtle' : 'bg-secondary-subtle text-secondary-emphasis'"
+                          th:text="${card.statusLabel}">Đang áp dụng</span>
+                  </div>
+                </div>
+
+                <div class="fs-5 fw-bold text-danger mb-1" th:text="${card.discountLabel}">Giảm 10%</div>
+                <p class="small text-muted mb-2" th:if="${card.description != null and !card.description.isEmpty()}"
+                   th:text="${card.description}"></p>
+
+                <ul class="list-unstyled small text-secondary mb-3 voucher-cond-list">
+                  <li class="d-flex align-items-start gap-2 mb-1" th:if="${card.maxDiscountText != 'Không áp dụng'}">
+                    <i class="bi bi-shield-check text-primary flex-shrink-0"></i>
+                    <span>Giảm tối đa: <strong class="text-dark" th:text="${card.maxDiscountText}"></strong></span>
+                  </li>
+                  <li class="d-flex align-items-start gap-2 mb-1">
+                    <i class="bi bi-bag-check text-primary flex-shrink-0"></i>
+                    <span>Đơn tối thiểu: <strong class="text-dark" th:text="${card.minOrderText}"></strong></span>
+                  </li>
+                  <li class="d-flex align-items-start gap-2 mb-1">
+                    <i class="bi bi-laptop text-primary flex-shrink-0"></i>
+                    <span>Áp dụng: <strong class="text-dark" th:text="${card.brandName}"></strong></span>
+                  </li>
+                  <li class="d-flex align-items-start gap-2 mb-1">
+                    <i class="bi bi-person-check text-primary flex-shrink-0"></i>
+                    <span>Giới hạn dùng: <strong class="text-dark" th:text="${card.usageLimitText}"></strong></span>
+                  </li>
+                  <li class="d-flex align-items-start gap-2 mb-1">
+                    <i class="bi bi-calendar-event text-primary flex-shrink-0"></i>
+                    <span>Thời hạn: <strong class="text-dark" th:text="${card.validityText}"></strong></span>
+                  </li>
+                  <li class="d-flex align-items-start gap-2 mb-1" th:if="${card.assignedAtText != null}">
+                    <i class="bi bi-clock-history text-primary flex-shrink-0"></i>
+                    <span>Lưu vào ví lúc: <strong class="text-dark" th:text="${card.assignedAtText}"></strong></span>
+                  </li>
+                </ul>
+              </div>
+
+              <div class="d-flex flex-wrap gap-2 pt-2 border-top">
+                <button type="button" class="btn btn-outline-secondary btn-sm flex-grow-1"
+                        th:attr="data-copy-code=${card.code}">Sao chép mã</button>
+                <a th:if="${card.usable}" th:href="@{/cart}" class="btn btn-primary btn-sm flex-grow-1">Dùng ngay</a>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. VOUCHER CẦN NHẬN VÀO VÍ -->
+    <section id="claimable-vouchers" class="mb-5">
+      <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+        <h2 class="voucher-section-title mb-0">
+          <i class="bi bi-gift text-danger me-2"></i>Nhận mã ưu đãi vào ví
+          <span class="badge bg-danger rounded-pill ms-1" th:text="${#lists.size(voucherCenter.claimableVouchers)}">0</span>
+        </h2>
+        <span class="small text-muted">Lưu mã về ví trước khi thanh toán để hệ thống tự động áp dụng.</span>
+      </div>
+
+      <div th:if="${#lists.isEmpty(voucherCenter.claimableVouchers)}" class="card border-0 bg-light text-center p-4">
+        <p class="small text-muted mb-0">Hiện chưa có chương trình nhận mã ưu đãi nào phù hợp.</p>
+      </div>
+
+      <div class="row g-3" th:if="${!#lists.isEmpty(voucherCenter.claimableVouchers)}">
+        <div class="col-12 col-md-6 col-xl-4" th:each="card : ${voucherCenter.claimableVouchers}">
+          <div class="voucher-item-card h-100 d-flex flex-column justify-content-between"
+               th:classappend="${!card.usable and !card.owned} ? ' voucher-item-disabled' : ''"
+               th:attr="data-claim-card-id=${card.id}">
+            <div>
+              <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                <span class="voucher-code-pill" th:text="${card.code}">CODE</span>
+                <div class="d-flex flex-wrap gap-1">
+                  <span class="badge" data-voucher-source-badge
+                        th:classappend="${card.owned} ? 'bg-primary text-white' : 'bg-warning-subtle text-warning-emphasis border border-warning-subtle'"
+                        th:text="${card.owned ? 'Đã sở hữu' : 'Cần nhận trước'}"></span>
+                  <span class="badge"
+                        th:classappend="${card.usable} ? 'bg-success-subtle text-success-emphasis border border-success-subtle' : 'bg-secondary-subtle text-secondary-emphasis'"
+                        th:text="${card.statusLabel}"></span>
+                </div>
+              </div>
+
+              <div class="fs-5 fw-bold text-danger mb-1" th:text="${card.discountLabel}">Giảm 15%</div>
+              <p class="small text-muted mb-2" th:if="${card.description != null and !card.description.isEmpty()}"
+                 th:text="${card.description}"></p>
+
+              <ul class="list-unstyled small text-secondary mb-3 voucher-cond-list">
+                <li class="d-flex align-items-start gap-2 mb-1" th:if="${card.maxDiscountText != 'Không áp dụng'}">
+                  <i class="bi bi-shield-check text-primary flex-shrink-0"></i>
+                  <span>Giảm tối đa: <strong class="text-dark" th:text="${card.maxDiscountText}"></strong></span>
+                </li>
+                <li class="d-flex align-items-start gap-2 mb-1">
+                  <i class="bi bi-bag-check text-primary flex-shrink-0"></i>
+                  <span>Đơn tối thiểu: <strong class="text-dark" th:text="${card.minOrderText}"></strong></span>
+                </li>
+                <li class="d-flex align-items-start gap-2 mb-1">
+                  <i class="bi bi-laptop text-primary flex-shrink-0"></i>
+                  <span>Áp dụng: <strong class="text-dark" th:text="${card.brandName}"></strong></span>
+                </li>
+                <li class="d-flex align-items-start gap-2 mb-1">
+                  <i class="bi bi-calendar-event text-primary flex-shrink-0"></i>
+                  <span>Thời hạn: <strong class="text-dark" th:text="${card.validityText}"></strong></span>
+                </li>
+                <li class="d-flex align-items-start gap-2 mb-1">
+                  <i class="bi bi-ticket-detailed text-primary flex-shrink-0"></i>
+                  <span>Lượt còn lại: <strong class="text-dark" th:text="${card.quantity}"></strong></span>
+                </li>
+              </ul>
+            </div>
+
+            <div class="pt-2 border-top">
+              <!-- Đã nhận -->
+              <button th:if="${card.owned}" type="button" class="btn btn-success btn-sm w-100" disabled>
+                <i class="bi bi-check-circle-fill me-1"></i>Đã nhận
+              </button>
+
+              <!-- Chưa đăng nhập & mã hợp lệ -->
+              <a th:if="${!card.owned and card.requiresLogin}" th:href="@{/login}"
+                 class="btn btn-outline-primary btn-sm w-100">
+                <i class="bi bi-box-arrow-in-right me-1"></i>Đăng nhập để nhận mã
+              </a>
+
+              <!-- Đã đăng nhập & đủ điều kiện nhận -->
+              <button th:if="${!card.owned and !card.requiresLogin and card.claimable}" type="button"
+                      class="btn btn-primary btn-sm w-100"
+                      th:attr="data-claim-voucher-id=${card.id}">
+                <i class="bi bi-plus-circle me-1"></i>Nhận mã
+              </button>
+
+              <!-- Không đủ điều kiện nhận (hết hạn / hết lượt / ngừng áp dụng / chưa mở / hết lượt cá nhân) -->
+              <button th:if="${!card.owned and !card.claimable}" type="button"
+                      class="btn btn-secondary btn-sm w-100" disabled
+                      th:text="${card.statusLabel}">Không khả dụng</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. ƯU ĐÃI CÔNG KHAI DÙNG NGAY -->
+    <section id="public-vouchers" class="mb-4">
+      <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+        <h2 class="voucher-section-title mb-0">
+          <i class="bi bi-stars text-warning me-2"></i>Ưu đãi công khai dùng ngay
+          <span class="badge bg-info text-dark rounded-pill ms-1" th:text="${#lists.size(voucherCenter.publicVouchers)}">0</span>
+        </h2>
+        <span class="small text-muted">Tự động xét chọn tại trang thanh toán mà không cần lưu trước.</span>
+      </div>
+
+      <div th:if="${#lists.isEmpty(voucherCenter.publicVouchers)}" class="card border-0 bg-light text-center p-4">
+        <p class="small text-muted mb-0">Hiện chưa có voucher công khai nào phù hợp.</p>
+      </div>
+
+      <div class="row g-3" th:if="${!#lists.isEmpty(voucherCenter.publicVouchers)}">
+        <div class="col-12 col-md-6 col-xl-4" th:each="card : ${voucherCenter.publicVouchers}">
+          <div class="voucher-item-card h-100 d-flex flex-column justify-content-between">
+            <div>
+              <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                <span class="voucher-code-pill" th:text="${card.code}">CODE</span>
+                <div class="d-flex flex-wrap gap-1">
+                  <span class="badge"
+                        th:classappend="${card.owned} ? 'bg-primary text-white' : 'bg-info-subtle text-info-emphasis border border-info-subtle'"
+                        th:text="${card.owned ? 'Đã sở hữu' : 'Dùng ngay'}"></span>
+                  <span class="badge"
+                        th:classappend="${card.usable} ? 'bg-success-subtle text-success-emphasis border border-success-subtle' : 'bg-secondary-subtle text-secondary-emphasis'"
+                        th:text="${card.statusLabel}"></span>
+                </div>
+              </div>
+
+              <div class="fs-5 fw-bold text-danger mb-1" th:text="${card.discountLabel}">Giảm 10%</div>
+              <p class="small text-muted mb-2" th:if="${card.description != null and !card.description.isEmpty()}"
+                 th:text="${card.description}"></p>
+
+              <ul class="list-unstyled small text-secondary mb-3 voucher-cond-list">
+                <li class="d-flex align-items-start gap-2 mb-1" th:if="${card.maxDiscountText != 'Không áp dụng'}">
+                  <i class="bi bi-shield-check text-primary flex-shrink-0"></i>
+                  <span>Giảm tối đa: <strong class="text-dark" th:text="${card.maxDiscountText}"></strong></span>
+                </li>
+                <li class="d-flex align-items-start gap-2 mb-1">
+                  <i class="bi bi-bag-check text-primary flex-shrink-0"></i>
+                  <span>Đơn tối thiểu: <strong class="text-dark" th:text="${card.minOrderText}"></strong></span>
+                </li>
+                <li class="d-flex align-items-start gap-2 mb-1">
+                  <i class="bi bi-laptop text-primary flex-shrink-0"></i>
+                  <span>Áp dụng: <strong class="text-dark" th:text="${card.brandName}"></strong></span>
+                </li>
+                <li class="d-flex align-items-start gap-2 mb-1">
+                  <i class="bi bi-calendar-event text-primary flex-shrink-0"></i>
+                  <span>Thời hạn: <strong class="text-dark" th:text="${card.validityText}"></strong></span>
+                </li>
+              </ul>
+            </div>
+
+            <div class="d-flex flex-wrap gap-2 pt-2 border-top">
+              <button type="button" class="btn btn-outline-secondary btn-sm flex-grow-1"
+                      th:attr="data-copy-code=${card.code}">Sao chép mã</button>
+              <a th:if="${card.usable}" th:href="@{/cart}" class="btn btn-outline-primary btn-sm flex-grow-1">Áp dụng ngay</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </div>
+</main>
+
+<div th:replace="~{fragments/footer :: siteFooter}"></div>
+
+<script th:src="@{/js/bootstrap.bundle.min.js}"></script>
+<script th:src="@{/js/customer-vouchers.js}"></script>
+</body>
+</html>

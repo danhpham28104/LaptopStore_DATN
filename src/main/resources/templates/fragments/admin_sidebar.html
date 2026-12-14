@@ -186,8 +186,14 @@
       <a th:href="@{/admin/orders}" th:classappend="${activePage == 'orders'} ? 'active'">
         <i class="bi bi-receipt"></i><span>Đơn hàng</span>
       </a>
+      <a th:href="@{/admin/reconciliation}" th:classappend="${activePage == 'reconciliation'} ? 'active'">
+        <i class="bi bi-cash-coin text-info"></i><span>Đối soát thanh toán</span>
+      </a>
       <a th:href="@{/admin/returns}" th:classappend="${activePage == 'returns'} ? 'active'">
         <i class="bi bi-arrow-return-left text-danger"></i><span>Quản lý Đổi Trả</span>
+      </a>
+      <a sec:authorize="hasRole('ADMIN')" th:href="@{/admin/promotions}" th:classappend="${activePage == 'promotions'} ? 'active'">
+        <i class="bi bi-percent text-warning"></i><span>Giảm giá sản phẩm</span>
       </a>
       <a th:href="@{/admin/vouchers}" th:classappend="${activePage == 'vouchers'} ? 'active'">
         <i class="bi bi-ticket-perforated"></i><span>Quản lý Voucher</span>

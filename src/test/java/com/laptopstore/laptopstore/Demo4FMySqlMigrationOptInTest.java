@@ -176,7 +176,7 @@ class Demo4FMySqlMigrationOptInTest {
         // 3) Chốt chặn @target_db
         try (Connection c = open()) {
             SQLException stop = assertThrows(SQLException.class, () -> sandbox.run(c, "V4F_1__checkout_idempotency.sql"));
-            assertTrue(stop.getMessage().contains("__STOP__"), stop.getMessage());
+            assertTrue(stop.getMessage().toLowerCase(Locale.ROOT).contains("__stop__"), stop.getMessage());
             assertFalse(hasTable(c));
         }
 
@@ -268,7 +268,7 @@ class Demo4FMySqlMigrationOptInTest {
             st.execute("INSERT INTO checkout_idempotency (user_id, idem_key, request_hash, created_at) VALUES "
                     + "(1, 'dup-key-000000001', 'a', NOW(6)), (1, 'dup-key-000000001', 'b', NOW(6))");
             SQLException stop = assertThrows(SQLException.class, () -> sandbox.runApproved(c, "V4F_1__checkout_idempotency.sql"));
-            assertTrue(stop.getMessage().contains("__STOP__checkout_idempotency_co_cap_trung"), stop.getMessage());
+            assertTrue(stop.getMessage().toLowerCase(Locale.ROOT).contains("__stop__checkout_idempotency_co_cap_trung"), stop.getMessage());
             try (ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM checkout_idempotency")) {
                 rs.next();
                 assertEquals(2, rs.getLong(1), "Không tự xóa dữ liệu trùng");

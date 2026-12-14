@@ -312,18 +312,27 @@ document.addEventListener('DOMContentLoaded', function() {
     if (qsQtyInput)   qsQtyInput.value         = 1;
 
     if (qsModalSalePrice) {
-      if (p.salePercent && p.salePercent > 0) {
-        qsModalSalePrice.textContent = formatPrice(p.finalPrice);
+      const effective = p.effectivePrice != null ? p.effectivePrice : p.finalPrice;
+      const hasDiscount = p.savings != null ? Number(p.savings) > 0 : (p.salePercent && p.salePercent > 0);
+      const pct = p.savingsPercent != null ? Number(p.savingsPercent) : Number(p.salePercent || 0);
+      qsModalSalePrice.textContent = formatPrice(effective);
+      if (hasDiscount) {
         if (qsModalOldPrice) {
           qsModalOldPrice.textContent = formatPrice(p.price);
           qsModalOldPrice.style.display = 'inline';
         }
         if (qsModalSaleBadge) {
-          qsModalSaleBadge.textContent = `-${p.salePercent}%`;
-          qsModalSaleBadge.style.display = 'inline-block';
+          if (pct > 0) {
+            qsModalSaleBadge.textContent = `-${pct}%`;
+            qsModalSaleBadge.style.display = 'inline-block';
+          } else if (p.savings != null) {
+            qsModalSaleBadge.textContent = `-${formatPrice(p.savings)}`;
+            qsModalSaleBadge.style.display = 'inline-block';
+          } else {
+            qsModalSaleBadge.style.display = 'none';
+          }
         }
       } else {
-        qsModalSalePrice.textContent = formatPrice(p.price);
         if (qsModalOldPrice) qsModalOldPrice.style.display = 'none';
         if (qsModalSaleBadge) qsModalSaleBadge.style.display = 'none';
       }

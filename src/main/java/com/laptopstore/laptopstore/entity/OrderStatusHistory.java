@@ -166,5 +166,29 @@ public class OrderStatusHistory {
         this.createdAt = createdAt;
         this.changedAt = createdAt;
     }
+
+    @Transient
+    public String getOldStatusDisplayName() {
+        return formatStatusLabel(oldStatus);
+    }
+
+    @Transient
+    public String getNewStatusDisplayName() {
+        if (status != null) {
+            return status.getDisplayName();
+        }
+        return formatStatusLabel(newStatus);
+    }
+
+    private static String formatStatusLabel(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return OrderStatus.fromStringStrict(raw).getDisplayName();
+        } catch (IllegalArgumentException ex) {
+            return raw;
+        }
+    }
 }
 

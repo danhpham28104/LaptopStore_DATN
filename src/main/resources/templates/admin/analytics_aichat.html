@@ -86,7 +86,7 @@
         <div class="col-md-3">
             <div class="stat-card" style="background: linear-gradient(135deg, #6f42c1, #4a278a);">
                 <span class="fs-7 opacity-75">Doanh Thu Có Hỗ Trợ AI</span>
-                <h4 class="fw-bold mt-2 mb-0" th:text="${#numbers.formatDecimal(aiAssistedRevenue ?: 0, 0, 'COMMA', 0, 'POINT')} + ' ₫'">0 ₫</h4>
+                <h4 class="fw-bold mt-2 mb-0" th:text="${#numbers.formatDecimal(aiAssistedRevenue ?: 0, 0, 'POINT', 0, 'COMMA')} + ' ₫'">0 ₫</h4>
                 <i class="bi bi-currency-dollar stat-icon"></i>
             </div>
         </div>
@@ -120,7 +120,7 @@
                         th:each="rec : ${recommendedProductInsights}">
                         <div>
                             <a th:href="@{/admin/products/search(q=${rec.productId})}" class="fw-bold text-decoration-none" th:text="${rec.productName}"></a>
-                            <div class="small text-muted" th:text="${rec.model} + ' - ' + ${#numbers.formatDecimal(rec.price, 0, 'COMMA', 0, 'POINT')} + ' ₫'"></div>
+                            <div class="small text-muted" th:text="${rec.model} + ' - ' + ${#numbers.formatDecimal(rec.price, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></div>
                         </div>
                         <span class="badge bg-success rounded-pill px-3 py-1" th:text="${rec.count} + ' lần tư vấn'"></span>
                     </li>

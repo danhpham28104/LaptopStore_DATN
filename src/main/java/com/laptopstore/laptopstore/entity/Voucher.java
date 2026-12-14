@@ -60,6 +60,10 @@ public class Voucher {
     @Column(name = "usage_limit_per_user")
     private Integer usageLimitPerUser;
 
+    // 🔹 [DEMO-5C-1A] Phạm vi hiển thị/sở hữu: PUBLIC | CLAIM_REQUIRED | PRIVATE (NULL dữ liệu cũ = PUBLIC)
+    @Column(name = "visibility", length = 20)
+    private String visibility = "PUBLIC";
+
     @CreationTimestamp
     @Column( nullable = true, updatable = false)
     private LocalDateTime createdAt;
@@ -142,6 +146,14 @@ public class Voucher {
 
     public Integer getUsageLimitPerUser() { return usageLimitPerUser; }
     public void setUsageLimitPerUser(Integer usageLimitPerUser) { this.usageLimitPerUser = usageLimitPerUser; }
+
+    public String getVisibility() { return visibility; }
+    public void setVisibility(String visibility) { this.visibility = visibility; }
+
+    @Transient
+    public com.laptopstore.laptopstore.enums.VoucherVisibility effectiveVisibility() {
+        return com.laptopstore.laptopstore.enums.VoucherVisibility.fromStringOrPublic(this.visibility);
+    }
 
     @Override
     public String toString() {

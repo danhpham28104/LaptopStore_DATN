@@ -78,7 +78,7 @@ class Demo5AEMySqlMigrationOptInTest {
         assertThrows(Exception.class, () -> boot("none", "fail").close(), "Thiếu bảng: không khởi động");
         try (Connection c = sandbox.open()) {
             assertEquals(1, sandbox.run(c, "00_check_schema_5ae.sql").stream().filter(s -> s.startsWith("THIEU")).count());
-            assertTrue(assertThrows(SQLException.class, () -> sandbox.run(c, "V5AE_1__payment_transaction.sql")).getMessage().contains("__STOP__"));
+            assertTrue(assertThrows(SQLException.class, () -> sandbox.run(c, "V5AE_1__payment_transaction.sql")).getMessage().toLowerCase(java.util.Locale.ROOT).contains("__stop__"));
         }
         try (Connection c = sandbox.open()) {
             assertTrue(sandbox.runApproved(c, "V5AE_1__payment_transaction.sql").get(0).startsWith("V5AE_1 APPLIED"));

@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="_csrf" th:content="${_csrf.token}">
+    <meta name="_csrf_header" th:content="${_csrf.headerName}">
+    <title th:text="${pageTitle}">Đối soát thanh toán - LaptopStore Admin</title>
+
+    <link th:href="@{/css/bootstrap.min.css}" rel="stylesheet">
+    <link th:href="@{/css/bootstrap-icons.css}" rel="stylesheet">
+    <link th:href="@{/css/admin-reconciliation.css(v=${assetVersion})}" rel="stylesheet">
+</head>
+<body th:data-initial-order-id="${initialOrderId}">
+<div th:replace="~{fragments/admin_sidebar :: adminSidebar('reconciliation')}"></div>
+
+<nav class="navbar navbar-light bg-white shadow-sm">
+    <div class="container-fluid d-flex flex-nowrap justify-content-between align-items-center px-3 gap-2">
+        <span class="fw-bold text-dark fs-5 text-truncate min-w-0">
+            <i class="bi bi-cash-coin text-danger me-2"></i>Đối soát thanh toán
+        </span>
+        <div class="d-flex align-items-center gap-2 flex-shrink-0">
+            <a th:href="@{/admin/orders}" class="btn btn-outline-secondary btn-sm text-nowrap d-none d-md-inline-flex align-items-center gap-1">
+                <i class="bi bi-receipt"></i><span>Đơn hàng</span>
+            </a>
+            <a th:href="@{/admin}" class="btn btn-outline-secondary btn-sm text-nowrap">
+                <i class="bi bi-speedometer2"></i><span class="d-none d-sm-inline"> Dashboard</span>
+            </a>
+            <form th:action="@{/logout}" method="post" class="m-0">
+                <button class="btn btn-outline-danger btn-sm text-nowrap" type="submit">
+                    <i class="bi bi-box-arrow-right"></i><span class="d-none d-sm-inline"> Đăng xuất</span>
+                </button>
+            </form>
+        </div>
+    </div>
+</nav>
+
+<main class="content recon-page">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+            <h4 class="fw-bold mb-1">Đối soát thanh toán &amp; Giao dịch SePay</h4>
+            <p class="text-muted small mb-0">
+                Theo dõi số tiền phải trả đã chốt trên đơn, tổng đã nhận, chênh lệch thiếu/thừa và thực hiện xử lý đối soát.
+            </p>
+        </div>
+        <button type="button" class="btn btn-outline-primary btn-sm text-nowrap" id="btnRefreshAll">
+            <i class="bi bi-arrow-clockwise me-1"></i>Tải lại dữ liệu
+        </button>
+    </div>
+
+    <div class="recon-policy-banner mb-3">
+        <div class="d-flex align-items-start gap-2">
+            <i class="bi bi-shield-check text-primary fs-5"></i>
+            <div>
+                <strong>Lưu ý đối soát:</strong>
+                Số tiền phải trả được cố định theo đơn hàng đã đặt và không thay đổi khi giá sản phẩm cập nhật sau này.
+                Thao tác tìm kiếm và lọc chỉ xem dữ liệu. Chỉ <strong>Quản trị viên</strong> mới có quyền chấp nhận đơn chuyển thừa tiền.
+            </div>
+        </div>
+    </div>
+
+    <div th:if="${successMessage}" class="alert alert-success alert-dismissible fade show" role="alert">
+        <i class="bi bi-check-circle-fill me-2"></i>
+        <span th:text="${successMessage}"></span>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Đóng"></button>
+    </div>
+    <div th:if="${errorMessage}" class="alert alert-danger alert-dismissible fade show" role="alert">
+        <i class="bi bi-exclamation-triangle-fill me-2"></i>
+        <span th:text="${errorMessage}"></span>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Đóng"></button>
+    </div>
+    <div id="pageAlert" class="alert d-none" role="alert"></div>
+
+    <!-- Tabs -->
+    <ul class="nav nav-tabs mb-3" id="reconTabs" role="tablist">
+        <li class="nav-item" role="presentation">
+            <button class="nav-link active fw-semibold" id="tabOrdersBtn" data-bs-toggle="tab" data-bs-target="#tabOrders" type="button" role="tab">
+                <i class="bi bi-list-check me-1"></i>Đơn cần đối soát <span class="badge bg-danger ms-1" id="ordersCountBadge">0</span>
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link fw-semibold" id="tabUnmatchedBtn" data-bs-toggle="tab" data-bs-target="#tabUnmatched" type="button" role="tab">
+                <i class="bi bi-question-circle me-1"></i>Tiền chưa khớp đơn <span class="badge bg-secondary ms-1" id="unmatchedCountBadge">0</span>
+            </button>
+        </li>
+    </ul>
+
+    <div class="tab-content">
+        <!-- Tab 1: Đơn cần đối soát + Tra cứu mọi đơn -->
+        <div class="tab-pane fade show active" id="tabOrders" role="tabpanel">
+            <div class="card shadow-sm mb-3">
+                <div class="card-body d-flex flex-column gap-3">
+                    <div class="recon-pills" id="stateFilterGroup" role="group" aria-label="Lọc theo trạng thái đối soát">
+                        <button type="button" class="btn btn-sm btn-outline-secondary active" data-state="">Tất cả cần xử lý</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" data-state="UNDERPAID">Nhận thiếu</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" data-state="OVERPAID">Nhận thừa</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" data-state="NEEDS_REVIEW">Cần kiểm tra</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" data-state="SETTLED_WITH_EXCESS">Đã TT – còn tiền thừa</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" data-state="REFUND_PENDING">Chờ hoàn tiền</button>
+                    </div>
+
+                    <form id="filterOrdersForm" class="row g-2 align-items-center">
+                        <div class="col-md-6">
+                            <input type="search" id="filterOrderQ" class="form-control form-control-sm"
+                                   placeholder="Nhập mã đơn (VD: DH20261213-...) hoặc ID đơn để lọc hoặc tra cứu mọi đơn..."
+                                   aria-label="Tìm mã đơn hoặc ID">
+                        </div>
+                        <div class="col-auto d-flex gap-2 flex-wrap">
+                            <button type="submit" class="btn btn-sm btn-primary text-nowrap">
+                                <i class="bi bi-funnel me-1"></i>Lọc danh sách
+                            </button>
+                            <button type="button" id="btnLookupAnyOrder" class="btn btn-sm btn-outline-dark text-nowrap"
+                                    title="Mở hồ sơ đối soát của bất kỳ đơn nào, kể cả đơn chưa nhận tiền hoặc đã thanh toán đủ">
+                                <i class="bi bi-search me-1"></i>Tra cứu mọi đơn
+                            </button>
+                            <button type="button" id="btnClearFilter" class="btn btn-sm btn-outline-secondary text-nowrap">Xóa lọc</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <div class="card shadow-sm">
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0" id="reconOrdersTable">
+                            <thead class="table-light">
+                            <tr>
+                                <th>Mã đơn</th>
+                                <th>Trạng thái đơn</th>
+                                <th>Phương thức</th>
+                                <th class="text-end">Phải trả</th>
+                                <th class="text-end">Đã nhận</th>
+                                <th class="text-end">Thiếu / Thừa / Hoàn</th>
+                                <th>Trạng thái đối soát</th>
+                                <th>Giữ kho &amp; Nhận gần nhất</th>
+                                <th>Thao tác</th>
+                            </tr>
+                            </thead>
+                            <tbody id="reconOrdersBody">
+                            <tr>
+                                <td colspan="9" class="text-center text-muted py-4">Đang tải danh sách đối soát...</td>
+                            </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="card-footer bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <span class="small text-muted" id="ordersSummary">0 đơn cần xử lý</span>
+                    <nav aria-label="Phân trang đối soát">
+                        <ul class="pagination pagination-sm mb-0" id="ordersPagination"></ul>
+                    </nav>
+                </div>
+            </div>
+        </div>
+
+        <!-- Tab 2: Tiền chưa khớp đơn (UNMATCHED) -->
+        <div class="tab-pane fade" id="tabUnmatched" role="tabpanel">
+            <div class="alert alert-secondary small mb-3">
+                <i class="bi bi-info-circle me-1"></i>
+                Danh sách các khoản chuyển khoản chưa khớp với đơn hàng nào trong hệ thống. Bạn có thể tra cứu mã giao dịch và đối chiếu thủ công với đơn hàng tương ứng.
+            </div>
+            <div class="card shadow-sm">
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0" id="reconUnmatchedTable">
+                            <thead class="table-light">
+                            <tr>
+                                <th>Thời gian nhận</th>
+                                <th>Mã giao dịch</th>
+                                <th>Mã đơn nhận được</th>
+                                <th>Nguồn</th>
+                                <th class="text-end">Số tiền</th>
+                                <th>Kết quả</th>
+                            </tr>
+                            </thead>
+                            <tbody id="reconUnmatchedBody">
+                            <tr>
+                                <td colspan="6" class="text-center text-muted py-4">Đang tải giao dịch chưa khớp...</td>
+                            </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="card-footer bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <span class="small text-muted" id="unmatchedSummary">0 giao dịch chưa khớp</span>
+                    <nav aria-label="Phân trang giao dịch chưa khớp">
+                        <ul class="pagination pagination-sm mb-0" id="unmatchedPagination"></ul>
+                    </nav>
+                </div>
+            </div>
+        </div>
+    </div>
+</main>
+
+<!-- Modal Chi tiết đối soát của một đơn hàng -->
+<div class="modal fade" id="reconciliationDetailModal" tabindex="-1" aria-labelledby="detailModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold" id="detailModalTitle">Hồ sơ đối soát thanh toán</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+            </div>
+            <div class="modal-body" id="detailModalBody">
+                <div class="text-muted">Đang tải hồ sơ đối soát...</div>
+            </div>
+            <div class="modal-footer justify-content-between flex-wrap gap-2">
+                <a id="detailAdminOrderLink" href="/admin/orders" class="btn btn-outline-dark btn-sm">
+                    <i class="bi bi-box-arrow-up-right me-1"></i>Chi tiết đơn hàng
+                </a>
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Đóng</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script th:src="@{/js/bootstrap.bundle.min.js}"></script>
+<script th:src="@{/js/admin-reconciliation.js(v=${assetVersion})}"></script>
+</body>
+</html>

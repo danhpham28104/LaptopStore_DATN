@@ -35,12 +35,17 @@ public abstract class Demo5CSupport extends Demo5ASupport {
         set("sepayWebhookAuthenticator", "mode", mode);
         set("sepayWebhookAuthenticator", "secret", secret);
         set("demoEnvironment", "webhookMode", mode);
+        set("localOtpGate", "webhookMode", mode);
     }
 
     protected void isolated(boolean on) { set("demoEnvironment", "isolated", on); }
     protected void verified(boolean on) { set("onlinePaymentGate", "realPaymentVerified", on); }
     protected void demoPayment(boolean on) { set(paymentService, "demoPaymentEnabled", on); }
     protected void demoOtp(boolean on) { set(otpService, "demoOtpEnabled", on); }
+    protected void localOtp(boolean on, String serverAddress) {
+        set("localOtpGate", "localOtpEnabled", on);
+        set("localOtpGate", "serverAddress", serverAddress);
+    }
 
     protected void account(String account, String bank) {
         set(paymentService, "vaAccount", account);
@@ -66,5 +71,6 @@ public abstract class Demo5CSupport extends Demo5ASupport {
         verified(false);
         demoPayment(false);
         demoOtp(false);
+        localOtp(false, "");
     }
 }

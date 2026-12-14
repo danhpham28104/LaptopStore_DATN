@@ -16,8 +16,11 @@ public record PromotionView(Long id, String name, String description, PromotionD
                             PromotionStatus status, PromotionEffectiveStatus effectiveStatus, List<Target> targets,
                             long version, LocalDateTime createdAt, String createdBy, LocalDateTime updatedAt, String updatedBy) {
 
-    /** @param name tên sản phẩm/danh mục; {@code null} nếu đã bị xóa */
+    /** @param name tên sản phẩm/danh mục/thương hiệu; {@code null} nếu đã bị xóa */
     public record Target(PromotionTargetType type, Long id, String name) {}
+
+    /** Kết quả xem trước trước khi lưu: danh sách sản phẩm ảnh hưởng và các xung đột (nếu có thời gian). */
+    public record DraftPreview(Preview preview, List<Conflict> conflicts) {}
 
     /** Một chương trình khác trùng thời gian và trùng sản phẩm. Trùng KHÔNG bị cấm – khách luôn nhận giá thấp nhất. */
     public record Conflict(Long campaignId, String name, PromotionEffectiveStatus effectiveStatus,
@@ -43,9 +46,17 @@ public record PromotionView(Long id, String name, String description, PromotionD
     }
 
     public static PromotionView of(PromotionCampaign c, LocalDateTime now, Map<Long, String> productNames, Map<Long, String> categoryNames) {
+        return of(c, now, productNames, categoryNames, Map.of());
+    }
+
+    public static PromotionView of(PromotionCampaign c, LocalDateTime now, Map<Long, String> productNames,
+                                   Map<Long, String> categoryNames, Map<Long, String> brandNames) {
         List<Target> ts = c.getTargets().stream()
-                .map(t -> new Target(t.getType(), t.getTargetId(),
-                        (t.getType() == PromotionTargetType.PRODUCT ? productNames : categoryNames).get(t.getTargetId())))
+                .map(t -> new Target(t.getType(), t.getTargetId(), switch (t.getType()) {
+                    case PRODUCT -> productNames.get(t.getTargetId());
+                    case CATEGORY -> categoryNames.get(t.getTargetId());
+                    case BRAND -> brandNames.get(t.getTargetId());
+                }))
                 .sorted(Comparator.comparing(Target::type).thenComparing(Target::id)).toList();
         Integer remaining = c.getUsageLimit() == null ? null : Math.max(0, c.getUsageLimit() - c.getUsedCount());
         return new PromotionView(c.getId(), c.getName(), c.getDescription(), c.getDiscountType(), c.getDiscountValue(),

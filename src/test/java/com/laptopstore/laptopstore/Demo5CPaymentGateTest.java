@@ -85,7 +85,7 @@ class Demo5CPaymentGateTest extends Demo5CSupport {
         BuyNowPage page = openBuyNow(buyer, laptop, laptopVariant);
         for (String html : new String[]{html("/checkout"), html("/checkout/buy-now", "productId", laptop.getId().toString(), "variantId", laptopVariant.getId().toString())}) {
             assertFalse(html.contains("value=\"SEPAY\""), "không được chọn SePay");
-            assertTrue(html.contains("value=\"COD\"") && html.contains(CLOSED_NOTICE));
+            assertTrue(html.contains("value=\"COD\"") && html.contains("chưa khả dụng"));
             assertNoBankInfo(html);
         }
 
@@ -162,12 +162,12 @@ class Demo5CPaymentGateTest extends Demo5CSupport {
         demoPayment(simulator);
         addToCart(buyer, laptop, laptopVariant, 1);
         for (String html : new String[]{html("/checkout"), html("/checkout/buy-now", "productId", laptop.getId().toString())}) {
-            assertTrue(html.contains("value=\"SEPAY\"") && html.contains("MÔ PHỎNG") && !html.contains(CLOSED_NOTICE));
+            assertTrue(html.contains("value=\"SEPAY\"") && !html.contains("chưa khả dụng"));
         }
         Order o = oldOrder(PaymentMethod.SEPAY);
         String html = html("/checkout/sepay", "orderId", o.getId().toString());
         assertNoBankInfo(html);
-        assertTrue(html.contains("KHÔNG CHUYỂN KHOẢN THẬT"));
+        assertTrue(html.contains("Xác nhận thanh toán trực tuyến"));
         assertEquals(simulator, html.contains("id=\"btnSimulateDemoSuccess\""));
         assertNull(paymentRepository.findByOrder_Id(o.getId()).getQrCodeUrl(), "không lưu QR của tài khoản mẫu");
         assertNull(paymentRepository.findByOrder_Id(o.getId()).getQrCodeData());

@@ -2,6 +2,7 @@ package com.laptopstore.laptopstore.Service;
 
 import com.laptopstore.laptopstore.Repository.ProductRepository;
 import com.laptopstore.laptopstore.dto.BestSellerDTO;
+import com.laptopstore.laptopstore.dto.PriceQuote;
 import com.laptopstore.laptopstore.entity.Brand;
 import com.laptopstore.laptopstore.entity.Product;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -12,7 +13,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 @Service
@@ -20,6 +23,9 @@ public class ProductService {
 
     @Autowired
     private ProductRepository productRepository;
+
+    @Autowired(required = false)
+    private PricingService pricingService;
 
     // Lấy toàn bộ sản phẩm
     @Transactional(readOnly = true)
@@ -205,8 +211,23 @@ public class ProductService {
         String storageValue = (storage != null && !storage.isBlank()) ? storage.trim() : null;
 
         // [DEMO-4A] advancedSearch chỉ phục vụ storefront -> loại sản phẩm ẩn
-        return productRepository.searchAdvanced(keyword, brandName, catSlug, ramValue, cpuValue, colorValue, storageValue, minPrice, maxPrice)
+        // [DEMO-5C-3] Lọc khoảng giá theo giá bán hiệu lực (effectivePrice) từ PricingService
+        List<Product> visible = productRepository.searchAdvanced(
+                        keyword, brandName, catSlug, ramValue, cpuValue, colorValue, storageValue, null, null)
                 .stream().filter(ProductService::isVisibleOnStorefront).toList();
+        if (minPrice == null && maxPrice == null) {
+            return visible;
+        }
+        Map<Long, PriceQuote> quotes = quoteAllSafely(visible);
+        BigDecimal minBd = minPrice == null ? null : BigDecimal.valueOf(minPrice);
+        BigDecimal maxBd = maxPrice == null ? null : BigDecimal.valueOf(maxPrice);
+        return visible.stream().filter(p -> {
+            BigDecimal eff = effectivePriceOf(p, quotes);
+            if (eff == null) return false;
+            if (minBd != null && eff.compareTo(minBd) < 0) return false;
+            if (maxBd != null && eff.compareTo(maxBd) > 0) return false;
+            return true;
+        }).toList();
     }
 
     @Transactional(readOnly = true)
@@ -220,19 +241,17 @@ public class ProductService {
 
         switch (sort) {
 
-            case "priceAsc":
-                products.sort((a, b) -> {
-                    if (a.getPrice() == null || b.getPrice() == null) return 0;
-                    return a.getPrice().compareTo(b.getPrice());
-                });
+            case "priceAsc": {
+                Map<Long, PriceQuote> quotes = quoteAllSafely(products);
+                products.sort((a, b) -> comparePrice(effectivePriceOf(a, quotes), effectivePriceOf(b, quotes)));
                 break;
+            }
 
-            case "priceDesc":
-                products.sort((a, b) -> {
-                    if (a.getPrice() == null || b.getPrice() == null) return 0;
-                    return b.getPrice().compareTo(a.getPrice());
-                });
+            case "priceDesc": {
+                Map<Long, PriceQuote> quotes = quoteAllSafely(products);
+                products.sort((a, b) -> comparePrice(effectivePriceOf(b, quotes), effectivePriceOf(a, quotes)));
                 break;
+            }
 
             case "newest":
                 products.sort((a, b) -> {
@@ -254,6 +273,21 @@ public class ProductService {
         }
 
         return products;
+    }
+
+    private Map<Long, PriceQuote> quoteAllSafely(List<Product> products) {
+        return pricingService == null ? Collections.emptyMap() : pricingService.quoteAll(products);
+    }
+
+    private BigDecimal effectivePriceOf(Product p, Map<Long, PriceQuote> quotes) {
+        PriceQuote q = p == null || p.getId() == null ? null : quotes.get(p.getId());
+        if (q != null && q.effectivePrice() != null) return q.effectivePrice();
+        return p == null ? null : p.getFinalPrice();
+    }
+
+    private static int comparePrice(BigDecimal a, BigDecimal b) {
+        if (a == null || b == null) return 0;
+        return a.compareTo(b);
     }
 
     /**

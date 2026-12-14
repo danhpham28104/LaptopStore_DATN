@@ -105,6 +105,9 @@ public class RagChatController {
         safe(() -> analyticsEventService.trackAiChat(analyticsSession != null ? analyticsSession : conversationKey, userId, clientIp));
         safe(() -> aiChatHistoryService.saveUserMessage(conversationKey, clientIp, userId, message));
 
+        // [DEMO-5D / D-4] Đồng bộ kịp thời giá khuyến mãi đang chạy trước khi FastAPI lọc ngân sách / trả lời
+        safe(ragGroundingService::syncChangedCampaignPricesIfNeeded);
+
         // Ngữ cảnh ngắn hạn của CHÍNH phiên & định danh hiện tại (tránh rò rỉ ngữ cảnh qua đăng nhập)
         List<Map<String, Object>> history = memoryService.historyForRag(session, conversationKey);
         ChatResponseDto response = ragIntegrationService.chat(request, Map.of("history", history));

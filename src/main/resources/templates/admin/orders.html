@@ -163,7 +163,7 @@
             <td th:text="${o.receiverName}"></td>
             <td th:text="${o.receiverPhone}"></td>
             <td th:text="${#temporals.format(o.createdAt, 'dd/MM/yyyy HH:mm')}"></td>
-            <td th:text="${#numbers.formatDecimal(o.totalAmount, 0, 'COMMA', 0, 'POINT')} + ' ₫'"></td>
+            <td th:text="${#numbers.formatDecimal(o.totalAmount, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></td>
             <td>
               <!-- Badge màu theo trạng thái + trạng thái trừ kho -->
               <div class="d-flex flex-wrap align-items-center gap-1">
@@ -174,11 +174,6 @@
                       class="badge bg-light text-success border border-success"
                       title="Đã trừ tồn kho và giữ hàng cho đơn này">
                   <i class="bi bi-box-seam"></i> Đã giữ kho
-                </span>
-                <span th:if="${o.payment != null and o.payment.simulatedDemo}"
-                      class="badge bg-warning text-dark border border-warning"
-                      title="Giao dịch giả lập trong chế độ DEMO, không phải chuyển khoản ngân hàng thật">
-                  ⚠️ GIAO DỊCH MÔ PHỎNG (DEMO)
                 </span>
                 <span th:if="${!o.otpVerified}"
                       class="badge bg-warning-subtle text-warning-emphasis border border-warning"
@@ -193,28 +188,29 @@
               </div>
 
               <!-- Chỉ hiện các trạng thái tiếp theo hợp lệ với Admin (không có YEU_CAU_HOAN_TRA; DA_HOAN_TRA/DA_HOAN_TIEN theo ReturnRequest) -->
-              <form th:with="nextList=${adminNextStatusesMap != null ? adminNextStatusesMap[o.id] : null}"
-                    th:if="${nextList != null and !#lists.isEmpty(nextList)}"
-                    th:action="@{'/admin/orders/update-status/' + ${o.id}}"
-                    method="post"
-                    th:attr="data-order-code=${o.orderCode != null ? o.orderCode : '#' + o.id},data-otp-verified=${o.otpVerified}"
-                    onsubmit="return confirmOrderStatusChange(this)"
-                    class="d-flex align-items-center mt-2 order-status-form">
+              <th:block th:with="nextList=${adminNextStatusesMap != null ? adminNextStatusesMap[o.id] : null}">
+                <form th:if="${nextList != null and !#lists.isEmpty(nextList)}"
+                      th:action="@{'/admin/orders/update-status/' + ${o.id}}"
+                      method="post"
+                      th:attr="data-order-code=${o.orderCode != null ? o.orderCode : '#' + o.id},data-otp-verified=${o.otpVerified}"
+                      onsubmit="return confirmOrderStatusChange(this)"
+                      class="d-flex align-items-center mt-2 order-status-form">
 
-                <select name="status" class="form-select form-select-sm me-2 order-status-select" required
-                        onchange="syncOrderStatusSubmitBtn(this)">
-                  <option value="" disabled selected>-- Chuyển sang --</option>
-                  <option th:each="st : ${nextList}"
-                          th:value="${st.name()}"
-                          th:disabled="${!o.otpVerified and st.name() == 'DA_XAC_NHAN'}"
-                          th:text="${(!o.otpVerified and st.name() == 'DA_XAC_NHAN') ? (st.displayName + ' (cần xác thực OTP)') : st.displayName}">
-                  </option>
-                </select>
+                  <select name="status" class="form-select form-select-sm me-2 order-status-select" required
+                          onchange="syncOrderStatusSubmitBtn(this)">
+                    <option value="" disabled selected>-- Chuyển sang --</option>
+                    <option th:each="st : ${nextList}"
+                            th:value="${st.name()}"
+                            th:disabled="${!o.otpVerified and st.name() == 'DA_XAC_NHAN'}"
+                            th:text="${(!o.otpVerified and st.name() == 'DA_XAC_NHAN') ? (st.displayName + ' (cần xác thực OTP)') : st.displayName}">
+                    </option>
+                  </select>
 
-                <button type="submit" class="btn btn-outline-primary btn-sm order-status-submit" title="Xác nhận chuyển trạng thái">
-                  <i class="bi bi-check2"></i>
-                </button>
-              </form>
+                  <button type="submit" class="btn btn-outline-primary btn-sm order-status-submit" title="Xác nhận chuyển trạng thái">
+                    <i class="bi bi-check2"></i>
+                  </button>
+                </form>
+              </th:block>
               <div th:if="${!o.otpVerified and o.orderStatus.name() == 'CHO_XAC_NHAN'}" class="small text-warning-emphasis mt-1">
                 <i class="bi bi-info-circle me-1"></i>Cần OTP để xác nhận đơn
               </div>

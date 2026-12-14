@@ -50,10 +50,21 @@ public class ReconciliationQueryService {
 
     /** Các đơn cần nhân viên xử lý về tiền, mới nhất trước. {@code transactions} và {@code history} để trống (xem {@link #get}). */
     public PageResult<ReconciliationView> list(State state, int page, int size) {
+        return list(state, null, page, size);
+    }
+
+    /** Lọc danh sách đơn cần đối soát theo trạng thái và mã đơn/ID (chỉ đọc). */
+    public PageResult<ReconciliationView> list(State state, String keyword, int page, int size) {
+        String q = keyword == null ? "" : keyword.trim().toLowerCase(java.util.Locale.ROOT);
+        String qNoHash = q.startsWith("#") ? q.substring(1).trim() : q;
         List<Order> all = payments.findNeedingReconciliation().stream().map(Payment::getOrder)
                 .filter(o -> {
                     State s = PaymentReconciliation.stateOf(o);
-                    return s.needsStaff() && (state == null || s == state);
+                    if (!s.needsStaff() || (state != null && s != state)) return false;
+                    if (qNoHash.isEmpty()) return true;
+                    String code = o.getOrderCode() != null ? o.getOrderCode().toLowerCase(java.util.Locale.ROOT) : "";
+                    String idStr = o.getId() != null ? String.valueOf(o.getId()) : "";
+                    return code.contains(qNoHash) || idStr.contains(qNoHash);
                 }).toList();
         int s = clampSize(size), p = clampPage(page);
         List<ReconciliationView> items = all.stream().skip((long) p * s).limit(s).map(o -> view(o, false)).toList();
@@ -62,6 +73,21 @@ public class ReconciliationQueryService {
 
     public Optional<ReconciliationView> get(Long orderId) {
         return orders.findById(orderId).map(o -> view(o, true));
+    }
+
+    /** Tra cứu một đơn bất kỳ (kể cả chưa nhận tiền / đã thanh toán đủ) theo mã đơn hoặc ID (chỉ đọc). */
+    public Optional<ReconciliationView> lookup(String query) {
+        if (query == null || query.isBlank()) return Optional.empty();
+        String trimmed = query.trim();
+        Optional<Order> byCode = orders.findByOrderCodeIgnoreCase(trimmed);
+        if (byCode.isPresent()) {
+            return byCode.map(o -> view(o, true));
+        }
+        String numeric = trimmed.startsWith("#") ? trimmed.substring(1).trim() : trimmed;
+        if (numeric.matches("\\d{1,18}")) {
+            return orders.findById(Long.valueOf(numeric)).map(o -> view(o, true));
+        }
+        return Optional.empty();
     }
 
     /** Tiền đã vào nhưng không khớp đơn nào. */

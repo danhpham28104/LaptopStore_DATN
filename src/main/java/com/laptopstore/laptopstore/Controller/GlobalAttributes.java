@@ -65,6 +65,20 @@ public class GlobalAttributes {
         return cartService.getCartItemCount(username);
     }
 
+    @ModelAttribute("currentUserDisplayName")
+    public String getCurrentUserDisplayName() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || !auth.isAuthenticated() || "anonymousUser".equals(auth.getPrincipal())) {
+            return null;
+        }
+        String username = auth.getName();
+        User user = userService.findByUsername(username).orElse(null);
+        if (user != null && user.getFullName() != null && !user.getFullName().isBlank()) {
+            return user.getFullName().trim();
+        }
+        return username;
+    }
+
     @ModelAttribute("wishlistCount")
     public long getWishlistItemCount() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();

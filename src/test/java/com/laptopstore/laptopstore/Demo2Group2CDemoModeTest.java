@@ -82,12 +82,14 @@ class Demo2Group2CDemoModeTest {
         Order order = orderService.createOrderInstant(buyer, product, variant, 1,
                 "Khach Demo", "123 Le Loi", "0988776655", PaymentMethod.COD, null);
 
-        // 1. Trang /otp/verify hiển thị nhãn cảnh báo CHẾ ĐỘ OTP DEMO – KHÔNG GỬI SMS THẬT
+        // 1. Trang /otp/verify hiển thị khung mã xác thực (#demoOtpBanner) với nhãn gọn cho người dùng
         mockMvc.perform(get("/otp/verify")
                         .with(user(buyer.getUsername()).roles("USER"))
                         .param("orderId", order.getId().toString()))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("CHẾ ĐỘ OTP DEMO – KHÔNG GỬI SMS THẬT")));
+                .andExpect(content().string(containsString("id=\"demoOtpBanner\"")))
+                .andExpect(content().string(containsString("Mã xác thực")))
+                .andExpect(content().string(containsString("Điền mã")));
 
         // 2. Gửi OTP trả về mã demo 6 số
         MvcResult sendRes = mockMvc.perform(post("/otp/send")

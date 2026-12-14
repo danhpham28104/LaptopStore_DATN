@@ -1,6 +1,8 @@
 package com.laptopstore.laptopstore.Controller;
 
+import com.laptopstore.laptopstore.Service.PricingService;
 import com.laptopstore.laptopstore.Service.ProductService;
+import com.laptopstore.laptopstore.dto.PriceQuote;
 import com.laptopstore.laptopstore.entity.Product;
 import com.laptopstore.laptopstore.entity.ProductVariant;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,6 +18,9 @@ public class ProductApiController {
 
     @Autowired
     private ProductService productService;
+
+    @Autowired
+    private PricingService pricingService;
 
     /**
      * Gợi ý tìm kiếm sản phẩm trực tiếp theo 1 phần từ khóa (autocomplete)
@@ -33,10 +38,12 @@ public class ProductApiController {
         // [DEMO-4A] Gợi ý tìm kiếm của storefront: loại sản phẩm ẩn/đã xóa
         List<Product> matches = productService.searchByName(q.trim()).stream()
                 .filter(Product::isStorefrontVisible).toList();
+        List<Product> slice = matches.subList(0, Math.min(matches.size(), safeLimit));
+        Map<Long, PriceQuote> quotes = pricingService == null ? Collections.emptyMap() : pricingService.quoteAll(slice);
 
         List<Map<String, Object>> results = new ArrayList<>();
-        for (int i = 0; i < Math.min(matches.size(), safeLimit); i++) {
-            Product p = matches.get(i);
+        for (Product p : slice) {
+            PriceQuote quote = quoteFor(p, quotes);
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("id", p.getId());
             item.put("productCode", p.getDisplayId());
@@ -46,9 +53,15 @@ public class ProductApiController {
             item.put("categoryName", p.getCategory() != null ? p.getCategory().getName() : "");
             item.put("cpu", p.getCpu() != null ? p.getCpu() : "");
             item.put("ram", p.getRam() != null ? p.getRam() : "");
-            item.put("price", p.getPrice());
-            item.put("finalPrice", p.getFinalPrice());
-            item.put("salePercent", p.getSalePercent() != null ? p.getSalePercent() : 0);
+            item.put("price", quote.listPrice());
+            item.put("regularPrice", quote.regularPrice());
+            item.put("effectivePrice", quote.effectivePrice());
+            item.put("finalPrice", quote.effectivePrice());
+            item.put("savings", quote.savings());
+            item.put("savingsPercent", quote.savingsPercent());
+            item.put("salePercent", quote.savingsPercent());
+            item.put("promoted", quote.promoted());
+            item.put("promotionName", quote.promoted() ? quote.promotion().name() : null);
             item.put("stock", p.getStock() != null ? p.getStock() : 0);
 
             String mainImg = "/images/default-avatar.png";
@@ -66,6 +79,7 @@ public class ProductApiController {
      * Lay chi tiet san pham + danh sach bien the dang JSON de hien thi Quick Select Modal
      */
     @GetMapping("/{id}")
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
     public ResponseEntity<Map<String, Object>> getProductDetailsApi(@PathVariable Long id) {
         Optional<Product> opt = productService.getVisibleProductById(id);
         if (opt.isEmpty()) {
@@ -73,15 +87,22 @@ public class ProductApiController {
         }
 
         Product p = opt.get();
+        PriceQuote quote = quoteFor(p, Collections.emptyMap());
         Map<String, Object> res = new LinkedHashMap<>();
         res.put("id", p.getId());
         res.put("productCode", p.getDisplayId());
         res.put("model", p.getModel());
         res.put("name", p.getName());
         res.put("brandName", p.getBrand() != null ? p.getBrand().getName() : "Khác");
-        res.put("price", p.getPrice());
-        res.put("finalPrice", p.getFinalPrice());
-        res.put("salePercent", p.getSalePercent() != null ? p.getSalePercent() : 0);
+        res.put("price", quote.listPrice());
+        res.put("regularPrice", quote.regularPrice());
+        res.put("effectivePrice", quote.effectivePrice());
+        res.put("finalPrice", quote.effectivePrice());
+        res.put("savings", quote.savings());
+        res.put("savingsPercent", quote.savingsPercent());
+        res.put("salePercent", quote.savingsPercent());
+        res.put("promoted", quote.promoted());
+        res.put("promotionName", quote.promoted() ? quote.promotion().name() : null);
         res.put("stock", p.getStock() != null ? p.getStock() : 0);
 
         String mainImg = "/images/default-avatar.png";
@@ -106,5 +127,12 @@ public class ProductApiController {
         res.put("variants", variantList);
 
         return ResponseEntity.ok(res);
+    }
+
+    private PriceQuote quoteFor(Product p, Map<Long, PriceQuote> quotes) {
+        PriceQuote existing = p.getId() != null ? quotes.get(p.getId()) : null;
+        if (existing != null) return existing;
+        if (pricingService != null) return pricingService.quote(p);
+        return PriceQuote.regular(p.getId(), p.getPrice(), p.getPrice() != null ? p.getFinalPrice() : null);
     }
 }

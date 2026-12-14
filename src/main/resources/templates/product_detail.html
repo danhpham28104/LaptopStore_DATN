@@ -185,23 +185,9 @@
             </div>
 
             <!-- Pricing -->
-            <div class="pricing-section">
-              <div class="product-price-box mb-2 d-flex align-items-center flex-wrap gap-2">
-                <!-- Giá sau giảm -->
-                <span class="sale-price fw-bold"
-                      th:if="${product.salePercent != null and product.salePercent > 0}"
-                      th:text="${#numbers.formatDecimal(product.finalPrice, 0, 'COMMA', 0, 'POINT')} + ' ₫'"></span>
-
-                <!-- Giá gốc -->
-                <span class="original-price text-muted"
-                      th:classappend="${product.salePercent != null and product.salePercent > 0} ? 'text-decoration-line-through' : 'sale-price'"
-                      th:text="${#numbers.formatDecimal(product.price, 0, 'COMMA', 0, 'POINT')} + ' ₫'"></span>
-
-                <!-- Badge giảm giá -->
-                <span class="sale-badge"
-                      th:if="${product.salePercent != null and product.salePercent > 0}"
-                      th:text="'-' + ${product.salePercent} + '%'"></span>
-              </div>
+            <div class="pricing-section" id="productDetailPricing"
+                 th:with="q=${priceQuote != null ? priceQuote : @pricing.of(product)}">
+              <th:block th:replace="~{fragments/product_price :: detailPrice(${q})}"></th:block>
 
               <div class="savings-info">
                 <span class="save-amount" th:if="${product.stock > 0}">
@@ -213,8 +199,8 @@
               </div>
             </div>
 
-            <!-- Màu sắc -->
-            <div class="variant-section mt-3">
+            <!-- Màu sắc (chỉ hiện khi sản phẩm có biến thể) -->
+            <div class="variant-section mt-3" th:if="${variants != null and !#lists.isEmpty(variants)}">
               <label class="fw-bold d-block mb-2">
                 <i class="bi bi-palette me-1"></i> Màu sắc:
               </label>
@@ -231,8 +217,8 @@
               </div>
             </div>
 
-            <!-- Dung lượng SSD -->
-            <div class="variant-section mt-3">
+            <!-- Dung lượng SSD (chỉ hiện khi sản phẩm có biến thể) -->
+            <div class="variant-section mt-3" th:if="${variants != null and !#lists.isEmpty(variants)}">
               <label class="fw-bold d-block mb-2">
                 <i class="bi bi-device-ssd me-1"></i> SSD:
               </label>
@@ -285,6 +271,8 @@
                 <a id="buyNowBtn"
                    class="buy-now-btn flex-grow-1"
                    th:data-product-id="${product.id}"
+                   th:data-has-variants="${variants != null and !#lists.isEmpty(variants)}"
+                   th:data-available-stock="${product.availableStock}"
                    style="cursor:pointer;text-decoration:none;">
                   <i class="bi bi-lightning-charge-fill"></i> Mua ngay
                 </a>
@@ -610,10 +598,24 @@
 
     buyNowBtn.addEventListener("click", function () {
       const productId = this.dataset.productId;
-      const variantId = document.getElementById("selectedVariantId").value;
-      const quantity  = document.querySelector(".quantity-input").value || 1;
+      const hasVariants = this.dataset.hasVariants === "true";
+      const variantEl = document.getElementById("selectedVariantId");
+      const variantId = variantEl ? (variantEl.value || "").trim() : "";
+      const qtyEl = document.querySelector(".quantity-input");
+      const rawQty = qtyEl ? String(qtyEl.value).trim() : "1";
+      const quantity = Number(rawQty);
 
-      if (!variantId || variantId.trim() === "") {
+      if (!Number.isInteger(quantity) || quantity < 1) {
+        Swal.fire({
+          icon: "warning",
+          title: "Số lượng không hợp lệ",
+          text: "Vui lòng nhập số lượng đặt mua lớn hơn hoặc bằng 1.",
+          confirmButtonColor: "var(--primary)"
+        });
+        return;
+      }
+
+      if (hasVariants && !variantId) {
         Swal.fire({
           icon: "warning",
           title: "Vui lòng chọn biến thể",
@@ -623,9 +625,11 @@
         return;
       }
 
-      const url = "/checkout/buy-now?productId=" + encodeURIComponent(productId) +
-                  "&variantId=" + encodeURIComponent(variantId) +
-                  "&quantity="  + encodeURIComponent(quantity);
+      let url = "/checkout/buy-now?productId=" + encodeURIComponent(productId) +
+                "&quantity=" + encodeURIComponent(quantity);
+      if (hasVariants && variantId) {
+        url += "&variantId=" + encodeURIComponent(variantId);
+      }
       window.location.href = url;
     });
   });

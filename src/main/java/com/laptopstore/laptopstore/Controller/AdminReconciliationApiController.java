@@ -34,9 +34,19 @@ public class AdminReconciliationApiController {
 
     @GetMapping
     public ReconciliationView.PageResult<ReconciliationView> list(@RequestParam(required = false) PaymentReconciliation.State state,
+                                                                  @RequestParam(required = false) String q,
                                                                   @RequestParam(defaultValue = "0") int page,
                                                                   @RequestParam(defaultValue = "20") int size) {
-        return service.list(state, page, size);
+        return service.list(state, q, page, size);
+    }
+
+    @GetMapping("/lookup")
+    public ResponseEntity<?> lookup(@RequestParam(required = false) String q) {
+        if (q == null || q.isBlank()) {
+            return error(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER", "Vui lòng nhập mã đơn hàng hoặc ID để tra cứu.");
+        }
+        return service.lookup(q).<ResponseEntity<?>>map(ResponseEntity::ok)
+                .orElseGet(() -> error(HttpStatus.NOT_FOUND, "NOT_FOUND", "Không tìm thấy đơn hàng khớp với '" + q.trim() + "'."));
     }
 
     @GetMapping("/orders/{id}")

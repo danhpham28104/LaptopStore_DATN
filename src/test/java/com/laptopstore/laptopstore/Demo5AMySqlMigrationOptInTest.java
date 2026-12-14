@@ -106,7 +106,7 @@ class Demo5AMySqlMigrationOptInTest {
         try (Connection c = open()) {
             assertTrue(sandbox.run(c, "00_check_schema_5a.sql").stream().filter(s -> s.startsWith("THIEU")).count() == 3);
             for (String f : List.of("V5A_1__promotion_tables.sql", "V5A_2__orderitem_price_basis.sql", "U5A__rollback_5a.sql")) {
-                assertTrue(assertThrows(SQLException.class, () -> sandbox.run(c, f)).getMessage().contains("__STOP__"), f);
+                assertTrue(assertThrows(SQLException.class, () -> sandbox.run(c, f)).getMessage().toLowerCase(Locale.ROOT).contains("__stop__"), f);
             }
         }
         try (Connection c = open()) {

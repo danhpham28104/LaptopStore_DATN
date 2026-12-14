@@ -102,9 +102,22 @@ public class OrderController {
                 .findByOrderIdOrderByChangedAtAsc(order.getId());
         model.addAttribute("statusHistories", histories);
 
+        // [DEMO-5C-1 / C1-04] Chuẩn hóa ghi chú hiển thị cho khách (loại bỏ mã kỹ thuật TXN=... mà không sửa dữ liệu DB/Admin)
+        java.util.Map<Long, String> customerHistoryNotes = new java.util.HashMap<>();
+        if (histories != null) {
+            for (OrderStatusHistory h : histories) {
+                if (h != null && h.getId() != null) {
+                    customerHistoryNotes.put(h.getId(), sanitizeNoteForCustomer(h.getNote()));
+                }
+            }
+        }
+        model.addAttribute("customerHistoryNotes", customerHistoryNotes);
+
         // Thêm thông tin thanh toán nếu có
         if (order.getPayment() != null) {
             model.addAttribute("payment", order.getPayment());
+            model.addAttribute("customerReconciliationNote",
+                    sanitizeNoteForCustomer(order.getPayment().getReconciliationNote()));
         }
 
         model.addAttribute("paymentView", onlinePaymentGate.view(order));
@@ -114,6 +127,28 @@ public class OrderController {
 
         model.addAttribute("pageTitle", "Chi tiết đơn hàng #" + id);
         return "order_detail"; // ↔ templates/order_detail.html
+    }
+
+    /** [DEMO-5C-1 / C1-04] Che/thay mã kỹ thuật nội bộ (TXN=..., trạng thái thô) thành câu chữ thân thiện cho khách. */
+    static String sanitizeNoteForCustomer(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String cleaned = raw
+                .replaceAll("\\s*\\(TXN=[^)]*\\)", "")
+                .replaceAll("(?i)\\bTXN=[^\\s,;)]+", "mã giao dịch ngân hàng")
+                .replaceAll("\\s*\\(mã\\s+[A-Za-z0-9_-]+\\)", "")
+                .replaceAll("\\bWebhook\\b", "hệ thống thanh toán")
+                .replaceAll("\\bSEPAY\\b", "chuyển khoản SePay")
+                .replaceAll("\\bQR_CODE\\b", "chuyển khoản QR")
+                .replaceAll("\\bREFUND_PENDING\\b", "chờ hoàn tiền")
+                .replaceAll("\\bREFUNDED\\b", "đã hoàn tiền")
+                .replaceAll("\\bPENDING\\b", "chờ thanh toán")
+                .replaceAll("\\bFAILED\\b", "thất bại")
+                .replaceAll("\\bPAID\\b", "đã thanh toán")
+                .replaceAll("\\s{2,}", " ")
+                .trim();
+        return cleaned.isEmpty() ? null : cleaned;
     }
 
     /** 🔹 Hủy đơn hàng */

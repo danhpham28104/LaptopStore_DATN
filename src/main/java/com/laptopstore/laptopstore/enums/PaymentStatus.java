@@ -28,6 +28,18 @@ public enum PaymentStatus {
     @Deprecated
     SUCCESS;        // Thanh toán thành công (cũ)
 
+    /** Nhãn tiếng Việt hiển thị cho người dùng (không làm thay đổi giá trị enum/DB/API). */
+    public String getDisplayName() {
+        return switch (this) {
+            case UNPAID -> "Chưa thanh toán";
+            case PENDING -> "Chờ thanh toán";
+            case PAID, SUCCESS -> "Đã thanh toán";
+            case FAILED -> "Thanh toán thất bại";
+            case REFUND_PENDING -> "Chờ hoàn tiền";
+            case REFUNDED -> "Đã hoàn tiền";
+        };
+    }
+
     /** Kiểm tra đã thanh toán thành công chưa (bao gồm cả alias cũ). */
     public boolean isPaid() {
         return this == PAID || this == SUCCESS;

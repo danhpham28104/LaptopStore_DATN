@@ -73,11 +73,17 @@ SCRIPTS = {
     "V5AE_1": ("V5AE_1__payment_transaction.sql", _UQ.format("payment_transaction", "transaction_id") + ">=1", {"payment_transaction"}),
     # Không có U5AE_2: bỏ sáu cột này làm ứng dụng không khởi động – cần quay lại thì khôi phục bản sao lưu.
     "V5AE_2": ("V5AE_2__schema_readiness_legacy_columns.sql", _V5AE_2_OK, {"orders", "otp_verification", "payment"}),
+    "V5C1A_1": ("V5C1A_1__voucher_visibility_and_user_voucher.sql",
+                _COL.format("voucher", "'visibility'") + "=1 AND " + _UQ.format("user_voucher", "user_id,voucher_id") + ">=1",
+                {"voucher", "user_voucher"}),
     "U4E": ("U4E__rollback_4e.sql", _COL.format("orderitem", "'unit_cost'") + "=0", {"orderitem", "orders"}),
     "U4F": ("U4F__rollback_4f.sql", _TAB.format("'checkout_idempotency'") + "=0", {"checkout_idempotency"}),
     "U5A": ("U5A__rollback_5a.sql", _TAB.format(_PROMO_TABLES) + "=0 AND " + _COL.format("orderitem", _PROMO_COLS) + "=0",
             {"promotion_campaign", "promotion_target", "promotion_usage", "orderitem"}),
     "U5AE": ("U5AE__rollback_5ae.sql", _TAB.format("'payment_transaction'") + "=0", {"payment_transaction"}),
+    "U5C1A": ("U5C1A__rollback_5c1a.sql",
+              _TAB.format("'user_voucher'") + "=0 AND " + _COL.format("voucher", "'visibility'") + "=0",
+              {"voucher", "user_voucher"}),
 }
 
 

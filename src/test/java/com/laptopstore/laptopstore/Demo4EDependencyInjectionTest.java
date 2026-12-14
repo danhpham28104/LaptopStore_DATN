@@ -26,12 +26,16 @@ class Demo4EDependencyInjectionTest {
         assertNotNull(ReflectionTestUtils.getField(controller, "orderService"));
         assertNotNull(ReflectionTestUtils.getField(controller, "workflowService"));
         assertNotNull(ReflectionTestUtils.getField(controller, "returnRequestService"));
+        assertNotNull(ReflectionTestUtils.getField(controller, "orderStatusHistoryRepository"));
+        assertNotNull(ReflectionTestUtils.getField(controller, "paymentTransactionRepository"));
     }
 
     @Test
     void missingReturnRequestServiceFailsFastInsteadOfSilentFallback() {
         NullPointerException ex = assertThrows(NullPointerException.class, () -> new AdminOrderController(
-                mock(OrderService.class), mock(AdminOrderWorkflowService.class), null));
+                mock(OrderService.class), mock(AdminOrderWorkflowService.class), null,
+                mock(com.laptopstore.laptopstore.Repository.OrderStatusHistoryRepository.class),
+                mock(com.laptopstore.laptopstore.Repository.PaymentTransactionRepository.class)));
         assertEquals("returnRequestService", ex.getMessage());
     }
 }

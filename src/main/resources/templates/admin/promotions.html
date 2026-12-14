@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="_csrf" th:content="${_csrf.token}">
+    <meta name="_csrf_header" th:content="${_csrf.headerName}">
+    <title th:text="${pageTitle}">Quản lý Giảm giá sản phẩm - LaptopStore Admin</title>
+
+    <link th:href="@{/css/bootstrap.min.css}" rel="stylesheet">
+    <link th:href="@{/css/bootstrap-icons.css}" rel="stylesheet">
+    <link th:href="@{/css/admin-promotions.css(v=${assetVersion})}" rel="stylesheet">
+</head>
+<body>
+<div th:replace="~{fragments/admin_sidebar :: adminSidebar('promotions')}"></div>
+
+<nav class="navbar navbar-light bg-white shadow-sm">
+    <div class="container-fluid d-flex flex-nowrap justify-content-between align-items-center px-3 gap-2">
+        <span class="fw-bold text-dark fs-5 text-truncate min-w-0">
+            <i class="bi bi-percent text-danger me-2"></i>Giảm giá sản phẩm
+        </span>
+        <div class="d-flex align-items-center gap-2 flex-shrink-0">
+            <a th:href="@{/admin/vouchers}" class="btn btn-outline-secondary btn-sm text-nowrap d-none d-md-inline-flex align-items-center gap-1">
+                <i class="bi bi-ticket-perforated"></i><span>Quản lý Voucher</span>
+            </a>
+            <a th:href="@{/admin}" class="btn btn-outline-secondary btn-sm text-nowrap">
+                <i class="bi bi-speedometer2"></i><span class="d-none d-sm-inline"> Dashboard</span>
+            </a>
+            <form th:action="@{/logout}" method="post" class="m-0">
+                <button class="btn btn-outline-danger btn-sm text-nowrap" type="submit">
+                    <i class="bi bi-box-arrow-right"></i><span class="d-none d-sm-inline"> Đăng xuất</span>
+                </button>
+            </form>
+        </div>
+    </div>
+</nav>
+
+<main class="content promo-page">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+            <h4 class="fw-bold mb-1">Chiến dịch giảm giá trực tiếp trên sản phẩm</h4>
+            <p class="text-muted small mb-0">
+                Áp dụng theo sản phẩm cụ thể, toàn bộ danh mục hoặc toàn bộ thương hiệu (giờ Việt Nam Asia/Ho_Chi_Minh).
+            </p>
+        </div>
+        <button type="button" class="btn btn-danger text-nowrap" id="btnCreatePromo">
+            <i class="bi bi-plus-circle me-1"></i>Tạo chiến dịch mới
+        </button>
+    </div>
+
+    <div class="promo-policy-card mb-3">
+        <div class="d-flex align-items-start gap-2">
+            <i class="bi bi-info-circle-fill text-warning fs-5"></i>
+            <div>
+                <strong>Quy tắc áp dụng khuyến mãi:</strong>
+                Đây là giảm giá trực tiếp trên sản phẩm (tách biệt với <strong>Voucher</strong> nhập ở trang thanh toán).
+                Khi sản phẩm có nhiều mức giảm giá, khách hàng tự động nhận <strong>mức giá tốt nhất</strong> (không cộng dồn, giảm tối đa <strong>90%</strong> giá niêm yết) và Voucher sẽ trừ sau giá khuyến mãi.
+                Tạm dừng chiến dịch trước khi chỉnh sửa; mọi thay đổi không ảnh hưởng đến số tiền của các đơn hàng đã tạo.
+            </div>
+        </div>
+    </div>
+
+    <div id="pageAlert" class="alert d-none" role="alert"></div>
+
+    <div class="card shadow-sm mb-3">
+        <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-3">
+            <div class="promo-status-pills" id="statusFilterGroup" role="group" aria-label="Lọc theo trạng thái">
+                <button type="button" class="btn btn-sm btn-outline-secondary active" data-status="">Tất cả</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-status="ACTIVE">Đang chạy</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-status="SCHEDULED">Lên lịch</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-status="DRAFT">Nháp</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-status="PAUSED">Tạm dừng</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-status="EXPIRED">Hết hạn</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-status="EXHAUSTED">Hết lượt</button>
+            </div>
+
+            <form id="filterForm" class="d-flex gap-2 flex-grow-1 flex-md-grow-0">
+                <input type="search" id="filterKeyword" class="form-control form-control-sm" placeholder="Tìm theo tên chiến dịch..." aria-label="Tìm theo tên chiến dịch">
+                <button type="submit" class="btn btn-sm btn-primary text-nowrap">
+                    <i class="bi bi-search"></i> Tìm
+                </button>
+                <button type="button" id="btnRefreshList" class="btn btn-sm btn-outline-secondary text-nowrap" title="Tải lại">
+                    <i class="bi bi-arrow-clockwise"></i>
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <div class="card shadow-sm">
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                    <tr>
+                        <th>Chiến dịch</th>
+                        <th>Phạm vi áp dụng</th>
+                        <th>Mức giảm</th>
+                        <th>Thời gian hiệu lực</th>
+                        <th>Trạng thái</th>
+                        <th>Lượt dùng</th>
+                        <th class="promo-actions-cell">Thao tác</th>
+                    </tr>
+                    </thead>
+                    <tbody id="promoTableBody">
+                    <tr>
+                        <td colspan="7" class="text-center text-muted py-4">Đang tải danh sách chiến dịch...</td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <div class="card-footer bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <span class="small text-muted" id="promoListSummary">0 chiến dịch</span>
+            <nav aria-label="Phân trang chiến dịch">
+                <ul class="pagination pagination-sm mb-0" id="promoPagination"></ul>
+            </nav>
+        </div>
+    </div>
+</main>
+
+<!-- Modal Tạo / Chỉnh sửa chiến dịch -->
+<div class="modal fade" id="campaignModal" tabindex="-1" aria-labelledby="campaignModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold" id="campaignModalTitle">Tạo chiến dịch giảm giá</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+            </div>
+            <div class="modal-body">
+                <div id="modalAlert" class="alert d-none" role="alert"></div>
+
+                <div id="activeLockBanner" class="alert alert-warning d-none">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div>
+                            <strong><i class="bi bi-lock-fill me-1"></i>Chiến dịch đang chạy:</strong>
+                            Tạm dừng chiến dịch trước khi chỉnh sửa thông tin, sau đó có thể kích hoạt lại.
+                        </div>
+                        <button type="button" class="btn btn-sm btn-warning fw-semibold text-nowrap" id="btnPauseFromModal">
+                            <i class="bi bi-pause-circle me-1"></i>Tạm dừng để chỉnh sửa
+                        </button>
+                    </div>
+                </div>
+
+                <form id="campaignForm" novalidate>
+                    <div class="row g-3">
+                        <div class="col-md-7">
+                            <label for="fName" class="form-label fw-semibold">Tên chiến dịch <span class="text-danger">*</span></label>
+                            <input type="text" id="fName" class="form-control" maxlength="150" placeholder="Ví dụ: Tuần lễ Laptop Gaming giảm 10%">
+                            <div class="field-error-text" data-error="name"></div>
+                        </div>
+                        <div class="col-md-2">
+                            <label for="fPriority" class="form-label fw-semibold">Độ ưu tiên</label>
+                            <input type="number" id="fPriority" class="form-control" min="0" max="1000" step="1" value="0">
+                            <div class="field-error-text" data-error="priority"></div>
+                        </div>
+                        <div class="col-md-3">
+                            <label for="fUsageLimit" class="form-label fw-semibold">Giới hạn lượt (đơn)</label>
+                            <input type="number" id="fUsageLimit" class="form-control" min="1" max="1000000" step="1" placeholder="Không giới hạn">
+                            <div class="field-error-text" data-error="usageLimit"></div>
+                        </div>
+
+                        <div class="col-12">
+                            <label for="fDescription" class="form-label fw-semibold">Mô tả ngắn</label>
+                            <textarea id="fDescription" class="form-control" rows="2" maxlength="500" placeholder="Thông tin hiển thị công khai hoặc ghi chú chương trình"></textarea>
+                            <div class="field-error-text" data-error="description"></div>
+                        </div>
+
+                        <div class="col-md-3">
+                            <label for="fDiscountType" class="form-label fw-semibold">Loại giảm <span class="text-danger">*</span></label>
+                            <select id="fDiscountType" class="form-select">
+                                <option value="PERCENT">Phần trăm (%)</option>
+                                <option value="FIXED_AMOUNT">Số tiền cố định (₫)</option>
+                            </select>
+                            <div class="field-error-text" data-error="discountType"></div>
+                        </div>
+                        <div class="col-md-3">
+                            <label for="fDiscountValue" class="form-label fw-semibold">Giá trị giảm <span class="text-danger">*</span></label>
+                            <input type="number" id="fDiscountValue" class="form-control" min="0" step="any" placeholder="Ví dụ: 10">
+                            <div class="small text-muted" id="discountHelp">Tối đa 90% giá niêm yết.</div>
+                            <div class="field-error-text" data-error="discountValue"></div>
+                        </div>
+                        <div class="col-md-3">
+                            <label for="fStartAt" class="form-label fw-semibold">Bắt đầu (giờ VN) <span class="text-danger">*</span></label>
+                            <input type="datetime-local" id="fStartAt" class="form-control">
+                            <div class="field-error-text" data-error="startAt"></div>
+                        </div>
+                        <div class="col-md-3">
+                            <label for="fEndAt" class="form-label fw-semibold">Kết thúc (giờ VN) <span class="text-danger">*</span></label>
+                            <input type="datetime-local" id="fEndAt" class="form-control">
+                            <div class="field-error-text" data-error="endAt"></div>
+                        </div>
+
+                        <div class="col-12">
+                            <label class="form-label fw-semibold mb-2">
+                                Kiểu phạm vi áp dụng <span class="text-danger">*</span>
+                                <span class="text-muted fw-normal small">(mỗi chiến dịch chỉ chọn một kiểu để tránh nhầm lẫn)</span>
+                            </label>
+                            <div class="scope-selector" id="scopeSelector">
+                                <label class="scope-option active" data-scope="PRODUCT">
+                                    <input type="radio" name="scopeType" value="PRODUCT" checked>
+                                    <div>
+                                        <div class="fw-semibold">Sản phẩm cụ thể</div>
+                                        <div class="small text-muted">Tìm kiếm và chọn nhiều sản phẩm</div>
+                                    </div>
+                                </label>
+                                <label class="scope-option" data-scope="CATEGORY">
+                                    <input type="radio" name="scopeType" value="CATEGORY">
+                                    <div>
+                                        <div class="fw-semibold">Toàn bộ một danh mục</div>
+                                        <div class="small text-muted">Áp dụng tất cả SP thuộc danh mục</div>
+                                    </div>
+                                </label>
+                                <label class="scope-option" data-scope="BRAND">
+                                    <input type="radio" name="scopeType" value="BRAND">
+                                    <div>
+                                        <div class="fw-semibold">Toàn bộ một thương hiệu</div>
+                                        <div class="small text-muted">Áp dụng tất cả SP thuộc hãng</div>
+                                    </div>
+                                </label>
+                            </div>
+                        </div>
+
+                        <!-- Panel 1: Chọn nhiều sản phẩm -->
+                        <div class="col-12" id="panelProduct">
+                            <div class="border rounded p-3 bg-white">
+                                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                                    <span class="fw-semibold small">Sản phẩm đã chọn (<span id="selectedProductCount">0</span>)</span>
+                                    <button type="button" class="btn btn-link btn-sm text-danger p-0" id="btnClearSelectedProducts">Bỏ chọn hết</button>
+                                </div>
+                                <div class="selected-chips mb-3" id="selectedProductsChips">
+                                    <span class="text-muted small">Chưa chọn sản phẩm nào.</span>
+                                </div>
+
+                                <div class="row g-2 mb-2">
+                                    <div class="col-md-5">
+                                        <input type="search" id="prodSearchInput" class="form-control form-control-sm" placeholder="Tìm theo tên, mã SP, model, hãng...">
+                                    </div>
+                                    <div class="col-md-3">
+                                        <select id="prodFilterCategory" class="form-select form-select-sm">
+                                            <option value="">Tất cả danh mục</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-2">
+                                        <select id="prodFilterBrand" class="form-select form-select-sm">
+                                            <option value="">Tất cả hãng</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-2 d-grid">
+                                        <button type="button" class="btn btn-sm btn-outline-primary" id="btnSearchProducts">
+                                            <i class="bi bi-search me-1"></i>Lọc SP
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <span class="small text-muted" id="prodSearchMeta">Đang tải sản phẩm...</span>
+                                    <button type="button" class="btn btn-link btn-sm p-0" id="btnSelectVisibleProducts">Chọn tất cả kết quả đang hiện</button>
+                                </div>
+                                <div class="catalog-product-list" id="prodSearchResults"></div>
+                            </div>
+                        </div>
+
+                        <!-- Panel 2: Chọn 1 danh mục -->
+                        <div class="col-12 d-none" id="panelCategory">
+                            <div class="border rounded p-3 bg-white">
+                                <label for="categorySelect" class="form-label fw-semibold">Chọn danh mục áp dụng</label>
+                                <select id="categorySelect" class="form-select">
+                                    <option value="">-- Chọn danh mục --</option>
+                                </select>
+                                <div class="small text-muted mt-1" id="categoryScopeHint">Toàn bộ sản phẩm thuộc danh mục này sẽ được xét áp dụng.</div>
+                            </div>
+                        </div>
+
+                        <!-- Panel 3: Chọn 1 thương hiệu -->
+                        <div class="col-12 d-none" id="panelBrand">
+                            <div class="border rounded p-3 bg-white">
+                                <label for="brandSelect" class="form-label fw-semibold">Chọn thương hiệu (hãng) áp dụng</label>
+                                <select id="brandSelect" class="form-select">
+                                    <option value="">-- Chọn thương hiệu --</option>
+                                </select>
+                                <div class="small text-muted mt-1" id="brandScopeHint">Toàn bộ sản phẩm thuộc hãng này sẽ được xét áp dụng.</div>
+                            </div>
+                        </div>
+
+                        <div class="col-12">
+                            <div class="field-error-text" data-error="targets"></div>
+                        </div>
+
+                        <!-- Xem trước trước khi lưu -->
+                        <div class="col-12">
+                            <div class="promo-preview-box">
+                                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                                    <div>
+                                        <span class="fw-semibold"><i class="bi bi-eye me-1 text-primary"></i>Xem trước sản phẩm chịu tác động</span>
+                                        <div class="small text-muted">Kiểm tra chính xác số lượng, danh sách sản phẩm và xung đột với chiến dịch khác trước khi lưu hoặc kích hoạt.</div>
+                                    </div>
+                                    <button type="button" class="btn btn-sm btn-outline-primary text-nowrap" id="btnDraftPreview">
+                                        <i class="bi bi-calculator me-1"></i>Xem trước ngay
+                                    </button>
+                                </div>
+                                <div id="draftPreviewResult" class="small text-muted">
+                                    Nhấn "Xem trước ngay" sau khi nhập mức giảm và chọn phạm vi áp dụng.
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer justify-content-between">
+                <div class="small text-muted" id="modalVersionNote">Tạo mới sẽ ở trạng thái Nháp (DRAFT) để kiểm tra trước khi kích hoạt.</div>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Đóng</button>
+                    <button type="button" class="btn btn-primary" id="btnSaveCampaign">
+                        <i class="bi bi-save me-1"></i>Lưu nháp
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Xác nhận kích hoạt (có xem trước & xung đột) -->
+<div class="modal fade" id="activateModal" tabindex="-1" aria-labelledby="activateModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold" id="activateModalTitle">Xác nhận kích hoạt chiến dịch</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+            </div>
+            <div class="modal-body" id="activateModalBody">
+                <div class="text-muted">Đang tải xem trước...</div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Hủy</button>
+                <button type="button" class="btn btn-success" id="btnConfirmActivate">
+                    <i class="bi bi-play-fill me-1"></i>Xác nhận kích hoạt
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Xem trước & Xung đột (chỉ đọc) -->
+<div class="modal fade" id="previewModal" tabindex="-1" aria-labelledby="previewModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold" id="previewModalTitle">Xem trước &amp; Xung đột chiến dịch</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+            </div>
+            <div class="modal-body" id="previewModalBody">
+                <div class="text-muted">Đang tải...</div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Đóng</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Lịch sử lượt dùng -->
+<div class="modal fade" id="usageModal" tabindex="-1" aria-labelledby="usageModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold" id="usageModalTitle">Lịch sử lượt dùng chiến dịch</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+            </div>
+            <div class="modal-body" id="usageModalBody">
+                <div class="text-muted">Đang tải...</div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Đóng</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script th:src="@{/js/bootstrap.bundle.min.js}"></script>
+<script th:src="@{/js/admin-promotions.js(v=${assetVersion})}"></script>
+</body>
+</html>

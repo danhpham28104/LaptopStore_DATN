@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<!-- [DEMO-5C-3] Nguồn hiển thị giá khuyến mãi dùng chung cho mọi thẻ/chi tiết sản phẩm (từ PricingViewHelper @pricing / PriceQuote) -->
+
+<th:block th:fragment="discountBadge(quote, badgeClass)">
+  <span th:if="${quote != null and quote.savings().signum() > 0}"
+        th:class="${badgeClass}"
+        th:text="${quote.savingsPercent() > 0 ? ('-' + quote.savingsPercent() + '%') : ('-' + #numbers.formatDecimal(quote.savings(), 0, 'POINT', 0, 'COMMA') + ' ₫')}">-10%</span>
+</th:block>
+
+<th:block th:fragment="cardPrice(quote, priceClass, oldPriceClass)">
+  <span th:if="${quote != null and quote.effectivePrice() != null}"
+        th:class="${priceClass}"
+        th:text="${#numbers.formatDecimal(quote.effectivePrice(), 0, 'POINT', 0, 'COMMA')} + ' ₫'">0 ₫</span>
+  <th:block th:if="${quote != null and quote.savings().signum() > 0}">
+    <span th:class="${oldPriceClass}"
+          th:text="${#numbers.formatDecimal(quote.listPrice(), 0, 'POINT', 0, 'COMMA')} + ' ₫'">0 ₫</span>
+    <div class="text-success small mt-1" style="font-size:0.78rem;">
+      <span>Tiết kiệm </span>
+      <span th:text="${#numbers.formatDecimal(quote.savings(), 0, 'POINT', 0, 'COMMA')} + ' ₫'">0 ₫</span>
+      <span th:if="${quote.promoted() and quote.promotion() != null and quote.promotion().name() != null}"
+            class="badge bg-danger-subtle text-danger border border-danger-subtle ms-1"
+            th:text="${quote.promotion().name()}">Khuyến mãi</span>
+    </div>
+  </th:block>
+</th:block>
+
+<th:block th:fragment="detailPrice(quote)">
+  <div class="product-price-box mb-2 d-flex align-items-center flex-wrap gap-2" th:if="${quote != null}">
+    <span class="sale-price fw-bold"
+          th:text="${#numbers.formatDecimal(quote.effectivePrice(), 0, 'POINT', 0, 'COMMA')} + ' ₫'">0 ₫</span>
+    <th:block th:if="${quote.savings().signum() > 0}">
+      <span class="original-price text-muted text-decoration-line-through"
+            th:text="${#numbers.formatDecimal(quote.listPrice(), 0, 'POINT', 0, 'COMMA')} + ' ₫'">0 ₫</span>
+      <span class="sale-badge"
+            th:text="${quote.savingsPercent() > 0 ? ('-' + quote.savingsPercent() + '%') : ('-' + #numbers.formatDecimal(quote.savings(), 0, 'POINT', 0, 'COMMA') + ' ₫')}">-10%</span>
+    </th:block>
+  </div>
+  <div th:if="${quote != null and quote.savings().signum() > 0}"
+       class="small text-success fw-semibold mb-2 d-flex align-items-center flex-wrap gap-2">
+    <span>
+      <i class="bi bi-tag-fill me-1"></i>Tiết kiệm
+      <span th:text="${#numbers.formatDecimal(quote.savings(), 0, 'POINT', 0, 'COMMA')} + ' ₫'">0 ₫</span>
+    </span>
+    <span th:if="${quote.promoted() and quote.promotion() != null and quote.promotion().name() != null}"
+          class="badge bg-danger-subtle text-danger border border-danger-subtle"
+          th:text="${quote.promotion().name()}">Khuyến mãi</span>
+  </div>
+</th:block>
+
+</body>
+</html>

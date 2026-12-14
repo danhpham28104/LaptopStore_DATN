@@ -100,8 +100,9 @@
             <input type="hidden" name="expectedSubtotal" th:value="${expectedSubtotal != null ? expectedSubtotal : cart.subtotal}" />
             <!-- [DEMO-4F-A] Token tham chiếu snapshot phía server; giá/dòng hàng KHÔNG gửi từ client -->
             <input type="hidden" name="checkoutToken" id="checkoutToken" th:value="${checkoutToken}" />
-            <!-- [DEMO-4F-A] Mức giảm khách đã xem trước; JS điền khi áp mã thành công, xóa khi gỡ/đổi mã -->
-            <input type="hidden" name="expectedDiscount" id="expectedDiscountInput" value="" />
+            <!-- [DEMO-4F-A] Mức giảm khách đã xem trước; tự điền theo voucher đang hoạt động hoặc JS cập nhật -->
+            <input type="hidden" name="expectedDiscount" id="expectedDiscountInput"
+                   th:value="${voucherSummary != null and voucherSummary.activeOption != null ? voucherSummary.activeOption.actualDiscount.stripTrailingZeros().toPlainString() : ''}" />
 
             <!-- 🧾 CHỌN ĐỊA CHỈ -->
             <div class="checkout-section mb-4">
@@ -170,41 +171,24 @@
                 <div class="form-check mb-2" th:if="${onlinePaymentMode != 'CLOSED'}">
                   <input class="form-check-input" type="radio" id="sepay" name="paymentMethod" value="SEPAY">
                   <label class="form-check-label" for="sepay">
-                    Thanh toán chuyển khoản QR qua <span class="badge bg-primary ms-1"><i class="bi bi-qr-code-scan me-1"></i>SePay VietQR</span>
-                    <span class="badge bg-warning text-dark ms-1" th:if="${onlinePaymentMode == 'DEMO'}">MÔ PHỎNG – không chuyển tiền thật</span>
+                    <span th:if="${onlinePaymentMode == 'REAL'}">
+                      Thanh toán chuyển khoản QR qua <span class="badge bg-primary ms-1"><i class="bi bi-qr-code-scan me-1"></i>SePay VietQR</span>
+                    </span>
+                    <span th:unless="${onlinePaymentMode == 'REAL'}">
+                      Thanh toán trực tuyến qua mã QR <span class="badge bg-primary ms-1"><i class="bi bi-qr-code-scan me-1"></i>Thanh toán QR</span>
+                    </span>
                   </label>
                 </div>
                 <div class="alert alert-secondary small mb-0" id="sepayClosedNotice" role="status" th:unless="${onlinePaymentMode != 'CLOSED'}">
-                  <i class="bi bi-info-circle me-1"></i>Chuyển khoản QR đang tạm đóng. Bạn vẫn đặt hàng được với hình thức thanh toán khi nhận hàng (COD).
+                  <i class="bi bi-info-circle me-1"></i>Thanh toán chuyển khoản QR hiện chưa khả dụng. Bạn có thể đặt hàng bằng hình thức thanh toán khi nhận hàng (COD).
                 </div>
 
               </div>
             </div>
 
 
-            <!-- Mã giảm giá -->
-            <div class="checkout-section">
-              <div class="section-header">
-                <div class="section-number">3</div>
-                <h3>Mã giảm giá</h3>
-              </div>
-
-              <div class="d-flex">
-                <input type="text" id="voucherInput" name="voucherCode" class="form-control" placeholder="Nhập mã giảm giá">
-
-                <button type="button" id="applyVoucherBtn" class="btn btn-primary ms-2">
-                  Áp dụng
-                </button>
-
-                <!-- 🔥 Nút XÓA voucher (ẩn ban đầu) -->
-                <button type="button" id="clearVoucherBtn" class="btn btn-outline-danger ms-2" style="display:none;">
-                  Xóa
-                </button>
-              </div>
-
-              <p id="voucherMessage" class="mt-2"></p>
-
-            </div>
+            <!-- Mã giảm giá thông minh (DEMO-5C-1A) -->
+            <div th:replace="~{fragments/checkout_voucher :: smartVoucherSection}"></div>
 
             <!-- Đặt hàng -->
             <div class="checkout-section" id="order-review">
@@ -271,14 +255,14 @@
               <div class="d-flex justify-content-between">
                 <span>Giảm giá</span>
                 <span id="discountDisplay"
-                      th:text="${#numbers.formatDecimal(cart.discount, 0, 'POINT', 0, 'COMMA')} + ' ₫'">
+                      th:text="${#numbers.formatDecimal(initialVoucherDiscount != null ? initialVoucherDiscount : cart.discount, 0, 'POINT', 0, 'COMMA')} + ' ₫'">
                 </span>
               </div>
 
               <div class="d-flex justify-content-between fw-bold mt-2">
                 <span>Tổng cộng</span>
                 <span id="totalDisplay" class="text-primary fs-5"
-                      th:text="${#numbers.formatDecimal(cart.total, 0, 'POINT', 0, 'COMMA')} + ' ₫'">
+                      th:text="${#numbers.formatDecimal(initialFinalTotal != null ? initialFinalTotal : cart.total, 0, 'POINT', 0, 'COMMA')} + ' ₫'">
                 </span>
               </div>
 
@@ -358,124 +342,7 @@
 <script th:src="@{/js/aos.js}"></script>
 <script th:src="@{/js/glightbox.min.js}"></script>
 <script th:src="@{/js/main.js}"></script>
-<script th:inline="javascript">
-  const subtotal = /*[[${cart.subtotal}]]*/ 0;
-</script>
-
-
-
-<script>
-  const input = document.getElementById("voucherInput");
-  const msg = document.getElementById("voucherMessage");
-  const discountDisplay = document.getElementById("discountDisplay");
-  const totalDisplay = document.getElementById("totalDisplay");
-  const applyBtn = document.getElementById("applyVoucherBtn");
-  const clearBtn = document.getElementById("clearVoucherBtn");
-  const expectedDiscountInput = document.getElementById("expectedDiscountInput");
-  let appliedVoucherCode = "";
-
-  function setVoucherStatus(text, cssClass) {
-    msg.textContent = "";
-    if (!text) return;
-    const span = document.createElement("span");
-    span.className = cssClass;
-    span.textContent = text;
-    msg.appendChild(span);
-  }
-
-  // [DEMO-4F-A / U-4F-3] Đổi mã sau khi đã xem trước → xóa expectedDiscount, reset hiển thị & nhắc bấm Áp dụng lại
-  input.addEventListener('input', function () {
-    if (expectedDiscountInput) expectedDiscountInput.value = "";
-    discountDisplay.innerText = "0 ₫";
-    totalDisplay.innerText = subtotal.toLocaleString("vi-VN") + " ₫";
-    clearBtn.style.display = "none";
-
-    const current = input.value.trim();
-    if (current === "") {
-      appliedVoucherCode = "";
-      setVoucherStatus("", "");
-    } else if (appliedVoucherCode !== "") {
-      setVoucherStatus("Mã giảm giá đã thay đổi. Vui lòng bấm Áp dụng lại để xem mức giảm trước khi đặt hàng.", "text-warning-emphasis fw-semibold small");
-    } else {
-      setVoucherStatus("Mã chưa được áp dụng. Vui lòng bấm Áp dụng để kiểm tra mức giảm trước khi đặt hàng.", "text-muted small");
-    }
-  });
-
-  // =============================
-  // 👉 Áp dụng voucher
-  // =============================
-  applyBtn.addEventListener('click', function () {
-
-    const code = input.value.trim();
-    if (code === "") {
-      setVoucherStatus("Vui lòng nhập mã!", "text-danger");
-      return;
-    }
-
-    applyBtn.disabled = true;
-    fetch(`/api/voucher/check?code=${encodeURIComponent(code)}`)
-      .then(res => res.json())
-      .then(data => {
-        const serverSubtotal = (typeof data.subtotal === 'number') ? data.subtotal : subtotal;
-        if (!data.valid) {
-          appliedVoucherCode = "";
-          setVoucherStatus(data.message || "Mã giảm giá không hợp lệ.", "text-danger");
-          discountDisplay.innerText = "0 ₫";
-          totalDisplay.innerText = serverSubtotal.toLocaleString("vi-VN") + " ₫";
-
-          // Ẩn nút xóa
-          clearBtn.style.display = "none";
-          if (expectedDiscountInput) expectedDiscountInput.value = "";
-        } else {
-          const discount = data.discount || 0;
-          const total = (typeof data.finalTotal === 'number') ? data.finalTotal : (serverSubtotal - discount);
-
-          appliedVoucherCode = code;
-          const baseMsg = data.message || "Áp dụng mã giảm giá thành công!";
-          setVoucherStatus(`${baseMsg} (Giảm: ${discount.toLocaleString("vi-VN")} ₫)`, "text-success fw-bold");
-
-          discountDisplay.innerText = discount.toLocaleString("vi-VN") + " ₫";
-          totalDisplay.innerText = total.toLocaleString("vi-VN") + " ₫";
-
-          // 🔥 Hiện nút xóa voucher
-          clearBtn.style.display = "block";
-          // [DEMO-4F-A] Ghi lại mức giảm khách đã thấy để server đối chiếu khi đặt hàng
-          if (expectedDiscountInput) expectedDiscountInput.value = String(discount);
-        }
-      })
-      .catch(() => {
-        appliedVoucherCode = "";
-        if (expectedDiscountInput) expectedDiscountInput.value = "";
-        discountDisplay.innerText = "0 ₫";
-        totalDisplay.innerText = subtotal.toLocaleString("vi-VN") + " ₫";
-        setVoucherStatus("Không thể kiểm tra mã giảm giá lúc này.", "text-danger");
-      })
-      .finally(() => {
-        applyBtn.disabled = false;
-      });
-  });
-
-  // =============================
-  // 👉 Xóa voucher — reset mọi thứ
-  // =============================
-  clearBtn.addEventListener('click', function () {
-
-    // Xóa input
-    input.value = "";
-    appliedVoucherCode = "";
-    if (expectedDiscountInput) expectedDiscountInput.value = "";
-
-    // Xóa message
-    setVoucherStatus("", "");
-
-    // Reset về mặc định
-    discountDisplay.innerText = "0 ₫";
-    totalDisplay.innerText = subtotal.toLocaleString("vi-VN") + " ₫";
-
-    // Ẩn nút xóa
-    clearBtn.style.display = "none";
-  });
-</script>
+<script th:src="@{/js/checkout-voucher.js}"></script>
 
 <!-- Modal Thêm Địa Chỉ Nhanh -->
 <div class="modal fade" id="addAddressModal" tabindex="-1" aria-labelledby="addAddressModalLabel" aria-hidden="true">

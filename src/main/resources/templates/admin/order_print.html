@@ -185,9 +185,9 @@
                     <span th:if="${item.variant != null}" th:text="${item.variant.color + ' - ' + item.variant.storage}">Biến thể</span>
                     <span th:unless="${item.variant != null}" class="text-muted">Mặc định</span>
                 </td>
-                <td class="text-end" th:text="${#numbers.formatDecimal(item.price, 0, 'COMMA', 0, 'POINT')} + ' ₫'">10,000,000 ₫</td>
+                <td class="text-end" th:text="${#numbers.formatDecimal(item.price, 0, 'POINT', 0, 'COMMA')} + ' ₫'">10,000,000 ₫</td>
                 <td class="text-center fw-bold" th:text="${item.quantity}">1</td>
-                <td class="text-end fw-bold" th:text="${#numbers.formatDecimal(item.lineTotal, 0, 'COMMA', 0, 'POINT')} + ' ₫'">10,000,000 ₫</td>
+                <td class="text-end fw-bold" th:text="${#numbers.formatDecimal(item.lineTotal, 0, 'POINT', 0, 'COMMA')} + ' ₫'">10,000,000 ₫</td>
             </tr>
             <tr th:if="${#lists.isEmpty(items)}">
                 <td colspan="6" class="text-center text-muted py-3">Không có sản phẩm nào trong đơn hàng.</td>
@@ -202,7 +202,7 @@
             <table class="table table-borderless table-sm text-end mb-0">
                 <tr>
                     <td class="text-muted">Giảm giá voucher:</td>
-                    <td class="fw-semibold text-danger" th:text="'- ' + ${#numbers.formatDecimal(order.discount != null ? order.discount : 0, 0, 'COMMA', 0, 'POINT')} + ' ₫'">0 ₫</td>
+                    <td class="fw-semibold text-danger" th:text="'- ' + ${#numbers.formatDecimal(order.discount != null ? order.discount : 0, 0, 'POINT', 0, 'COMMA')} + ' ₫'">0 ₫</td>
                 </tr>
                 <tr>
                     <td class="text-muted">Phí vận chuyển:</td>
@@ -210,7 +210,7 @@
                 </tr>
                 <tr class="fs-5 border-top">
                     <td class="fw-bold pt-2">Tổng thanh toán:</td>
-                    <td class="fw-bold text-danger pt-2" th:text="${#numbers.formatDecimal(order.totalAmount, 0, 'COMMA', 0, 'POINT')} + ' ₫'">10,000,000 ₫</td>
+                    <td class="fw-bold text-danger pt-2" th:text="${#numbers.formatDecimal(order.totalAmount, 0, 'POINT', 0, 'COMMA')} + ' ₫'">10,000,000 ₫</td>
                 </tr>
             </table>
         </div>

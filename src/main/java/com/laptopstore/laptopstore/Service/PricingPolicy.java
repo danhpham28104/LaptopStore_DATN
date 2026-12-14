@@ -41,12 +41,19 @@ public final class PricingPolicy {
     /** Bản sao bất biến của một chương trình, tách khỏi persistence context. */
     public record Campaign(Long id, long version, String name, String description, PromotionDiscountType type,
                            BigDecimal value, int priority, LocalDateTime endAt,
-                           Set<Long> productIds, Set<Long> categoryIds) {
+                           Set<Long> productIds, Set<Long> categoryIds, Set<Long> brandIds) {
+
+        /** Khởi tạo tương thích ngược không truyền brandIds. */
+        public Campaign(Long id, long version, String name, String description, PromotionDiscountType type,
+                        BigDecimal value, int priority, LocalDateTime endAt,
+                        Set<Long> productIds, Set<Long> categoryIds) {
+            this(id, version, name, description, type, value, priority, endAt, productIds, categoryIds, Set.of());
+        }
 
         public static Campaign of(PromotionCampaign c) {
             return new Campaign(c.getId(), c.getVersion(), c.getName(), c.getDescription(), c.getDiscountType(),
                     c.getDiscountValue(), c.getPriority(), c.getEndAt(),
-                    ids(c, PromotionTargetType.PRODUCT), ids(c, PromotionTargetType.CATEGORY));
+                    ids(c, PromotionTargetType.PRODUCT), ids(c, PromotionTargetType.CATEGORY), ids(c, PromotionTargetType.BRAND));
         }
 
         private static Set<Long> ids(PromotionCampaign c, PromotionTargetType t) {
@@ -55,7 +62,13 @@ public final class PricingPolicy {
         }
 
         public boolean covers(Long productId, Long categoryId) {
-            return productIds.contains(productId) || (categoryId != null && categoryIds.contains(categoryId));
+            return covers(productId, categoryId, null);
+        }
+
+        public boolean covers(Long productId, Long categoryId, Long brandId) {
+            return productIds.contains(productId)
+                    || (categoryId != null && categoryIds.contains(categoryId))
+                    || (brandId != null && brandIds.contains(brandId));
         }
     }
 
@@ -77,15 +90,21 @@ public final class PricingPolicy {
         return new Evaluation(price.compareTo(regularPrice) < 0 ? Outcome.APPLICABLE : Outcome.NOT_BETTER_THAN_REGULAR, price);
     }
 
-    /** Giá bán hiệu lực của một sản phẩm khi các chương trình {@code running} đang chạy. */
+    /** Giá bán hiệu lực của một sản phẩm (tương thích ngược không truyền brandId). */
     public static PriceQuote quote(Long productId, Long categoryId, BigDecimal listPrice, BigDecimal regularPrice,
+                                   Collection<Campaign> running) {
+        return quote(productId, categoryId, null, listPrice, regularPrice, running);
+    }
+
+    /** Giá bán hiệu lực của một sản phẩm khi các chương trình {@code running} đang chạy. */
+    public static PriceQuote quote(Long productId, Long categoryId, Long brandId, BigDecimal listPrice, BigDecimal regularPrice,
                                    Collection<Campaign> running) {
         if (productId == null || listPrice == null || regularPrice == null) {
             return PriceQuote.regular(productId, listPrice, regularPrice);
         }
         record Candidate(Campaign campaign, BigDecimal price) {}
         return running.stream()
-                .filter(c -> c.covers(productId, categoryId))
+                .filter(c -> c.covers(productId, categoryId, brandId))
                 .map(c -> {
                     Evaluation e = evaluate(c.type(), c.value(), listPrice, regularPrice);
                     return new Candidate(c, e.outcome() == Outcome.APPLICABLE ? e.price() : null);

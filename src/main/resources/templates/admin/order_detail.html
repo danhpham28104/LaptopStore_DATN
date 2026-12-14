@@ -9,7 +9,21 @@
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
 
   <style>
-    body { background-color: #f5f7fb; font-family: 'Segoe UI', sans-serif; color: #1f2937; }
+    body { background-color: #f5f7fb; font-family: 'Segoe UI', sans-serif; color: #1f2937; overflow-x: hidden; }
+    .content { max-width: 100%; overflow-x: clip; }
+    .stepper-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 4px; }
+    .stepper-wrapper { margin: 25px 0 10px 0; min-width: 540px; }
+    @media (max-width: 991.98px) {
+      .navbar {
+        height: auto !important;
+        min-height: 60px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+      }
+      .content {
+        padding-top: 88px !important;
+      }
+    }
 
     .chart-box {
       background: #fff;
@@ -20,7 +34,6 @@
     }
 
     /* Stepper Styling */
-    .stepper-wrapper { margin: 25px 0 10px 0; }
     .stepper-line {
       position: absolute;
       top: 20px;
@@ -56,22 +69,22 @@
 <div th:replace="~{fragments/admin_sidebar :: adminSidebar('orders')}"></div>
 
 <!-- Navbar -->
-<nav class="navbar navbar-light bg-white shadow-sm px-4">
-    <div class="container-fluid d-flex justify-content-between align-items-center p-0">
-        <span class="fw-bold text-dark fs-5">
+<nav class="navbar navbar-light bg-white shadow-sm px-2 px-md-4">
+    <div class="container-fluid d-flex justify-content-between align-items-center p-0 flex-wrap gap-2">
+        <span class="fw-bold text-dark fs-6 fs-md-5 min-w-0 text-truncate">
             📦 Chi Tiết Đơn Hàng #<span th:text="${order.orderCode ?: order.id}"></span>
         </span>
 
-        <div class="d-flex align-items-center gap-3">
-            <a th:href="@{/}" class="btn btn-outline-primary btn-sm d-inline-flex align-items-center gap-1">
-                <i class="bi bi-globe"></i> <span>Xem Website</span>
+        <div class="d-flex align-items-center gap-2 gap-md-3 flex-shrink-0">
+            <a th:href="@{/}" class="btn btn-outline-primary btn-sm d-inline-flex align-items-center gap-1" title="Xem Website">
+                <i class="bi bi-globe"></i> <span class="d-none d-sm-inline">Xem Website</span>
             </a>
-            <span class="text-secondary fw-semibold">
+            <span class="text-secondary fw-semibold d-none d-sm-inline">
               👋 Admin
             </span>
-            <form th:action="@{/logout}" method="post">
-                <button class="btn btn-outline-danger btn-sm" type="submit">
-                    <i class="bi bi-box-arrow-right"></i> Đăng xuất
+            <form th:action="@{/logout}" method="post" class="m-0">
+                <button class="btn btn-outline-danger btn-sm d-inline-flex align-items-center gap-1" type="submit" title="Đăng xuất">
+                    <i class="bi bi-box-arrow-right"></i> <span class="d-none d-sm-inline">Đăng xuất</span>
                 </button>
             </form>
         </div>
@@ -93,13 +106,12 @@
     <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
   </div>
 
-  <!-- Thông báo đối soát thanh toán (nếu thiếu/thừa tiền, giao dịch muộn hoặc mô phỏng DEMO) -->
+  <!-- Thông báo đối soát / ghi chú thanh toán -->
   <div th:if="${order.payment != null and order.payment.reconciliationNote != null and !order.payment.reconciliationNote.isBlank()}"
-       class="alert d-flex align-items-center mb-4"
-       th:classappend="${order.payment.simulatedDemo ? 'alert-warning' : 'alert-info'}" role="alert">
+       class="alert alert-info d-flex align-items-center mb-4" role="alert">
     <i class="bi bi-credit-card-2-front-fill me-2 fs-5"></i>
     <div>
-      <strong th:text="${order.payment.simulatedDemo ? 'GIAO DỊCH MÔ PHỎNG (DEMO): ' : 'Thông tin đối soát thanh toán: '}"></strong>
+      <strong>Thông tin đối soát thanh toán: </strong>
       <span th:text="${order.payment.reconciliationNote}"></span>
     </div>
   </div>
@@ -120,7 +132,7 @@
 
   <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
     <h4 class="fw-bold m-0">Đơn hàng <span class="text-danger" th:text="${order.orderCode ?: '#' + order.id}"></span></h4>
-    <div class="d-flex align-items-center gap-2">
+    <div class="d-flex align-items-center gap-2 flex-wrap">
       <form sec:authorize="hasRole('ADMIN')"
             th:if="${canDeleteOrder}"
             th:action="@{'/admin/orders/delete/' + ${order.id}}"
@@ -131,6 +143,9 @@
           <i class="bi bi-trash me-1"></i> Xóa đơn đã hủy
         </button>
       </form>
+      <a th:href="@{/admin/reconciliation(orderId=${order.id})}" class="btn btn-outline-primary rounded-pill fw-semibold">
+        <i class="bi bi-cash-coin me-1"></i> Mở hồ sơ đối soát
+      </a>
       <a th:href="@{/admin/orders/{id}/print(id=${order.id})}" target="_blank" class="btn btn-success rounded-pill fw-semibold">
         <i class="bi bi-printer me-1"></i> In hóa đơn
       </a>
@@ -167,17 +182,14 @@
   <!-- ⏱️ Order Status Timeline Stepper -->
   <div class="chart-box mb-4">
     <div class="d-flex align-items-center justify-content-between mb-3 border-bottom pb-2 flex-wrap gap-2">
-      <div class="d-flex align-items-center gap-2">
-        <h6 class="fw-bold mb-0"><i class="bi bi-clock-history text-danger me-2"></i>Thanh tiến trình đơn hàng (Order Timeline)</h6>
+      <div class="d-flex align-items-center gap-2 flex-wrap min-w-0">
+        <h6 class="fw-bold mb-0"><i class="bi bi-clock-history text-danger me-2"></i>Tiến trình đơn hàng</h6>
         <span class="badge" th:classappend="${order.orderStatus.badgeClass}" th:text="${order.orderStatus.displayName}"></span>
         <span th:if="${order.inventoryDeducted}" class="badge bg-light text-success border border-success">
           <i class="bi bi-box-seam me-1"></i>Đã giữ/trừ tồn kho
         </span>
         <span th:if="${order.inventoryReserved and !order.inventoryDeducted}" class="badge bg-info-subtle text-info-emphasis border border-info">
           <i class="bi bi-hourglass-split me-1"></i>Đang giữ kho tạm
-        </span>
-        <span th:if="${order.payment != null and order.payment.simulatedDemo}" class="badge bg-warning text-dark border border-warning">
-          ⚠️ GIAO DỊCH MÔ PHỎNG (DEMO)
         </span>
         <span th:if="${!order.otpVerified}" class="badge bg-warning-subtle text-warning-emphasis border border-warning">
           <i class="bi bi-shield-exclamation me-1"></i>Chưa xác thực OTP
@@ -190,9 +202,9 @@
             method="post"
             th:attr="data-otp-verified=${order.otpVerified}"
             onsubmit="return confirmDetailStatusChange(this)"
-            class="d-flex align-items-center gap-2">
+            class="d-flex align-items-center gap-2 flex-wrap">
         <input type="hidden" name="redirectTo" value="detail" />
-        <select name="status" id="detailStatusSelect" class="form-select form-select-sm fw-bold w-auto border-secondary" required
+        <select name="status" id="detailStatusSelect" class="form-select form-select-sm fw-bold w-auto border-secondary" style="max-width: 100%;" required
                 onchange="syncDetailSubmitBtn(this)">
           <option value="" disabled selected>-- Chuyển sang trạng thái --</option>
           <option th:each="st : ${adminNextStatuses}"
@@ -219,7 +231,8 @@
       </div>
     </div>
 
-    <div th:if="${order.orderStatus.stepIndex > 0}" class="stepper-wrapper d-flex justify-content-between position-relative">
+    <div th:if="${order.orderStatus.stepIndex > 0}" class="stepper-scroll">
+    <div class="stepper-wrapper d-flex justify-content-between position-relative">
       <div class="stepper-line"></div>
 
       <div class="step-item text-center position-relative z-1"
@@ -278,6 +291,7 @@
         <div class="step-title fw-bold mt-2 small">Hoàn thành</div>
       </div>
     </div>
+    </div>
   </div>
 
   <!-- Thông tin người nhận -->
@@ -314,8 +328,9 @@
           <span class="badge" th:classappend="${order.orderStatus.badgeClass}" th:text="${order.orderStatus.displayName}"></span>
         </p>
         <p class="mb-2"><strong>Trạng thái giữ kho:</strong>
-          <span th:if="${order.inventoryDeducted}" class="badge bg-success"><i class="bi bi-box-seam me-1"></i>Đã trừ kho (inventoryDeducted = true)</span>
-          <span th:unless="${order.inventoryDeducted}" class="badge bg-secondary">Chưa trừ kho / Đã hoàn kho</span>
+          <span th:if="${order.inventoryDeducted}" class="badge bg-success"><i class="bi bi-box-seam me-1"></i>Đã trừ kho</span>
+          <span th:if="${!order.inventoryDeducted and order.inventoryReserved}" class="badge bg-info-subtle text-info-emphasis border border-info"><i class="bi bi-hourglass-split me-1"></i>Đang giữ kho tạm</span>
+          <span th:if="${!order.inventoryDeducted and !order.inventoryReserved}" class="badge bg-secondary">Chưa giữ kho / Đã hoàn kho</span>
         </p>
         <p class="mb-2"><strong>Ngày tạo đơn:</strong> <span th:text="${#temporals.format(order.createdAt, 'dd/MM/yyyy HH:mm')}"></span></p>
         <p class="mb-2"><strong>Mã giảm giá:</strong>
@@ -378,7 +393,7 @@
             <span th:if="${item.variant != null}" th:text="${item.variant.color + ' - ' + item.variant.storage}"></span>
             <span th:unless="${item.variant != null}" class="text-muted">Mặc định</span>
           </td>
-          <td th:text="${#numbers.formatDecimal(item.price, 0, 'COMMA', 0, 'POINT')} + ' ₫'"></td>
+          <td th:text="${#numbers.formatDecimal(item.price, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></td>
           <td th:with="canEditQty=${!order.lockedForEdit and order.orderStatus.name() == 'CHO_XAC_NHAN' and !order.inventoryDeducted and order.voucher == null and (order.payment == null or (order.payment.method != null and order.payment.method.name() == 'COD' and (order.payment.status == null or !order.payment.status.paid)))}">
             <span th:unless="${canEditQty}" th:text="${item.quantity}"></span>
             <form th:if="${canEditQty}"
@@ -391,7 +406,7 @@
               </button>
             </form>
           </td>
-          <td class="text-danger fw-bold" th:text="${#numbers.formatDecimal(item.lineTotal, 0, 'COMMA', 0, 'POINT')} + ' ₫'"></td>
+          <td class="text-danger fw-bold" th:text="${#numbers.formatDecimal(item.lineTotal, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></td>
         </tr>
         <tr th:if="${#lists.isEmpty(items)}">
           <td colspan="6" class="text-center text-muted py-4">Không có sản phẩm nào</td>
@@ -401,30 +416,142 @@
     </div>
   </div>
 
-  <!-- Thanh toán -->
-  <div class="chart-box mb-4">
-    <h6 class="fw-bold mb-3 border-bottom pb-2"><i class="bi bi-credit-card-2-front text-success me-2"></i>Thông tin thanh toán</h6>
+  <!-- Thanh toán & Đối soát (chỉ đọc từ Backend / payment_transaction) -->
+  <div class="chart-box mb-4" id="adminPaymentReconciliationBox">
+    <h6 class="fw-bold mb-3 border-bottom pb-2"><i class="bi bi-credit-card-2-front text-success me-2"></i>Thông tin thanh toán &amp; Đối soát</h6>
     <div th:if="${order.payment != null}">
-      <p class="mb-2"><strong>Phương thức:</strong>
-        <span class="badge bg-light text-dark border" th:text="${order.payment.method}"></span>
-      </p>
-      <p class="mb-2"><strong>Trạng thái:</strong>
-        <span class="badge"
-              th:classappend="${order.payment.status != null and order.payment.status.paid ? 'bg-success' :
-                              (order.payment.status != null and order.payment.status.name() == 'FAILED' ? 'bg-danger' :
-                              (order.payment.status != null and order.payment.status.name() == 'REFUND_PENDING' ? 'bg-warning text-dark' :
-                              (order.payment.status != null and order.payment.status.name() == 'REFUNDED' ? 'bg-dark' : 'bg-warning text-dark')))}"
-              th:text="${order.payment.status}"></span>
-        <span th:if="${order.payment.simulatedDemo}" class="badge bg-warning text-dark border border-warning ms-1">
-          ⚠️ Mô phỏng (SePay Demo)
-        </span>
-      </p>
-      <p class="mb-0"><strong>Số tiền thanh toán:</strong>
-        <span class="fw-bold text-danger" th:text="${#numbers.formatDecimal(order.payment.amount, 0, 'COMMA', 0, 'POINT')} + ' ₫'"></span>
-      </p>
+      <div class="row g-3 mb-3">
+        <div class="col-md-6">
+          <p class="mb-2"><strong>Phương thức:</strong>
+            <span class="badge bg-light text-dark border"
+                  th:text="${order.payment.method != null ? order.payment.method.displayName : 'Chưa ghi nhận'}"></span>
+            <small class="text-muted ms-1" th:if="${order.payment.method != null}" th:text="'(' + ${order.payment.method.name()} + ')'"></small>
+          </p>
+          <p class="mb-2"><strong>Trạng thái thanh toán:</strong>
+            <span class="badge"
+                  th:classappend="${order.payment.status != null and order.payment.status.paid ? 'bg-success' :
+                                  (order.payment.status != null and order.payment.status.name() == 'FAILED' ? 'bg-danger' :
+                                  (order.payment.status != null and order.payment.status.name() == 'REFUND_PENDING' ? 'bg-warning text-dark' :
+                                  (order.payment.status != null and order.payment.status.name() == 'REFUNDED' ? 'bg-dark' : 'bg-warning text-dark')))}"
+                  th:text="${order.payment.status != null ? order.payment.status.displayName : 'Chưa ghi nhận'}"></span>
+            <small class="text-muted ms-1" th:if="${order.payment.status != null}" th:text="'(' + ${order.payment.status.name()} + ')'"></small>
+          </p>
+          <p class="mb-0" th:if="${reconciliationState != null}"><strong>Trạng thái đối soát:</strong>
+            <span class="badge"
+                  th:classappend="${reconciliationState.needsStaff() ? 'bg-warning text-dark border border-warning' : (reconciliationState.name() == 'SETTLED' ? 'bg-success' : 'bg-secondary')}"
+                  th:text="${reconciliationState.label()}"></span>
+          </p>
+        </div>
+        <div class="col-md-6">
+          <div class="p-3 bg-light rounded border">
+            <div class="d-flex justify-content-between mb-1">
+              <span class="text-muted">Tổng tiền đơn:</span>
+              <strong th:text="${#numbers.formatDecimal(paymentDue != null ? paymentDue : order.totalAmount, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></strong>
+            </div>
+            <div class="d-flex justify-content-between mb-1">
+              <span class="text-muted">Số tiền đã nhận:</span>
+              <strong class="text-success" id="adminPaymentReceived"
+                      th:text="${#numbers.formatDecimal(paymentReceived != null ? paymentReceived : 0, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></strong>
+            </div>
+            <div class="d-flex justify-content-between mb-1" th:if="${paymentMissing != null and paymentMissing.signum() > 0}">
+              <span class="text-muted">Còn thiếu:</span>
+              <strong class="text-danger" id="adminPaymentMissing"
+                      th:text="${#numbers.formatDecimal(paymentMissing, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></strong>
+            </div>
+            <div class="d-flex justify-content-between mb-1" th:if="${paymentExcess != null and paymentExcess.signum() > 0}">
+              <span class="text-muted">Chuyển thừa:</span>
+              <strong class="text-danger" id="adminPaymentExcess"
+                      th:text="${#numbers.formatDecimal(paymentExcess, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></strong>
+            </div>
+            <div class="d-flex justify-content-between mb-0" th:if="${paymentRefund != null and paymentRefund.signum() > 0}">
+              <span class="text-muted">Cần hoàn lại (chưa hoàn):</span>
+              <strong class="text-danger" id="adminPaymentRefund"
+                      th:text="${#numbers.formatDecimal(paymentRefund, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></strong>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sổ giao dịch thanh toán (payment_transaction) - chỉ đọc -->
+      <div class="mt-3 pt-3 border-top">
+        <h6 class="fw-semibold small text-uppercase text-muted mb-2">
+          <i class="bi bi-receipt me-1"></i>Sổ giao dịch đã ghi nhận
+        </h6>
+        <div th:if="${paymentTransactions != null and !#lists.isEmpty(paymentTransactions)}" class="table-responsive">
+          <table class="table table-sm table-bordered align-middle mb-0" id="adminPaymentTransactionsTable">
+            <thead class="table-light">
+            <tr>
+              <th>Thời gian</th>
+              <th>Mã giao dịch</th>
+              <th>Nguồn</th>
+              <th class="text-end">Số tiền</th>
+              <th>Kết quả</th>
+              <th class="text-end">Tổng đã nhận sau GD</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr th:each="tx : ${paymentTransactions}">
+              <td th:text="${tx.receivedAt != null ? #temporals.format(tx.receivedAt, 'dd/MM/yyyy HH:mm:ss') : '—'}"></td>
+              <td><code th:text="${tx.transactionId}"></code></td>
+              <td>
+                <span class="badge bg-light text-dark border"
+                      th:text="${tx.source == 'SEPAY' ? 'Chuyển khoản SePay' : (tx.source == 'DEMO' ? 'Thanh toán trực tuyến' : tx.source)}"></span>
+              </td>
+              <td class="text-end fw-semibold" th:text="${#numbers.formatDecimal(tx.amount, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></td>
+              <td>
+                <span class="badge bg-secondary-subtle text-dark border"
+                      th:text="${tx.outcome == 'PAID' ? 'Đủ tiền' : (tx.outcome == 'UNDERPAID' ? 'Nhận thiếu' : (tx.outcome == 'OVERPAID' ? 'Nhận thừa' : (tx.outcome == 'EXTRA_AFTER_PAID' ? 'Nhận thêm sau khi đã thanh toán' : (tx.outcome == 'LATE_AFTER_CANCEL' ? 'Tiền vào sau khi đã hủy' : (tx.outcome == 'WRONG_STATE' ? 'Tiền vào sai trạng thái đơn' : (tx.outcome == 'OUT_OF_STOCK' ? 'Đủ tiền nhưng hết hàng' : (tx.outcome == 'UNMATCHED' ? 'Chưa khớp đơn' : tx.outcome)))))))}"></span>
+              </td>
+              <td class="text-end" th:text="${tx.receivedTotal != null ? (#numbers.formatDecimal(tx.receivedTotal, 0, 'POINT', 0, 'COMMA') + ' ₫') : '—'}"></td>
+            </tr>
+            </tbody>
+          </table>
+        </div>
+        <div th:if="${paymentTransactions == null or #lists.isEmpty(paymentTransactions)}" class="small text-muted">
+          Chưa có giao dịch chuyển khoản nào được ghi nhận trong sổ đối soát cho đơn hàng này.
+        </div>
+      </div>
     </div>
     <div th:if="${order.payment == null}" class="text-muted">
       Chưa có thông tin thanh toán.
+    </div>
+  </div>
+
+  <!-- Lịch sử trạng thái & Người thao tác (chỉ đọc từ order_status_history) -->
+  <div class="chart-box mb-4" id="adminOrderHistoryBox">
+    <h6 class="fw-bold mb-3 border-bottom pb-2">
+      <i class="bi bi-clock-history text-primary me-2"></i>Lịch sử trạng thái &amp; Người thao tác
+    </h6>
+    <div th:if="${statusHistories != null and !#lists.isEmpty(statusHistories)}" class="table-responsive">
+      <table class="table table-sm table-hover align-middle mb-0" id="adminOrderHistoryTable">
+        <thead class="table-light">
+        <tr>
+          <th>Thời gian</th>
+          <th>Trạng thái trước</th>
+          <th>Trạng thái mới</th>
+          <th>Người thao tác</th>
+          <th>Ghi chú</th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr th:each="h : ${statusHistories}">
+          <td class="text-nowrap" th:text="${h.changedAt != null ? #temporals.format(h.changedAt, 'dd/MM/yyyy HH:mm:ss') : 'Chưa ghi nhận'}"></td>
+          <td th:text="${h.oldStatusDisplayName != null ? h.oldStatusDisplayName : '—'}"></td>
+          <td>
+            <span class="badge bg-light text-dark border"
+                  th:text="${h.newStatusDisplayName != null ? h.newStatusDisplayName : 'Chưa ghi nhận'}"></span>
+          </td>
+          <td>
+            <span th:if="${h.updatedBy != null and !#strings.isEmpty(h.updatedBy)}" class="fw-semibold" th:text="${h.updatedBy}"></span>
+            <span th:unless="${h.updatedBy != null and !#strings.isEmpty(h.updatedBy)}" class="text-muted fst-italic">Chưa ghi nhận</span>
+          </td>
+          <td class="small" th:text="${h.note != null and !#strings.isEmpty(h.note) ? h.note : '—'}"></td>
+        </tr>
+        </tbody>
+      </table>
+    </div>
+    <div th:if="${statusHistories == null or #lists.isEmpty(statusHistories)}" class="text-muted small">
+      Chưa có lịch sử chuyển trạng thái được ghi nhận cho đơn hàng này.
     </div>
   </div>
 
@@ -433,11 +560,11 @@
     <h6 class="fw-bold mb-3 border-bottom pb-2"><i class="bi bi-calculator me-2"></i>Tổng kết thanh toán</h6>
     <div class="d-flex justify-content-between mb-2">
       <span>Giảm giá voucher:</span>
-      <span class="text-danger" th:text="'-' + ${#numbers.formatDecimal(order.discount != null ? order.discount : 0, 0, 'COMMA', 0, 'POINT')} + ' ₫'"></span>
+      <span class="text-danger" th:text="'-' + ${#numbers.formatDecimal(order.discount != null ? order.discount : 0, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></span>
     </div>
     <div class="d-flex justify-content-between fw-bold fs-5 pt-2 border-top">
       <span>Tổng thanh toán thực tế:</span>
-      <span class="text-danger" th:text="${#numbers.formatDecimal(order.totalAmount, 0, 'COMMA', 0, 'POINT')} + ' ₫'"></span>
+      <span class="text-danger" th:text="${#numbers.formatDecimal(order.totalAmount, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></span>
     </div>
   </div>
 

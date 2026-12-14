@@ -107,7 +107,7 @@
                         <td th:text="${c.email}">Email</td>
                         <td th:text="${c.lastOrderDate != null ? #temporals.format(c.lastOrderDate, 'dd/MM/yyyy') : 'Chưa mua'}">01/01/2026</td>
                         <td class="fw-bold" th:text="${c.frequencyOrders}">0</td>
-                        <td class="fw-bold text-primary" th:text="${#numbers.formatDecimal(c.monetaryTotal, 0, 'COMMA', 0, 'POINT')} + ' ₫'">0 ₫</td>
+                        <td class="fw-bold text-primary" th:text="${#numbers.formatDecimal(c.monetaryTotal, 0, 'POINT', 0, 'COMMA')} + ' ₫'">0 ₫</td>
                         <td>
                             <span class="badge bg-primary-subtle text-primary border border-primary-subtle" th:text="${c.rfmSegment}">Champions</span>
                         </td>

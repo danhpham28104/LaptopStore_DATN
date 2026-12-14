@@ -33,39 +33,46 @@ public class OtpController {
     @Autowired private OrderService orderService;
     @Autowired private UserRepository userRepository;
 
-    // ─── [DEMO-3] Bộ đệm mã OTP DEMO trong phiên (CHỈ khi app.demo.otp.enabled=true) ─────────────
-    // Mục đích: quay lại trang OTP trong lúc mã cũ còn hiệu lực vẫn hiển thị lại được mã Demo
-    // (trước đây hiện "------" vì DB chỉ lưu hash BCrypt). Mã chỉ nằm trong bộ nhớ HttpSession của
-    // chính chủ đơn, gắn với ID bản ghi OTP và thời điểm hết hạn; KHÔNG ghi plaintext vào database.
+    // ─── [DEMO-3 / D-12] Bộ đệm mã OTP trên màn hình trong HttpSession ─────────────
+    // CHỈ dùng khi demoOtpEnabled (môi trường cô lập) hoặc localOtpEnabled (D-12 trên loopback).
+    // Mã chỉ nằm trong bộ nhớ HttpSession của chính chủ đơn, gắn với ID bản ghi OTP và thời điểm hết hạn;
+    // KHÔNG ghi plaintext vào database, log hay URL.
     static final String DEMO_OTP_SESSION_ATTR = "DEMO_OTP_CODE_CACHE";
+    static final String LOCAL_OTP_SESSION_ATTR = "LOCAL_OTP_CODE_CACHE";
 
     record DemoOtpEntry(Long otpRecordId, String code, long expiresAtEpochMs) implements Serializable {}
 
     @SuppressWarnings("unchecked")
-    private Map<Long, DemoOtpEntry> demoCache(HttpSession session) {
-        Object o = session.getAttribute(DEMO_OTP_SESSION_ATTR);
+    private Map<Long, DemoOtpEntry> otpCache(HttpSession session, String attr) {
+        Object o = session.getAttribute(attr);
         if (o instanceof Map<?, ?> m) return (Map<Long, DemoOtpEntry>) m;
         Map<Long, DemoOtpEntry> m = new HashMap<>();
-        session.setAttribute(DEMO_OTP_SESSION_ATTR, m);
+        session.setAttribute(attr, m);
         return m;
     }
 
-    private void rememberDemoOtp(HttpSession session, Long orderId, OtpService.OtpSendResult r) {
-        if (session == null || orderId == null || !otpService.isDemoModeEnabled() || !r.demoMode()
+    private void rememberOnScreenOtp(HttpSession session, String attr, Long orderId, OtpService.OtpSendResult r) {
+        boolean modeActive = DEMO_OTP_SESSION_ATTR.equals(attr)
+                ? (otpService.isDemoModeEnabled() && r.demoMode())
+                : (otpService.isLocalTestOtpEnabled() && r.localTestMode());
+        if (session == null || orderId == null || !modeActive
                 || r.demoOtpCode() == null || r.otpRecordId() == null) return;
         synchronized (WebUtils.getSessionMutex(session)) {
-            Map<Long, DemoOtpEntry> cache = demoCache(session);
+            Map<Long, DemoOtpEntry> cache = otpCache(session, attr);
             cache.put(orderId, new DemoOtpEntry(r.otpRecordId(), r.demoOtpCode(),
                     System.currentTimeMillis() + r.expiresInSeconds() * 1000L));
-            session.setAttribute(DEMO_OTP_SESSION_ATTR, cache);
+            session.setAttribute(attr, cache);
         }
     }
 
-    private String restoreDemoOtp(HttpSession session, Long orderId, OtpService.OtpSendResult r) {
-        if (session == null || orderId == null || !otpService.isDemoModeEnabled() || !r.demoMode()
+    private String restoreOnScreenOtp(HttpSession session, String attr, Long orderId, OtpService.OtpSendResult r) {
+        boolean modeActive = DEMO_OTP_SESSION_ATTR.equals(attr)
+                ? (otpService.isDemoModeEnabled() && r.demoMode())
+                : (otpService.isLocalTestOtpEnabled() && r.localTestMode());
+        if (session == null || orderId == null || !modeActive
                 || !r.recordActive() || r.otpRecordId() == null || r.expiresInSeconds() <= 0) return null;
         synchronized (WebUtils.getSessionMutex(session)) {
-            DemoOtpEntry e = demoCache(session).get(orderId);
+            DemoOtpEntry e = otpCache(session, attr).get(orderId);
             if (e == null || !e.otpRecordId().equals(r.otpRecordId()) || System.currentTimeMillis() >= e.expiresAtEpochMs()) {
                 return null;
             }
@@ -76,10 +83,12 @@ public class OtpController {
     private void forgetDemoOtp(HttpSession session, Long orderId) {
         if (session == null || orderId == null) return;
         synchronized (WebUtils.getSessionMutex(session)) {
-            Object o = session.getAttribute(DEMO_OTP_SESSION_ATTR);
-            if (o instanceof Map<?, ?> m) {
-                m.remove(orderId);
-                session.setAttribute(DEMO_OTP_SESSION_ATTR, m);
+            for (String attr : new String[]{DEMO_OTP_SESSION_ATTR, LOCAL_OTP_SESSION_ATTR}) {
+                Object o = session.getAttribute(attr);
+                if (o instanceof Map<?, ?> m) {
+                    m.remove(orderId);
+                    session.setAttribute(attr, m);
+                }
             }
         }
     }
@@ -130,6 +139,7 @@ public class OtpController {
         model.addAttribute("phone", phone);
         model.addAttribute("orderId", orderId);
         model.addAttribute("demoOtpEnabled", otpService.isDemoModeEnabled());
+        model.addAttribute("localOtpEnabled", otpService.isLocalTestOtpEnabled());
         model.addAttribute("pageTitle", "Xác thực OTP – LaptopStore");
 
         return "otp_verification";
@@ -197,21 +207,34 @@ public class OtpController {
             body.put("success", true);
             body.put("phone", sendResult.normalizedPhone());
             body.put("demoMode", sendResult.demoMode());
+            body.put("localOtpMode", sendResult.localTestMode());
             body.put("alreadyActive", sendResult.alreadyActive());
             body.put("waitSeconds", sendResult.waitSeconds());
             body.put("expiresInSeconds", sendResult.expiresInSeconds());
             if (sendResult.alreadyActive()) {
-                String restored = restoreDemoOtp(session, orderId, sendResult);
-                if (restored != null) {
-                    body.put("demoOtpCode", restored);
-                    body.put("demoOtpRestored", true);
+                if (sendResult.demoMode()) {
+                    String restored = restoreOnScreenOtp(session, DEMO_OTP_SESSION_ATTR, orderId, sendResult);
+                    if (restored != null) {
+                        body.put("demoOtpCode", restored);
+                        body.put("demoOtpRestored", true);
+                    }
+                } else if (sendResult.localTestMode()) {
+                    String restored = restoreOnScreenOtp(session, LOCAL_OTP_SESSION_ATTR, orderId, sendResult);
+                    if (restored != null) {
+                        body.put("localOtpCode", restored);
+                        body.put("localOtpRestored", true);
+                    }
                 }
                 body.put("message", "Mã OTP trước đó vẫn còn hiệu lực. Vui lòng nhập mã đã nhận hoặc chờ "
                         + sendResult.waitSeconds() + " giây để gửi lại mã mới.");
             } else if (sendResult.demoMode()) {
-                rememberDemoOtp(session, orderId, sendResult);
+                rememberOnScreenOtp(session, DEMO_OTP_SESSION_ATTR, orderId, sendResult);
                 body.put("demoOtpCode", sendResult.demoOtpCode());
-                body.put("message", (isResend ? "Đã tạo lại mã OTP (CHẾ ĐỘ DEMO – KHÔNG GỬI SMS THẬT)." : "Đã tạo mã OTP (CHẾ ĐỘ DEMO – KHÔNG GỬI SMS THẬT)."));
+                body.put("message", isResend ? "Đã tạo lại mã xác thực OTP." : "Đã tạo mã xác thực OTP.");
+            } else if (sendResult.localTestMode()) {
+                rememberOnScreenOtp(session, LOCAL_OTP_SESSION_ATTR, orderId, sendResult);
+                body.put("localOtpCode", sendResult.demoOtpCode());
+                body.put("message", isResend ? "Đã tạo lại mã xác thực OTP." : "Đã tạo mã xác thực OTP.");
             } else {
                 body.put("message", isResend ? "OTP mới đã được gửi đến số điện thoại người nhận." : "OTP đã gửi đến số điện thoại người nhận.");
             }

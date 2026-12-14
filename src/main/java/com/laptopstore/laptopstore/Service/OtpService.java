@@ -30,6 +30,7 @@ public class OtpService {
     @Autowired private OtpRepository otpRepository;
     @Autowired private SmsService smsService;
     @Autowired private com.laptopstore.laptopstore.config.DemoEnvironment environment;
+    @Autowired(required = false) private com.laptopstore.laptopstore.config.LocalOtpGate localOtpGate;
     @Autowired private PasswordEncoder passwordEncoder;
 
     @Value("${otp.length:6}")
@@ -54,15 +55,26 @@ public class OtpService {
      * @param recordActive      bản ghi còn ở trạng thái SENT (chưa VERIFIED/FAILED/SUPERSEDED)
      */
     public record OtpSendResult(boolean demoMode, String demoOtpCode, String normalizedPhone, boolean alreadyActive,
-                                long waitSeconds, Long otpRecordId, long expiresInSeconds, boolean recordActive) {
+                                long waitSeconds, Long otpRecordId, long expiresInSeconds, boolean recordActive,
+                                boolean localTestMode) {
         public OtpSendResult(boolean demoMode, String demoOtpCode, String normalizedPhone, boolean alreadyActive, long waitSeconds) {
-            this(demoMode, demoOtpCode, normalizedPhone, alreadyActive, waitSeconds, null, 0, false);
+            this(demoMode, demoOtpCode, normalizedPhone, alreadyActive, waitSeconds, null, 0, false, false);
+        }
+
+        public OtpSendResult(boolean demoMode, String demoOtpCode, String normalizedPhone, boolean alreadyActive,
+                             long waitSeconds, Long otpRecordId, long expiresInSeconds, boolean recordActive) {
+            this(demoMode, demoOtpCode, normalizedPhone, alreadyActive, waitSeconds, otpRecordId, expiresInSeconds, recordActive, false);
         }
     }
 
     /** [DEMO-5C-0] Cờ demo chỉ có tác dụng trên máy trình diễn cô lập. */
     public boolean isDemoModeEnabled() {
         return demoOtpEnabled && environment.isIsolated();
+    }
+
+    /** [D-12] OTP thử nghiệm cục bộ trên máy cá nhân (loopback), độc lập với các cổng thanh toán. */
+    public boolean isLocalTestOtpEnabled() {
+        return localOtpGate != null && localOtpGate.isLocalOtpEnabled() && !isDemoModeEnabled();
     }
 
     /**
@@ -125,7 +137,7 @@ public class OtpService {
                     long expiresIn = existing.getExpiryTime() != null
                             ? Math.max(0, ChronoUnit.SECONDS.between(now, existing.getExpiryTime())) : 0;
                     return new OtpSendResult(isDemoModeEnabled(), null, phone, true, secondsWait,
-                            existing.getId(), expiresIn, "SENT".equals(existing.getStatus()));
+                            existing.getId(), expiresIn, "SENT".equals(existing.getStatus()), isLocalTestOtpEnabled());
                 }
             }
         }
@@ -148,10 +160,12 @@ public class OtpService {
 
         smsService.sendOtpSms(phone, otp);
         boolean demo = isDemoModeEnabled();
-        logger.info("OTP generated for orderId={} | phone={} | demoMode={}", orderId, SmsService.mask(phone), demo);
+        boolean localTest = isLocalTestOtpEnabled();
+        logger.info("OTP generated for orderId={} | phone={} | demoMode={} | localOtpMode={}",
+                orderId, SmsService.mask(phone), demo, localTest);
 
-        return new OtpSendResult(demo, demo ? otp : null, phone, false, otpResendWaitSeconds,
-                otpRecord.getId(), otpExpiryMinutes * 60L, true);
+        return new OtpSendResult(demo, (demo || localTest) ? otp : null, phone, false, otpResendWaitSeconds,
+                otpRecord.getId(), otpExpiryMinutes * 60L, true, localTest);
     }
 
     @Transactional(noRollbackFor = OtpValidationException.class)

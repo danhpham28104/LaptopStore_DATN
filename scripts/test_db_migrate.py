@@ -47,6 +47,7 @@ CREATE TABLE orderitem (id BIGINT PRIMARY KEY, order_id BIGINT, price DECIMAL(19
   CONSTRAINT fk_oi FOREIGN KEY (order_id) REFERENCES orders(id));
 CREATE TABLE payment (id BIGINT PRIMARY KEY, amount DECIMAL(19,2));
 CREATE TABLE otp_verification (id BIGINT PRIMARY KEY, email VARCHAR(100), otp_code VARCHAR(10));
+CREATE TABLE voucher (id BIGINT PRIMARY KEY, code VARCHAR(50));
 INSERT INTO product VALUES (1,'Máy tính xách tay');
 INSERT INTO orders VALUES (1,'A1',10),(2,'A2',20);
 INSERT INTO orderitem VALUES (1,1,10,10),(2,2,20,20);
@@ -73,6 +74,10 @@ INSERT INTO promotion_campaign VALUES (1,'KM'); INSERT INTO promotion_target VAL
 INSERT INTO promotion_usage (campaign_id, order_id) VALUES (1,1);
 CREATE TABLE payment_transaction (id BIGINT AUTO_INCREMENT PRIMARY KEY, transaction_id VARCHAR(100), CONSTRAINT uk_payment_transaction_txn UNIQUE (transaction_id));
 INSERT INTO payment_transaction (transaction_id) VALUES ('T1');
+ALTER TABLE voucher ADD visibility VARCHAR(20) NULL;
+CREATE TABLE user_voucher (id BIGINT AUTO_INCREMENT PRIMARY KEY, user_id BIGINT, voucher_id BIGINT, assigned_at DATETIME(6),
+  CONSTRAINT uk_user_voucher_user_voucher UNIQUE (user_id, voucher_id));
+INSERT INTO user_voucher (user_id, voucher_id, assigned_at) VALUES (1,1,NOW(6));
 """
 
 

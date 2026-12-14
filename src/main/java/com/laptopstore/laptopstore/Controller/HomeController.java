@@ -48,6 +48,7 @@ public class HomeController {
         model.addAttribute("products", productPage.getContent());
         model.addAttribute("currentPage", page);
         model.addAttribute("totalPages", productPage.getTotalPages());
+        model.addAttribute("paginationBasePath", "/home");
         model.addAttribute("siteName", "LaptopStore");
 
         // Lấy sản phẩm đề cử nếu người dùng đã đăng nhập

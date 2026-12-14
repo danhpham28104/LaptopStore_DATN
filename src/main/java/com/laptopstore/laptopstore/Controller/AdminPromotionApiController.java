@@ -88,6 +88,29 @@ public class AdminPromotionApiController {
         return service.usage(id, page);
     }
 
+    /** [DEMO-5C-2] Xem trước sản phẩm áp dụng và xung đột ngay trong lúc soạn thảo (trước khi lưu). */
+    @PostMapping(value = "/preview", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public PromotionView.DraftPreview draftPreview(@RequestBody PromotionRequest body,
+                                                   @RequestParam(required = false) Long excludeId) {
+        return service.draftPreview(body, excludeId);
+    }
+
+    /** [DEMO-5C-2] Danh mục & thương hiệu để chọn phạm vi áp dụng. */
+    @GetMapping("/catalog/options")
+    public PromotionCampaignService.CatalogOptions catalogOptions() {
+        return service.catalogOptions();
+    }
+
+    /** [DEMO-5C-2] Tìm kiếm sản phẩm phục vụ chọn nhiều sản phẩm cụ thể. */
+    @GetMapping("/catalog/products")
+    public List<PromotionCampaignService.ProductOption> catalogProducts(
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) Long categoryId,
+            @RequestParam(required = false) Long brandId,
+            @RequestParam(defaultValue = "30") int limit) {
+        return service.searchCatalogProducts(q, categoryId, brandId, limit);
+    }
+
     // ───────────── lỗi → JSON (ưu tiên hơn GlobalExceptionHandler) ─────────────
 
     @ExceptionHandler(PromotionException.class)

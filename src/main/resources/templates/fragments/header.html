@@ -23,8 +23,8 @@
 
         <!-- Logo -->
         <a th:href="@{/}" class="logo d-flex align-items-center gap-2 text-decoration-none flex-shrink-0">
-          <div style="width:38px;height:38px;background:var(--primary);border-radius:9px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
-            <i class="bi bi-laptop" style="font-size:1.3rem;color:#fff;"></i>
+          <div class="logo-icon-box">
+            <i class="bi bi-laptop"></i>
           </div>
           <h1 class="sitename mb-0">LaptopStore</h1>
         </a>
@@ -65,7 +65,7 @@
                     <span th:if="${v.discountType == 'PERCENT'}"
                           th:text="'Giảm ' + ${v.discountValue} + '%'"></span>
                     <span th:if="${v.discountType == 'AMOUNT'}"
-                          th:text="'Giảm ' + ${#numbers.formatDecimal(v.discountValue, 0, 'COMMA', 0, 'POINT')} + ' ₫'"></span>
+                          th:text="'Giảm ' + ${#numbers.formatDecimal(v.discountValue, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></span>
                   </div>
                   <div class="voucher-expiry">
                     HSD:
@@ -80,6 +80,12 @@
               <div th:if="${vouchers == null or vouchers.isEmpty()}" class="voucher-empty">
                 <i class="bi bi-inbox" style="font-size:1.5rem;display:block;margin-bottom:6px;"></i>
                 Bạn chưa có voucher nào
+              </div>
+
+              <div class="pt-2 mt-2 border-top text-center">
+                <a th:href="@{/vouchers}" class="btn btn-outline-primary btn-sm w-100">
+                  <i class="bi bi-wallet2 me-1"></i>Ví Voucher &amp; Nhận thêm mã
+                </a>
               </div>
             </div>
           </div>
@@ -112,14 +118,15 @@
             <div class="dropdown account-dropdown" sec:authorize="isAuthenticated()">
               <button class="header-action-btn" data-bs-toggle="dropdown" aria-label="Tài khoản của tôi">
                 <i class="bi bi-person-circle" style="font-size:1.35rem;"></i>
-                <span class="ms-1 d-none d-xl-inline" sec:authentication="name"
-                      style="font-size:0.85rem;max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+                <span class="ms-1 d-none d-xl-inline"
+                      th:text="${currentUserDisplayName != null ? currentUserDisplayName : #authentication.name}"
+                      style="font-size:0.85rem;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
                 <i class="bi bi-chevron-down d-none d-xl-inline" style="font-size:0.7rem;"></i>
               </button>
 
               <div class="dropdown-menu dropdown-menu-end">
                 <div class="dropdown-header">
-                  <h6>Xin chào, <span sec:authentication="name">Bạn</span> 👋</h6>
+                  <h6>Xin chào, <span th:text="${currentUserDisplayName != null ? currentUserDisplayName : #authentication.name}">Bạn</span> 👋</h6>
                   <p>Quản lý tài khoản của bạn</p>
                 </div>
                 <div class="dropdown-body">
@@ -131,6 +138,9 @@
                   </a>
                   <a th:href="@{/orders}" class="dropdown-item d-flex align-items-center gap-2">
                     <i class="bi bi-bag-check" style="color:var(--primary);"></i>Đơn hàng của tôi
+                  </a>
+                  <a th:href="@{/vouchers#my-vouchers}" class="dropdown-item d-flex align-items-center gap-2">
+                    <i class="bi bi-ticket-perforated" style="color:var(--primary);"></i>Voucher của tôi
                   </a>
                   <!-- Admin link nếu có quyền -->
                   <a th:href="@{/admin}" class="dropdown-item d-flex align-items-center gap-2"
@@ -217,6 +227,12 @@
             </a>
           </li>
           <li>
+            <a th:href="@{/vouchers}"
+               th:classappend="${currentUri != null and currentUri.startsWith('/vouchers')} ? 'active' : ''">
+              <i class="bi bi-ticket-perforated d-xl-none"></i> Kho Voucher
+            </a>
+          </li>
+          <li>
             <a th:href="@{/wishlist}"
                th:classappend="${currentUri != null and currentUri.startsWith('/wishlist')} ? 'active' : ''">
               <i class="bi bi-heart d-xl-none"></i> Yêu thích
@@ -280,6 +296,9 @@
           </a>
           <a th:href="@{/products/compare}" class="mobile-nav-link">
             <i class="bi bi-arrow-left-right"></i> So sánh Laptop
+          </a>
+          <a th:href="@{/vouchers}" class="mobile-nav-link">
+            <i class="bi bi-ticket-perforated"></i> Kho Voucher
           </a>
           <a th:href="@{/wishlist}" class="mobile-nav-link">
             <i class="bi bi-heart"></i> Yêu thích
@@ -576,15 +595,21 @@
 
           const itemsHtml = items.map(function(item) {
             const specs = [item.brandName, item.cpu, item.ram].filter(Boolean).map(escapeHtml).join(' • ');
-            const hasSale = item.salePercent && item.salePercent > 0;
-            const oldPriceHtml = hasSale
+            const effective = item.effectivePrice != null ? item.effectivePrice : item.finalPrice;
+            const hasDiscount = item.savings != null ? Number(item.savings) > 0 : (item.salePercent && item.salePercent > 0);
+            const discountPct = item.savingsPercent != null ? Number(item.savingsPercent) : Number(item.salePercent || 0);
+            const pctHtml = (hasDiscount && discountPct > 0)
+              ? `<span class="badge bg-danger ms-1">-${pctSafe(discountPct)}%</span>`
+              : '';
+            const oldPriceHtml = hasDiscount
               ? `<div class="text-muted text-decoration-line-through" style="font-size:0.74rem;">${formatVnd(item.price)}</div>`
               : '';
+            function pctSafe(v) { return Math.max(0, Math.round(Number(v) || 0)); }
             return `
               <a href="/product/${item.id}" class="live-search-item">
                 <img src="${escapeHtml(item.image || '/images/default-avatar.png')}" onerror="this.src='/images/default-avatar.png'" alt="">
                 <div class="flex-grow-1 min-w-0">
-                  <div class="fw-semibold text-truncate" style="font-size:0.88rem;">${highlightText(item.name, query)}</div>
+                  <div class="fw-semibold text-truncate" style="font-size:0.88rem;">${highlightText(item.name, query)}${pctHtml}</div>
                   <div class="live-search-meta text-truncate">
                     <span>ID: <strong>${highlightText(item.productCode, query)}</strong></span>
                     ${item.model ? `<span> • Model: ${highlightText(item.model, query)}</span>` : ''}
@@ -592,7 +617,7 @@
                   </div>
                 </div>
                 <div class="text-end flex-shrink-0 ms-2">
-                  <div class="fw-bold" style="color:var(--primary,#d70018);font-size:0.86rem;">${formatVnd(item.finalPrice)}</div>
+                  <div class="fw-bold" style="color:var(--primary,#d70018);font-size:0.86rem;">${formatVnd(effective)}</div>
                   ${oldPriceHtml}
                 </div>
               </a>
