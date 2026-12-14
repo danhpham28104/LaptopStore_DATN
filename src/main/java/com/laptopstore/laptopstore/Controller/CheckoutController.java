@@ -32,6 +32,7 @@ public class CheckoutController {
     @Autowired private UserRepository userRepository;
     @Autowired private AddressService addressService;
     @Autowired private PaymentService paymentService;
+    @Autowired private ReferenceQrGenerator referenceQrGenerator;
     @Autowired private com.laptopstore.laptopstore.Service.OnlinePaymentGate onlinePaymentGate;
     @Autowired private com.laptopstore.laptopstore.Service.AnalyticsEventService analyticsEventService;
     @Autowired private VoucherService voucherService;
@@ -484,16 +485,24 @@ public class CheckoutController {
             orderService.saveOrder(order);
         }
 
+        boolean demoEnabled = paymentService.isDemoPaymentEnabled();
         model.addAttribute("order", order);
         model.addAttribute("paymentView", view);
         model.addAttribute("qrUrl", qrUrl);
         model.addAttribute("remainingSeconds", Math.max(0L, java.time.Duration.between(java.time.LocalDateTime.now(), order.getPaymentDeadline()).getSeconds()));
-        model.addAttribute("demoPaymentEnabled", paymentService.isDemoPaymentEnabled());
+        model.addAttribute("paymentDeadlineText", order.getPaymentDeadline() != null
+                ? order.getPaymentDeadline().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))
+                : "");
+        model.addAttribute("demoPaymentEnabled", demoEnabled);
         if (qrUrl != null) {
             model.addAttribute("bankCode", paymentService.getBankCode());
             model.addAttribute("vaAccount", paymentService.getVaAccount());
+        } else if (demoEnabled) {
+            String refPayload = referenceQrGenerator.buildReferencePayload(order.getOrderCode(), view.total());
+            model.addAttribute("simulatedQrPayload", refPayload);
+            model.addAttribute("simulatedQrDataUri", referenceQrGenerator.generateSvgDataUri(refPayload));
         }
-        model.addAttribute("pageTitle", "Thanh toán SePay – " + order.getOrderCode());
+        model.addAttribute("pageTitle", "Thanh toán – " + order.getOrderCode());
 
         return "payment_sepay";
     }

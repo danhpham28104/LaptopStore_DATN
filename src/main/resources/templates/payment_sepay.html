@@ -13,16 +13,42 @@
             min-height: 100vh;
             display: flex;
             align-items: center;
-            padding: 20px;
+            padding: 16px;
+            overflow-x: hidden;
         }
 
         .payment-container {
             background: white;
             border-radius: 15px;
             box-shadow: 0 10px 50px rgba(0,0,0,0.2);
-            padding: 40px;
+            padding: 36px;
+            width: 100%;
             max-width: 600px;
             margin: 0 auto;
+            box-sizing: border-box;
+        }
+
+        .simulated-qr-image {
+            width: 210px;
+            height: 210px;
+            max-width: 100%;
+            object-fit: contain;
+        }
+
+        .reference-meta {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            padding: 12px 14px;
+            font-size: 13px;
+        }
+
+        .reference-meta-row {
+            display: flex;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 4px 0;
+            word-break: break-word;
         }
 
         .payment-header {
@@ -221,15 +247,21 @@
     
     <!-- Header -->
     <div class="payment-header">
-        <div class="payment-icon">💳</div>
+        <div class="payment-icon"><i class="bi bi-qr-code-scan text-primary"></i></div>
         <div class="payment-title">Thanh toán đơn hàng</div>
-        <div class="order-code" th:text="'Mã: ' + ${order.orderCode}"></div>
+        <div class="order-code" th:text="'Mã đơn hàng: ' + ${order.orderCode}"></div>
+        <div class="mt-2">
+            <span class="badge rounded-pill px-3 py-2"
+                  id="orderStatusBadge"
+                  th:classappend="${order.orderStatus.badgeClass}"
+                  th:text="${order.orderStatus.displayName}">Chờ thanh toán</span>
+        </div>
     </div>
 
     <!-- Amount -->
     <div class="amount-section">
-        <div class="amount-label">Tổng tiền thanh toán</div>
-        <div class="amount-value" th:text="${#numbers.formatDecimal(order.totalAmount, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></div>
+        <div class="amount-label">Số tiền thanh toán</div>
+        <div class="amount-value" th:text="${paymentView.totalText}"></div>
     </div>
 
     <!-- [DEMO-5C-0] Đơn không còn được chuyển khoản (đã có tiền vào, đủ, thừa, hủy, quá hạn): thay toàn bộ phần #payArea bên dưới -->
@@ -244,17 +276,44 @@
     </div>
 
     <div id="payArea">
-    <!-- Khối xác nhận thanh toán trực tuyến khi chưa bật QR ngân hàng thật -->
+    <!-- Khối xác nhận thanh toán trực tuyến với mã QR tham chiếu (không liên kết tài khoản ngân hàng) -->
     <div th:unless="${paymentView.qrAllowed}" id="demoPaymentPanel"
          class="border rounded-3 bg-light text-start p-3 mb-3">
-        <div class="fw-bold mb-1">
+        <div class="fw-bold mb-2">
             Xác nhận thanh toán trực tuyến
         </div>
+        <div th:if="${simulatedQrDataUri != null}" id="simulatedQrSection" class="text-center my-3">
+            <div class="small text-muted mb-2 fw-semibold">Mã QR tham chiếu đơn hàng</div>
+            <img th:src="${simulatedQrDataUri}"
+                 alt="Mã QR tham chiếu đơn hàng"
+                 class="qr-image simulated-qr-image"
+                 id="simulatedQrImage">
+            <div class="reference-meta text-start mt-3">
+                <div class="reference-meta-row">
+                    <span class="text-muted">Mã đơn hàng</span>
+                    <strong class="font-monospace" th:text="${order.orderCode}"></strong>
+                </div>
+                <div class="reference-meta-row">
+                    <span class="text-muted">Số tiền cần thanh toán</span>
+                    <strong class="text-danger" th:text="${paymentView.totalText}"></strong>
+                </div>
+                <div class="reference-meta-row" th:if="${paymentDeadlineText != null and !paymentDeadlineText.isEmpty()}">
+                    <span class="text-muted">Thời hạn thanh toán</span>
+                    <strong th:text="${paymentDeadlineText}"></strong>
+                </div>
+                <div class="reference-meta-row">
+                    <span class="text-muted">Trạng thái</span>
+                    <strong th:text="${order.orderStatus.displayName}">Chờ thanh toán</strong>
+                </div>
+            </div>
+        </div>
         <p class="small text-muted mb-3">
-            Hoàn tất xác nhận thanh toán cho đơn hàng này hoặc hủy nếu bạn muốn chọn phương thức khác.
+            Mã QR trên hiển thị thông tin tham chiếu của đơn hàng và không thực hiện giao dịch ngân hàng.
+            Vui lòng nhấn <strong>Xác nhận thanh toán</strong> để hoàn tất thanh toán hoặc chọn <strong>Hủy thanh toán</strong> nếu muốn hủy đơn.
         </p>
         <div th:if="${demoPaymentEnabled}" class="d-flex flex-wrap gap-2">
-            <form th:action="@{/payment/demo/simulate}" method="post" class="d-inline">
+            <form th:action="@{/payment/demo/simulate}" method="post" class="d-inline"
+                  onsubmit="return lockPaymentForms(this)">
                 <input type="hidden" name="orderId" th:value="${order.id}">
                 <input type="hidden" name="outcome" value="SUCCESS">
                 <button type="submit" id="btnSimulateDemoSuccess" class="btn btn-success btn-sm fw-semibold">
@@ -262,7 +321,7 @@
                 </button>
             </form>
             <form th:action="@{/payment/demo/simulate}" method="post" class="d-inline"
-                  onsubmit="return confirm('Bạn có chắc muốn hủy thanh toán và hủy đơn hàng này?')">
+                  onsubmit="return confirmCancelPayment(this)">
                 <input type="hidden" name="orderId" th:value="${order.id}">
                 <input type="hidden" name="outcome" value="FAIL">
                 <button type="submit" id="btnSimulateDemoFail" class="btn btn-outline-danger btn-sm">
@@ -311,7 +370,7 @@
     </div>
 
     <div id="warningAlert" class="alert-custom alert-warning-custom">
-        ⏰ Chưa nhận được thanh toán. Vui lòng quét QR hoặc thử lại!
+        Chưa ghi nhận thanh toán. Vui lòng hoàn tất thanh toán hoặc thử kiểm tra lại.
     </div>
 
     <!-- Action Buttons -->
@@ -363,6 +422,25 @@
     }
 
     const vnd = n => Number(n || 0).toLocaleString('vi-VN') + ' ₫';
+    let paymentFormSubmitted = false;
+
+    function lockPaymentForms(form) {
+        if (paymentFormSubmitted) return false;
+        paymentFormSubmitted = true;
+        const panel = form ? form.parentElement : null;
+        if (panel) {
+            panel.querySelectorAll('button[type="submit"]').forEach(btn => { btn.disabled = true; });
+        }
+        return true;
+    }
+
+    function confirmCancelPayment(form) {
+        if (paymentFormSubmitted) return false;
+        if (!confirm('Bạn có chắc muốn hủy thanh toán và hủy đơn hàng này?')) {
+            return false;
+        }
+        return lockPaymentForms(form);
+    }
 
     // [DEMO-5C-0] Ẩn QR, tài khoản và nút thanh toán; gỡ hẳn ảnh QR khỏi trang. Không đảo ngược: muốn thanh toán lại phải hỏi Backend bằng cách mở lại trang.
     function stopPaying(text, data) {
@@ -370,6 +448,8 @@
         document.querySelector('.amount-section').style.display = 'none'; // đừng để khách tưởng vẫn phải trả toàn bộ
         const real = document.getElementById('realPaymentPanel');
         if (real) real.remove();
+        const simQr = document.getElementById('simulatedQrSection');
+        if (simQr) simQr.remove();
         document.getElementById('warningAlert').style.display = 'none';
         document.getElementById('stopText').textContent = text;
         const received = data ? Number(data.receivedAmount || 0) : 0;

@@ -282,6 +282,12 @@ public class PaymentWebhookController {
             return "redirect:/orders/" + orderId;
         }
 
+        if (!com.laptopstore.laptopstore.Service.OnlinePaymentGate.isOnline(payment.getMethod())) {
+            redirectAttributes.addFlashAttribute("errorMessage",
+                    "Đơn hàng này không sử dụng phương thức thanh toán trực tuyến.");
+            return "redirect:/orders/" + orderId;
+        }
+
         if (payment.getStatus() != null && payment.getStatus().isPaid()) {
             return "redirect:/orders/" + orderId;
         }

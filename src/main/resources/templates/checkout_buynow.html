@@ -169,7 +169,12 @@
                 <div class="form-check mb-2" th:if="${onlinePaymentMode != 'CLOSED'}">
                   <input class="form-check-input" type="radio" id="sepay" name="paymentMethod" value="SEPAY">
                   <label class="form-check-label" for="sepay">
-                    Thanh toán chuyển khoản QR qua <span class="badge bg-primary ms-1"><i class="bi bi-qr-code-scan me-1"></i>SePay VietQR</span>
+                    <span th:if="${onlinePaymentMode == 'REAL'}">
+                      Thanh toán chuyển khoản QR qua <span class="badge bg-primary ms-1"><i class="bi bi-qr-code-scan me-1"></i>SePay VietQR</span>
+                    </span>
+                    <span th:unless="${onlinePaymentMode == 'REAL'}">
+                      Thanh toán trực tuyến qua mã QR <span class="badge bg-primary ms-1"><i class="bi bi-qr-code-scan me-1"></i>Thanh toán QR</span>
+                    </span>
                   </label>
                 </div>
                 <div class="alert alert-secondary small mb-0" id="sepayClosedNotice" role="status" th:unless="${onlinePaymentMode != 'CLOSED'}">
