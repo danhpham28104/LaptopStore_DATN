@@ -10,9 +10,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.TemporalAdjusters;
 
 import java.util.*;
 
@@ -95,15 +98,45 @@ public class AnalyticsService {
     // ── 2. Revenue Trend ─────────────────────────────────────────────────────
 
     public List<RevenueTrendDto> getRevenueTrend(LocalDate from, LocalDate to, String groupBy) {
-        // [DEMO-4B] groupBy=month -> theo tháng; mặc định theo ngày. Doanh thu thuần, chỉ đơn tính doanh thu.
+        // [DEMO-4B] groupBy=month -> theo tháng; groupBy=week -> theo tuần; mặc định theo ngày. Doanh thu thuần, chỉ đơn tính doanh thu.
         SalesSummaryDto sales = salesMetricsService.summarize(from, to);
-        boolean monthly = groupBy != null && groupBy.equalsIgnoreCase("month");
+        String mode = groupBy == null ? "day" : groupBy.trim().toLowerCase(Locale.ROOT);
+        if ("week".equals(mode)) {
+            return groupTrendByWeek(sales.getDaily(), from, to);
+        }
+        boolean monthly = "month".equals(mode);
         List<RevenueTrendDto> list = new ArrayList<>();
         for (SalesSummaryDto.TrendPoint p : monthly ? sales.getMonthly() : sales.getDaily()) {
             BigDecimal aov = p.getRevenueOrders() > 0
                     ? p.getNetRevenue().divide(BigDecimal.valueOf(p.getRevenueOrders()), 0, RoundingMode.HALF_UP)
                     : BigDecimal.ZERO;
             list.add(new RevenueTrendDto(p.getPeriod(), p.getNetRevenue(), p.getRevenueOrders(), aov));
+        }
+        return list;
+    }
+
+    private List<RevenueTrendDto> groupTrendByWeek(List<SalesSummaryDto.TrendPoint> daily, LocalDate from, LocalDate to) {
+        DateTimeFormatter fmt = DateTimeFormatter.ofPattern("dd/MM");
+        Map<LocalDate, BigDecimal> revByWeek = new LinkedHashMap<>();
+        Map<LocalDate, Long> ordersByWeek = new LinkedHashMap<>();
+
+        for (SalesSummaryDto.TrendPoint p : daily) {
+            LocalDate d = LocalDate.parse(p.getPeriod());
+            LocalDate weekMonday = d.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+            revByWeek.merge(weekMonday, p.getNetRevenue() != null ? p.getNetRevenue() : BigDecimal.ZERO, BigDecimal::add);
+            ordersByWeek.merge(weekMonday, p.getRevenueOrders(), Long::sum);
+        }
+
+        List<RevenueTrendDto> list = new ArrayList<>();
+        for (LocalDate weekMonday : revByWeek.keySet()) {
+            LocalDate start = weekMonday.isBefore(from) ? from : weekMonday;
+            LocalDate sunday = weekMonday.plusDays(6);
+            LocalDate end = sunday.isAfter(to) ? to : sunday;
+            String label = start.format(fmt) + " - " + end.format(fmt);
+            BigDecimal rev = revByWeek.getOrDefault(weekMonday, BigDecimal.ZERO);
+            long ord = ordersByWeek.getOrDefault(weekMonday, 0L);
+            BigDecimal aov = ord > 0 ? rev.divide(BigDecimal.valueOf(ord), 0, RoundingMode.HALF_UP) : BigDecimal.ZERO;
+            list.add(new RevenueTrendDto(label, rev, ord, aov));
         }
         return list;
     }

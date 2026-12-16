@@ -3,6 +3,8 @@ package com.laptopstore.laptopstore.Controller;
 import com.laptopstore.laptopstore.Service.PaymentReconciliation;
 import com.laptopstore.laptopstore.Service.ReconciliationQueryService;
 import com.laptopstore.laptopstore.dto.ReconciliationView;
+import com.laptopstore.laptopstore.enums.PaymentMethod;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -15,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
+import java.time.LocalDate;
 import java.util.Map;
 
 /**
@@ -53,6 +56,17 @@ public class AdminReconciliationApiController {
     public ResponseEntity<?> get(@PathVariable Long id) {
         return service.get(id).<ResponseEntity<?>>map(ResponseEntity::ok)
                 .orElseGet(() -> error(HttpStatus.NOT_FOUND, "NOT_FOUND", "Không tìm thấy đơn hàng."));
+    }
+
+    @GetMapping("/completed")
+    public ReconciliationView.PageResult<ReconciliationView> completed(
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) PaymentMethod method,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return service.completed(q, method, fromDate, toDate, page, size);
     }
 
     @GetMapping("/unmatched")

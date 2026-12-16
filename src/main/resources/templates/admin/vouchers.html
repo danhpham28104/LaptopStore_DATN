@@ -352,6 +352,19 @@
           <!-- Cột trái: Tìm & chọn người nhận -->
           <div class="col-lg-6" id="distAssignSection">
             <h6 class="fw-bold mb-2"><i class="bi bi-person-plus me-1"></i>Chọn tài khoản nhận voucher</h6>
+            <div class="row g-2 mb-2 align-items-center">
+              <div class="col-sm-7">
+                <select id="distSegmentFilter" class="form-select form-select-sm" title="Lọc theo phân khúc khách hàng RFM">
+                  <option value="">-- Tất cả phân khúc RFM --</option>
+                </select>
+              </div>
+              <div class="col-sm-5">
+                <button type="button" id="distSelectAllFilteredBtn" class="btn btn-outline-success btn-sm w-100" disabled
+                        title="Chọn tất cả tài khoản trong danh sách lọc hiện tại mà chưa có voucher trong ví">
+                  <i class="bi bi-check2-all me-1"></i>Chọn tất cả (chưa có ví)
+                </button>
+              </div>
+            </div>
             <div class="input-group input-group-sm mb-2">
               <input type="text" id="distUserSearchInput" class="form-control"
                      placeholder="Tìm theo tên đăng nhập, họ tên, email hoặc SĐT...">

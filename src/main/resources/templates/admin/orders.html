@@ -10,6 +10,40 @@
 
     <style>
       body { background-color: #f6f7fb; font-family: 'Segoe UI', sans-serif; }
+      .content { padding: 80px 24px 32px; }
+      .orders-table th {
+        white-space: nowrap;
+        font-size: 0.84rem;
+        font-weight: 600;
+        color: #4b5563;
+        padding: 0.75rem 0.65rem;
+      }
+      .orders-table td {
+        vertical-align: middle;
+        font-size: 0.9rem;
+        padding: 0.75rem 0.65rem;
+      }
+      .order-status-badges {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px;
+      }
+      .order-status-badges .badge {
+        font-size: 0.73rem;
+        font-weight: 600;
+        padding: 0.35em 0.55em;
+      }
+      .order-status-form {
+        max-width: 220px;
+      }
+      .order-actions-group {
+        display: inline-flex;
+        align-items: center;
+        justify-content: flex-start;
+        gap: 6px;
+        min-width: 70px;
+      }
       .admin-suggest-dropdown {
         position: absolute;
         top: calc(100% + 4px);
@@ -141,32 +175,32 @@
       </div>
     </div>
 
-    <div class="card shadow-sm">
-      <div class="card-body table-responsive">
-        <table class="table align-middle table-hover">
+    <div class="card shadow-sm border-0">
+      <div class="card-body p-0 table-responsive">
+        <table class="table align-middle table-hover orders-table mb-0">
           <thead class="table-light">
           <tr>
-            <th><input type="checkbox" id="selectAll" onclick="toggleAll(this)"></th>
-            <th>ID</th>
+            <th class="text-center" style="width: 40px;"><input type="checkbox" id="selectAll" onclick="toggleAll(this)"></th>
+            <th class="text-center">ID</th>
             <th>Người đặt</th>
             <th>SĐT</th>
             <th>Ngày đặt</th>
-            <th>Tổng tiền</th>
-            <th>Trạng thái</th>
-            <th class="text-center">Hành động</th>
+            <th class="text-end">Tổng tiền</th>
+            <th style="min-width: 230px;">Trạng thái</th>
+            <th class="text-center" style="width: 100px;">Hành động</th>
           </tr>
           </thead>
           <tbody>
           <tr th:each="o : ${orders}">
-            <td><input type="checkbox" class="order-checkbox" th:value="${o.id}"></td>
-            <td th:text="${o.id}"></td>
-            <td th:text="${o.receiverName}"></td>
-            <td th:text="${o.receiverPhone}"></td>
-            <td th:text="${#temporals.format(o.createdAt, 'dd/MM/yyyy HH:mm')}"></td>
-            <td th:text="${#numbers.formatDecimal(o.totalAmount, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></td>
+            <td class="text-center"><input type="checkbox" class="order-checkbox" th:value="${o.id}"></td>
+            <td class="text-center fw-semibold text-nowrap" th:text="${o.id}"></td>
+            <td class="fw-medium" th:text="${o.receiverName}"></td>
+            <td class="text-nowrap" th:text="${o.receiverPhone}"></td>
+            <td class="text-nowrap text-muted" th:text="${#temporals.format(o.createdAt, 'dd/MM/yyyy HH:mm')}"></td>
+            <td class="text-end fw-semibold text-nowrap" th:text="${#numbers.formatDecimal(o.totalAmount, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></td>
             <td>
               <!-- Badge màu theo trạng thái + trạng thái trừ kho -->
-              <div class="d-flex flex-wrap align-items-center gap-1">
+              <div class="order-status-badges">
                 <span class="badge" th:classappend="${o.orderStatus.badgeClass}"
                       th:text="${o.orderStatus.displayName}">
                 </span>
@@ -217,7 +251,7 @@
             </td>
 
             <td class="text-center text-nowrap">
-              <div class="d-inline-flex align-items-center gap-1">
+              <div class="order-actions-group">
                 <a th:href="@{'/admin/orders/' + ${o.id}}" class="btn btn-info btn-sm text-white" title="Xem chi tiết">
                   <i class="bi bi-eye"></i>
                 </a>
@@ -235,7 +269,7 @@
             </td>
           </tr>
           <tr th:if="${#lists.isEmpty(orders)}">
-            <td colspan="8" class="text-center text-muted">Không có đơn hàng nào</td>
+            <td colspan="8" class="text-center text-muted py-4">Không có đơn hàng nào</td>
           </tr>
           </tbody>
         </table>

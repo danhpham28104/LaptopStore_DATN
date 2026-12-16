@@ -24,7 +24,8 @@ public record ReconciliationView(Long orderId, String orderCode, String orderSta
                                  BigDecimal amountDue, BigDecimal amountReceived, BigDecimal amountMissing,
                                  BigDecimal amountExcess, BigDecimal amountToRefund,
                                  boolean inventoryHeld, LocalDateTime holdUntil, LocalDateTime lastReceivedAt,
-                                 String note, List<Action> actions, List<Txn> transactions, List<Step> history) {
+                                 String note, List<Action> actions, List<Txn> transactions, List<Step> history,
+                                 boolean unverifiedCollection, String refundBasis, LocalDateTime completedAt) {
 
     /** @param enabled false kèm {@code blockedReason} nếu hiện chưa làm được */
     public record Action(String code, String label, String targetStatus, boolean enabled, String blockedReason) {}

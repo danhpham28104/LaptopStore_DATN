@@ -115,6 +115,8 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
         @Param("username") String username, 
         @Param("status") OrderStatus status);
 
+    List<Order> findByOrderStatusOrderByIdDesc(OrderStatus orderStatus);
+
     @Query("SELECT COUNT(o) FROM Order o WHERE o.orderStatus = com.laptopstore.laptopstore.enums.OrderStatus.CHO_THANH_TOAN AND o.createdAt < :cutoff")
     long countStalePendingOrders(@Param("cutoff") LocalDateTime cutoff);
 

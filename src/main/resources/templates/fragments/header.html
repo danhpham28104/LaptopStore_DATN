@@ -47,45 +47,24 @@
         <div class="header-actions d-flex align-items-center gap-1 flex-shrink-0">
 
           <!-- Voucher (chỉ khi đã đăng nhập) -->
-          <div class="dropdown voucher-dropdown" sec:authorize="isAuthenticated()">
-            <button class="header-action-btn position-relative" data-bs-toggle="dropdown"
-                    aria-label="Voucher của tôi" title="Voucher của tôi">
+          <div class="dropdown voucher-dropdown" id="headerVoucherDropdown" sec:authorize="isAuthenticated()">
+            <button class="header-action-btn position-relative" id="headerVoucherToggle"
+                    data-bs-toggle="dropdown" data-bs-auto-close="outside"
+                    aria-label="Voucher &amp; ưu đãi" title="Voucher &amp; ưu đãi">
               <i class="bi bi-ticket-perforated"></i>
               <span class="d-none d-xl-inline ms-1" style="font-size:0.82rem;">Voucher</span>
             </button>
 
-            <div class="dropdown-menu dropdown-menu-end voucher-box">
-              <h6 class="fw-bold mb-2 px-1" style="font-size:0.88rem;">🎁 Mã giảm giá của bạn</h6>
-
-              <!-- Có voucher -->
-              <div th:if="${vouchers != null and !vouchers.isEmpty()}">
-                <div th:each="v : ${vouchers}" class="voucher-card">
-                  <div class="voucher-code" th:text="${v.code}">CODE</div>
-                  <div class="voucher-discount">
-                    <span th:if="${v.discountType == 'PERCENT'}"
-                          th:text="'Giảm ' + ${v.discountValue} + '%'"></span>
-                    <span th:if="${v.discountType == 'AMOUNT'}"
-                          th:text="'Giảm ' + ${#numbers.formatDecimal(v.discountValue, 0, 'POINT', 0, 'COMMA')} + ' ₫'"></span>
-                  </div>
-                  <div class="voucher-expiry">
-                    HSD:
-                    <span th:if="${v.endDate != null}"
-                          th:text="${#temporals.format(v.endDate,'dd/MM/yyyy')}"></span>
-                    <span th:if="${v.endDate == null}">Không giới hạn</span>
-                  </div>
-                </div>
+            <div class="dropdown-menu dropdown-menu-end voucher-box" id="headerVoucherBox" aria-labelledby="headerVoucherToggle">
+              <div class="voucher-box-header">
+                <h6 class="fw-bold mb-0" style="font-size:0.9rem;">🎁 Voucher &amp; ưu đãi</h6>
+                <span class="badge bg-light text-secondary border" id="headerVoucherCount">0</span>
               </div>
 
-              <!-- Không có voucher -->
-              <div th:if="${vouchers == null or vouchers.isEmpty()}" class="voucher-empty">
-                <i class="bi bi-inbox" style="font-size:1.5rem;display:block;margin-bottom:6px;"></i>
-                Bạn chưa có voucher nào
-              </div>
+              <div id="headerVoucherAlert" class="alert small py-1 px-2 mb-2 d-none" role="alert"></div>
 
-              <div class="pt-2 mt-2 border-top text-center">
-                <a th:href="@{/vouchers}" class="btn btn-outline-primary btn-sm w-100">
-                  <i class="bi bi-wallet2 me-1"></i>Ví Voucher &amp; Nhận thêm mã
-                </a>
+              <div id="headerVoucherList" class="voucher-box-list">
+                <div class="text-center text-muted small py-3">Đang tải danh sách voucher...</div>
               </div>
             </div>
           </div>
@@ -227,12 +206,6 @@
             </a>
           </li>
           <li>
-            <a th:href="@{/vouchers}"
-               th:classappend="${currentUri != null and currentUri.startsWith('/vouchers')} ? 'active' : ''">
-              <i class="bi bi-ticket-perforated d-xl-none"></i> Kho Voucher
-            </a>
-          </li>
-          <li>
             <a th:href="@{/wishlist}"
                th:classappend="${currentUri != null and currentUri.startsWith('/wishlist')} ? 'active' : ''">
               <i class="bi bi-heart d-xl-none"></i> Yêu thích
@@ -296,9 +269,6 @@
           </a>
           <a th:href="@{/products/compare}" class="mobile-nav-link">
             <i class="bi bi-arrow-left-right"></i> So sánh Laptop
-          </a>
-          <a th:href="@{/vouchers}" class="mobile-nav-link">
-            <i class="bi bi-ticket-perforated"></i> Kho Voucher
           </a>
           <a th:href="@{/wishlist}" class="mobile-nav-link">
             <i class="bi bi-heart"></i> Yêu thích
@@ -711,6 +681,217 @@
             closeDropdown();
           }
         });
+      });
+    })();
+
+    (function() {
+      const dropdownEl = document.getElementById('headerVoucherDropdown');
+      const boxEl = document.getElementById('headerVoucherBox');
+      const listEl = document.getElementById('headerVoucherList');
+      const countEl = document.getElementById('headerVoucherCount');
+      const alertEl = document.getElementById('headerVoucherAlert');
+      if (!dropdownEl || !boxEl || !listEl) return;
+
+      const csrfToken = document.querySelector('meta[name="_csrf"]')?.getAttribute('content') || '';
+      const csrfHeader = document.querySelector('meta[name="_csrf_header"]')?.getAttribute('content') || 'X-CSRF-TOKEN';
+      let cachedCenter = null;
+
+      function el(tag, className, text) {
+        const n = document.createElement(tag);
+        if (className) n.className = className;
+        if (text !== undefined && text !== null) n.textContent = String(text);
+        return n;
+      }
+
+      function showBoxAlert(variant, msg) {
+        if (!alertEl) return;
+        alertEl.className = `alert alert-${variant} small py-1 px-2 mb-2`;
+        alertEl.textContent = msg;
+        alertEl.classList.remove('d-none');
+      }
+
+      function hideBoxAlert() {
+        if (!alertEl) return;
+        alertEl.classList.add('d-none');
+        alertEl.textContent = '';
+      }
+
+      // Chặn cuộn trang nền khi lăn chuột hoặc vuốt bên trong hộp voucher
+      boxEl.addEventListener('wheel', function(e) {
+        const targetList = listEl;
+        const canScroll = targetList.scrollHeight > targetList.clientHeight;
+        if (!canScroll) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+        const atTop = targetList.scrollTop <= 0 && e.deltaY < 0;
+        const atBottom = targetList.scrollTop + targetList.clientHeight >= targetList.scrollHeight - 1 && e.deltaY > 0;
+        if (atTop || atBottom || !targetList.contains(e.target)) {
+          e.preventDefault();
+        }
+        e.stopPropagation();
+      }, { passive: false });
+
+      let touchStartY = 0;
+      boxEl.addEventListener('touchstart', function(e) {
+        if (e.touches && e.touches.length) touchStartY = e.touches[0].clientY;
+      }, { passive: true });
+      boxEl.addEventListener('touchmove', function(e) {
+        const targetList = listEl;
+        if (targetList.scrollHeight <= targetList.clientHeight || !targetList.contains(e.target)) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+        const curY = e.touches && e.touches.length ? e.touches[0].clientY : touchStartY;
+        const dy = touchStartY - curY;
+        const atTop = targetList.scrollTop <= 0 && dy < 0;
+        const atBottom = targetList.scrollTop + targetList.clientHeight >= targetList.scrollHeight - 1 && dy > 0;
+        if (atTop || atBottom) {
+          e.preventDefault();
+        }
+        e.stopPropagation();
+      }, { passive: false });
+
+      function buildUnifiedList(center) {
+        const seen = new Set();
+        const unified = [];
+        const addAll = (arr, forceOwned) => {
+          (arr || []).forEach(c => {
+            if (!c || c.id == null || seen.has(c.id)) return;
+            seen.add(c.id);
+            unified.push(forceOwned ? Object.assign({}, c, { owned: true }) : c);
+          });
+        };
+        addAll(center.myVouchers, true);
+        addAll(center.claimableVouchers, false);
+        addAll(center.publicVouchers, false);
+        return unified;
+      }
+
+      async function claimFromHeader(card, btn) {
+        hideBoxAlert();
+        btn.disabled = true;
+        btn.textContent = 'Đang nhận...';
+        try {
+          const headers = { 'Accept': 'application/json' };
+          if (csrfToken) headers[csrfHeader] = csrfToken;
+          const res = await fetch(`/vouchers/${encodeURIComponent(card.id)}/claim`, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers
+          });
+          const data = await res.json();
+          if (!res.ok || !data.ok) {
+            showBoxAlert('warning', data.message || 'Không thể nhận voucher này.');
+            btn.disabled = false;
+            btn.textContent = 'Nhận mã';
+            return;
+          }
+          showBoxAlert('success', data.message || `Đã nhận mã ${card.code} vào ví.`);
+          await loadHeaderVouchers(true);
+        } catch (err) {
+          showBoxAlert('danger', 'Lỗi kết nối khi nhận voucher.');
+          btn.disabled = false;
+          btn.textContent = 'Nhận mã';
+        }
+      }
+
+      function renderUnifiedVouchers(center) {
+        const items = buildUnifiedList(center);
+        if (countEl) countEl.textContent = String(items.length);
+        listEl.replaceChildren();
+
+        if (!items.length) {
+          const empty = el('div', 'voucher-empty');
+          const icon = el('i', 'bi bi-inbox');
+          icon.style.cssText = 'font-size:1.5rem;display:block;margin-bottom:6px;';
+          empty.appendChild(icon);
+          empty.appendChild(document.createTextNode('Hiện chưa có voucher phù hợp.'));
+          listEl.appendChild(empty);
+          return;
+        }
+
+        items.forEach(c => {
+          const card = el('div', 'voucher-card');
+          const topRow = el('div', 'd-flex align-items-center justify-content-between gap-2 mb-1');
+          const left = el('div', 'd-flex align-items-center gap-1 flex-wrap');
+          const codeSpan = el('span', 'voucher-code m-0 ms-2', c.code || '');
+          left.appendChild(codeSpan);
+
+          if (c.owned) {
+            left.appendChild(el('span', 'badge bg-success-subtle text-success-emphasis border border-success-subtle', 'Đã sở hữu'));
+          } else if (c.visibility === 'CLAIM_REQUIRED') {
+            left.appendChild(el('span', 'badge bg-warning-subtle text-warning-emphasis border border-warning-subtle', 'Cần nhận'));
+          } else {
+            left.appendChild(el('span', 'badge bg-info-subtle text-info-emphasis border border-info-subtle', 'Dùng ngay'));
+          }
+          topRow.appendChild(left);
+
+          if (c.owned) {
+            const copyBtn = el('button', 'btn btn-outline-primary btn-sm py-0 px-2 flex-shrink-0', 'Sao chép mã');
+            copyBtn.type = 'button';
+            copyBtn.style.fontSize = '0.75rem';
+            copyBtn.addEventListener('click', () => {
+              if (navigator.clipboard && c.code) {
+                navigator.clipboard.writeText(c.code).then(() => {
+                  copyBtn.textContent = 'Đã chép';
+                  setTimeout(() => { copyBtn.textContent = 'Sao chép mã'; }, 1400);
+                });
+              }
+            });
+            topRow.appendChild(copyBtn);
+          } else if (c.visibility === 'CLAIM_REQUIRED') {
+            const claimBtn = el('button', 'btn btn-warning btn-sm py-0 px-2 flex-shrink-0 fw-semibold', 'Nhận mã');
+            claimBtn.type = 'button';
+            claimBtn.style.fontSize = '0.75rem';
+            claimBtn.disabled = !c.claimable;
+            if (!c.claimable && c.statusLabel) claimBtn.title = c.statusLabel;
+            claimBtn.addEventListener('click', () => claimFromHeader(c, claimBtn));
+            topRow.appendChild(claimBtn);
+          }
+          card.appendChild(topRow);
+
+          const discountLine = el('div', 'voucher-discount', c.discountLabel || '');
+          card.appendChild(discountLine);
+
+          const condParts = [];
+          if (c.minOrderText) condParts.push('Đơn tối thiểu: ' + c.minOrderText);
+          if (c.brandName) condParts.push('Áp dụng: ' + c.brandName);
+          if (condParts.length) {
+            const condEl = el('div', 'text-secondary ms-2', condParts.join(' · '));
+            condEl.style.fontSize = '0.75rem';
+            card.appendChild(condEl);
+          }
+
+          if (c.validityText) {
+            const expEl = el('div', 'voucher-expiry', 'HSD: ' + c.validityText);
+            card.appendChild(expEl);
+          }
+
+          listEl.appendChild(card);
+        });
+      }
+
+      async function loadHeaderVouchers(force) {
+        if (cachedCenter && !force) {
+          renderUnifiedVouchers(cachedCenter);
+          return;
+        }
+        try {
+          const res = await fetch('/vouchers/api/center', { credentials: 'same-origin' });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          cachedCenter = await res.json();
+          renderUnifiedVouchers(cachedCenter);
+        } catch (err) {
+          listEl.replaceChildren(el('div', 'text-center text-danger small py-3', 'Không tải được danh sách voucher.'));
+        }
+      }
+
+      dropdownEl.addEventListener('show.bs.dropdown', function() {
+        hideBoxAlert();
+        loadHeaderVouchers(true);
       });
     })();
   </script>

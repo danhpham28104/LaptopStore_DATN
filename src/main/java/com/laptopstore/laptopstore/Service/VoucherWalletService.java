@@ -5,6 +5,8 @@ import com.laptopstore.laptopstore.Repository.OrderRepository;
 import com.laptopstore.laptopstore.Repository.UserRepository;
 import com.laptopstore.laptopstore.Repository.UserVoucherRepository;
 import com.laptopstore.laptopstore.Repository.VoucherRepository;
+import com.laptopstore.laptopstore.dto.CustomerRfmDto;
+import com.laptopstore.laptopstore.dto.RfmSegmentSummaryDto;
 import com.laptopstore.laptopstore.entity.Brand;
 import com.laptopstore.laptopstore.entity.User;
 import com.laptopstore.laptopstore.entity.UserVoucher;
@@ -48,6 +50,7 @@ public class VoucherWalletService {
     private final UserRepository userRepository;
     private final BrandRepository brandRepository;
     private final OrderRepository orderRepository;
+    private final RfmSegmentationService rfmSegmentationService;
     private final TransactionTemplate requiresNewTx;
 
     public VoucherWalletService(
@@ -56,6 +59,7 @@ public class VoucherWalletService {
             UserRepository userRepository,
             BrandRepository brandRepository,
             OrderRepository orderRepository,
+            RfmSegmentationService rfmSegmentationService,
             PlatformTransactionManager transactionManager
     ) {
         this.voucherRepository = voucherRepository;
@@ -63,6 +67,7 @@ public class VoucherWalletService {
         this.userRepository = userRepository;
         this.brandRepository = brandRepository;
         this.orderRepository = orderRepository;
+        this.rfmSegmentationService = rfmSegmentationService;
         TransactionTemplate tt = new TransactionTemplate(transactionManager);
         tt.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.requiresNewTx = tt;
@@ -76,8 +81,13 @@ public class VoucherWalletService {
             String fullName,
             String email,
             String phone,
-            String assignedAt
-    ) {}
+            String assignedAt,
+            String rfmSegment
+    ) {
+        public RecipientSummary(Long userId, String username, String fullName, String email, String phone, String assignedAt) {
+            this(userId, username, fullName, email, phone, assignedAt, null);
+        }
+    }
 
     public record VoucherMeta(
             Long id,
@@ -181,12 +191,41 @@ public class VoucherWalletService {
     }
 
     @Transactional(readOnly = true)
+    public List<RfmSegmentSummaryDto> getRfmSegments() {
+        return rfmSegmentationService.getRfmSegmentSummaries();
+    }
+
+    @Transactional(readOnly = true)
     public List<RecipientSummary> searchRecipients(String keyword, int limit) {
-        int safeLimit = Math.max(1, Math.min(limit, 50));
+        return searchRecipients(keyword, null, limit);
+    }
+
+    @Transactional(readOnly = true)
+    public List<RecipientSummary> searchRecipients(String keyword, String segment, int limit) {
         String q = keyword == null ? "" : keyword.trim();
+        String seg = segment == null ? "" : segment.trim();
+
+        Map<Long, String> rfmByUserId = new HashMap<>();
+        for (CustomerRfmDto dto : rfmSegmentationService.getAllCustomerRfmAnalysis()) {
+            if (dto.getUserId() != null && dto.getRfmSegment() != null) {
+                rfmByUserId.put(dto.getUserId(), dto.getRfmSegment());
+            }
+        }
+
+        if (!seg.isEmpty()) {
+            int safeLimit = Math.max(1, Math.min(limit, 200));
+            return userRepository.searchActiveRecipients(q, PageRequest.of(0, 500)).stream()
+                    .filter(u -> seg.equalsIgnoreCase(rfmByUserId.getOrDefault(u.getId(), "")))
+                    .limit(safeLimit)
+                    .map(u -> new RecipientSummary(
+                            u.getId(), u.getUsername(), u.getFullName(), u.getEmail(), u.getPhone(), null, rfmByUserId.get(u.getId())))
+                    .toList();
+        }
+
+        int safeLimit = Math.max(1, Math.min(limit, 50));
         return userRepository.searchActiveRecipients(q, PageRequest.of(0, safeLimit)).stream()
                 .map(u -> new RecipientSummary(
-                        u.getId(), u.getUsername(), u.getFullName(), u.getEmail(), u.getPhone(), null))
+                        u.getId(), u.getUsername(), u.getFullName(), u.getEmail(), u.getPhone(), null, rfmByUserId.get(u.getId())))
                 .toList();
     }
 

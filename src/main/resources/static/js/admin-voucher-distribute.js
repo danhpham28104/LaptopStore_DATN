@@ -15,6 +15,8 @@
     statusBadge: document.getElementById('distStatusBadge'),
     metaGrid: document.getElementById('distVoucherMeta'),
     noteBox: document.getElementById('distVoucherNote'),
+    segmentFilter: document.getElementById('distSegmentFilter'),
+    selectAllFilteredBtn: document.getElementById('distSelectAllFilteredBtn'),
     searchInput: document.getElementById('distUserSearchInput'),
     searchBtn: document.getElementById('distUserSearchBtn'),
     searchResults: document.getElementById('distUserSearchResults'),
@@ -36,6 +38,8 @@
   let currentVoucherMeta = null;
   let currentHolderIds = new Set();
   const selectedUsers = new Map(); // userId -> RecipientSummary
+  let lastSearchResults = [];
+  let segmentsLoaded = false;
   let searchTimer = null;
 
   function clearEl(el) {
@@ -168,13 +172,21 @@
     });
   }
 
+  function updateSelectAllBtn() {
+    if (!els.selectAllFilteredBtn) return;
+    const eligibleCount = lastSearchResults.filter(u => !currentHolderIds.has(u.userId)).length;
+    els.selectAllFilteredBtn.disabled = eligibleCount === 0;
+  }
+
   function renderSearchResults(users) {
+    lastSearchResults = Array.isArray(users) ? users : [];
+    updateSelectAllBtn();
     clearEl(els.searchResults);
-    if (!users || users.length === 0) {
+    if (lastSearchResults.length === 0) {
       els.searchResults.appendChild(el('div', 'list-group-item text-muted small text-center py-3', 'Không tìm thấy tài khoản phù hợp.'));
       return;
     }
-    users.forEach(u => {
+    lastSearchResults.forEach(u => {
       const item = el('label', 'list-group-item list-group-item-action d-flex align-items-center justify-content-between gap-2 py-2');
       item.style.cursor = 'pointer';
 
@@ -203,19 +215,56 @@
       left.appendChild(info);
       item.appendChild(left);
 
+      const badges = el('div', 'd-flex flex-column align-items-end gap-1 flex-shrink-0');
+      if (u.rfmSegment) {
+        const segBadge = el('span', 'badge bg-light text-secondary border', u.rfmSegment);
+        segBadge.style.fontSize = '0.68rem';
+        badges.appendChild(segBadge);
+      }
       if (currentHolderIds.has(u.userId)) {
-        item.appendChild(el('span', 'badge bg-success-subtle text-success-emphasis border border-success-subtle flex-shrink-0', 'Đã có trong ví'));
+        badges.appendChild(el('span', 'badge bg-success-subtle text-success-emphasis border border-success-subtle', 'Đã có trong ví'));
+      }
+      if (badges.childNodes.length > 0) {
+        item.appendChild(badges);
       }
       els.searchResults.appendChild(item);
     });
   }
 
+  async function loadRfmSegments() {
+    if (!els.segmentFilter || segmentsLoaded) return;
+    try {
+      const res = await fetch('/admin/api/vouchers/rfm-segments', { credentials: 'same-origin' });
+      if (!res.ok) return;
+      const segments = await res.json();
+      clearEl(els.segmentFilter);
+      els.segmentFilter.appendChild(el('option', '', '-- Tất cả phân khúc RFM --'));
+      els.segmentFilter.firstChild.value = '';
+      (segments || []).forEach(s => {
+        const opt = document.createElement('option');
+        opt.value = s.segmentName || '';
+        opt.textContent = (s.segmentName || '') + ' (' + (s.customerCount ?? 0) + ')';
+        els.segmentFilter.appendChild(opt);
+      });
+      segmentsLoaded = true;
+    } catch (e) {
+      // Bỏ qua nếu không tải được danh sách phân khúc
+    }
+  }
+
   async function searchUsers(keyword) {
     try {
-      const res = await fetch('/admin/api/vouchers/recipients?limit=20&q=' + encodeURIComponent(keyword || ''), {
+      const segment = els.segmentFilter ? (els.segmentFilter.value || '') : '';
+      const limit = segment ? 200 : 20;
+      const url = '/admin/api/vouchers/recipients?limit=' + limit +
+        '&q=' + encodeURIComponent(keyword || '') +
+        '&segment=' + encodeURIComponent(segment);
+      const res = await fetch(url, {
         credentials: 'same-origin'
       });
       if (!res.ok) {
+        lastSearchResults = [];
+        updateSelectAllBtn();
         clearEl(els.searchResults);
         els.searchResults.appendChild(el('div', 'list-group-item text-danger small', 'Không thể tải danh sách tài khoản (HTTP ' + res.status + ').'));
         return;
@@ -223,6 +272,8 @@
       const data = await res.json();
       renderSearchResults(data);
     } catch (e) {
+      lastSearchResults = [];
+      updateSelectAllBtn();
       clearEl(els.searchResults);
       els.searchResults.appendChild(el('div', 'list-group-item text-danger small', 'Lỗi kết nối khi tìm kiếm tài khoản.'));
     }
@@ -236,6 +287,7 @@
     hideAlert(els.resultBox);
     els.confirmBox.classList.add('d-none');
     els.searchInput.value = '';
+    if (els.segmentFilter) els.segmentFilter.value = '';
 
     clearEl(els.holdersBody);
     const loadingTr = el('tr');
@@ -257,7 +309,7 @@
       renderMeta(data.voucher);
       renderHolders(data.recipients || []);
       if (data.voucher.distributable) {
-        await searchUsers('');
+        await Promise.all([loadRfmSegments(), searchUsers('')]);
       }
     } catch (e) {
       showAlert(els.resultBox, 'danger', ['Lỗi kết nối khi tải danh sách người sở hữu voucher.']);
@@ -336,6 +388,17 @@
       const vid = btn.getAttribute('data-distribute-voucher-id');
       if (vid) loadVoucherDetail(vid);
     });
+  });
+
+  els.segmentFilter?.addEventListener('change', () => searchUsers(els.searchInput.value));
+  els.selectAllFilteredBtn?.addEventListener('click', () => {
+    lastSearchResults.forEach(u => {
+      if (!currentHolderIds.has(u.userId)) {
+        selectedUsers.set(u.userId, u);
+      }
+    });
+    renderSelected();
+    syncCheckboxes();
   });
 
   els.searchBtn?.addEventListener('click', () => searchUsers(els.searchInput.value));

@@ -263,10 +263,11 @@
                     </div>
                     <div class="btn-group btn-group-sm" role="group" aria-label="Chế độ gom nhóm thời gian">
                         <button type="button" id="btnGroupDay" class="btn btn-primary fw-semibold" onclick="setGroupBy('day')">Theo Ngày</button>
+                        <button type="button" id="btnGroupWeek" class="btn btn-outline-primary fw-semibold" onclick="setGroupBy('week')">Theo Tuần</button>
                         <button type="button" id="btnGroupMonth" class="btn btn-outline-primary fw-semibold" onclick="setGroupBy('month')">Theo Tháng</button>
                     </div>
                 </div>
-                <div style="height: 320px; position: relative;">
+                <div style="height: 360px; position: relative;">
                     <canvas id="revenueTrendChart"></canvas>
                     <div id="revenueTrendEmpty" class="chart-empty-msg">Chưa có doanh thu trong khoảng thời gian đã chọn</div>
                 </div>
@@ -276,7 +277,7 @@
         <div class="col-lg-4">
             <div class="chart-card">
                 <h5 class="fw-bold mb-3"><i class="bi bi-pie-chart me-2 text-success"></i>Phân Bổ Trạng Thái Đơn</h5>
-                <div style="height: 320px; position: relative;">
+                <div style="height: 360px; position: relative;">
                     <canvas id="orderStatusChart"></canvas>
                     <div id="orderStatusEmpty" class="chart-empty-msg">Chưa có đơn hàng trong kỳ</div>
                 </div>
@@ -414,19 +415,60 @@
     });
 
     function setGroupBy(mode) {
-        currentGroupBy = (mode === 'month') ? 'month' : 'day';
+        currentGroupBy = (mode === 'month' || mode === 'week') ? mode : 'day';
         const btnDay = document.getElementById('btnGroupDay');
+        const btnWeek = document.getElementById('btnGroupWeek');
         const btnMonth = document.getElementById('btnGroupMonth');
-        if (currentGroupBy === 'day') {
-            btnDay.className = 'btn btn-primary fw-semibold';
-            btnMonth.className = 'btn btn-outline-primary fw-semibold';
-            document.getElementById('trendSubtitle').textContent = 'Thống kê theo ngày • Đường lợi nhuận chỉ hiển thị ở ngày có dữ liệu giá vốn';
-        } else {
-            btnDay.className = 'btn btn-outline-primary fw-semibold';
-            btnMonth.className = 'btn btn-primary fw-semibold';
-            document.getElementById('trendSubtitle').textContent = 'Thống kê theo tháng • Đường lợi nhuận chỉ hiển thị ở tháng có dữ liệu giá vốn';
-        }
+        btnDay.className = (currentGroupBy === 'day' ? 'btn btn-primary' : 'btn btn-outline-primary') + ' fw-semibold';
+        btnWeek.className = (currentGroupBy === 'week' ? 'btn btn-primary' : 'btn btn-outline-primary') + ' fw-semibold';
+        btnMonth.className = (currentGroupBy === 'month' ? 'btn btn-primary' : 'btn btn-outline-primary') + ' fw-semibold';
+
+        const subtitles = {
+            day: 'Thống kê theo ngày • Đường lợi nhuận chỉ hiển thị ở ngày có dữ liệu giá vốn',
+            week: 'Thống kê theo tuần • Cột so sánh doanh thu & lợi nhuận gộp từng tuần',
+            month: 'Thống kê theo tháng • Cột so sánh doanh thu & lợi nhuận gộp từng tháng'
+        };
+        document.getElementById('trendSubtitle').textContent = subtitles[currentGroupBy];
         loadRevenueTrendOnly();
+    }
+
+    function buildWeeklySummary(dailyPoints, fromStr, toStr) {
+        if (!Array.isArray(dailyPoints) || !fromStr || !toStr) return [];
+        const parseIso = s => {
+            const [y, m, d] = s.split('-').map(Number);
+            return new Date(y, m - 1, d);
+        };
+        const fmtShort = dt => `${String(dt.getDate()).padStart(2, '0')}/${String(dt.getMonth() + 1).padStart(2, '0')}`;
+        const fromDt = parseIso(fromStr);
+        const toDt = parseIso(toStr);
+        const map = new Map();
+
+        dailyPoints.forEach(pt => {
+            const d = parseIso(pt.period);
+            const dayIdx = (d.getDay() + 6) % 7; // Monday = 0
+            const monday = new Date(d.getFullYear(), d.getMonth(), d.getDate() - dayIdx);
+            const key = `${monday.getFullYear()}-${monday.getMonth()}-${monday.getDate()}`;
+            if (!map.has(key)) {
+                const start = monday < fromDt ? fromDt : monday;
+                const sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6);
+                const end = sunday > toDt ? toDt : sunday;
+                map.set(key, { period: `${fmtShort(start)} - ${fmtShort(end)}`, grossProfit: null });
+            }
+            if (pt.grossProfit !== null && pt.grossProfit !== undefined) {
+                const entry = map.get(key);
+                entry.grossProfit = (entry.grossProfit === null ? 0 : entry.grossProfit) + Number(pt.grossProfit);
+            }
+        });
+        return Array.from(map.values());
+    }
+
+    function getSummarySeriesForMode(summary) {
+        if (!summary) return null;
+        if (currentGroupBy === 'month') return summary.monthly;
+        if (currentGroupBy === 'week') {
+            return buildWeeklySummary(summary.daily, document.getElementById('fromDate').value, document.getElementById('toDate').value);
+        }
+        return summary.daily;
     }
 
     function loadRevenueTrendOnly() {
@@ -437,10 +479,7 @@
         fetch(`/admin/api/analytics/revenue?${query}`)
             .then(res => { if (!res.ok) throw new Error(res.status); return res.json(); })
             .then(trendData => {
-                const summarySeries = lastSalesSummary
-                    ? (currentGroupBy === 'month' ? lastSalesSummary.monthly : lastSalesSummary.daily)
-                    : null;
-                renderRevenueChart(trendData, summarySeries);
+                renderRevenueChart(trendData, getSummarySeriesForMode(lastSalesSummary));
             })
             .catch(err => console.error('Lỗi tải xu hướng doanh thu:', err));
     }
@@ -478,7 +517,7 @@
             renderCostStatusBadgeAndBanners(summary);
             renderSalesSummaryDetails(summary);
             renderPaymentMethodChart(summary);
-            renderRevenueChart(trendData, currentGroupBy === 'month' ? summary.monthly : summary.daily);
+            renderRevenueChart(trendData, getSummarySeriesForMode(summary));
         }).catch(err => console.error('Lỗi tải tổng quan phân tích:', err));
 
         fetch(`/admin/api/analytics/order-status-dist?${query}`)
@@ -621,55 +660,139 @@
             summarySeries.forEach(pt => { profitByPeriod[pt.period] = pt.grossProfit; });
         }
 
-        const labels = (trendData || []).map(d => d.period);
+        const rawPeriods = (trendData || []).map(d => d.period);
+        const labels = rawPeriods.map(p => {
+            if (currentGroupBy === 'day' && /^\d{4}-\d{2}-\d{2}$/.test(p)) {
+                return p.slice(8, 10) + '/' + p.slice(5, 7);
+            }
+            if (currentGroupBy === 'month' && /^\d{4}-\d{2}$/.test(p)) {
+                return 'Tháng ' + p.slice(5, 7) + '/' + p.slice(0, 4);
+            }
+            return p;
+        });
         const revenues = (trendData || []).map(d => Number(d.revenue || 0));
-        const profits = labels.map(p => (profitByPeriod[p] !== undefined ? profitByPeriod[p] : null));
+        const profits = rawPeriods.map(p => (profitByPeriod[p] !== undefined ? profitByPeriod[p] : null));
         const orders = (trendData || []).map(d => Number(d.orderCount || 0));
 
         const profitLabel = (lastSalesSummary && lastSalesSummary.costStatus && lastSalesSummary.costStatus !== 'EXACT')
             ? `Lợi nhuận gộp (${lastSalesSummary.costStatus === 'ESTIMATED' ? 'Ước tính' : 'Phần có giá vốn'})`
             : 'Lợi nhuận gộp (VNĐ)';
 
+        const isGroupedBar = currentGroupBy === 'week' || currentGroupBy === 'month';
+        const maxOrders = orders.length ? Math.max(...orders, 1) : 1;
+
+        const datasets = isGroupedBar
+            ? [
+                {
+                    type: 'bar',
+                    label: 'Doanh thu thuần (VNĐ)',
+                    data: revenues,
+                    backgroundColor: 'rgba(59, 130, 246, 0.85)',
+                    borderColor: '#2563eb',
+                    borderWidth: 1,
+                    borderRadius: 6,
+                    maxBarThickness: 48,
+                    yAxisID: 'y',
+                    order: 2
+                },
+                {
+                    type: 'bar',
+                    label: profitLabel,
+                    data: profits,
+                    backgroundColor: 'rgba(13, 148, 136, 0.85)',
+                    borderColor: '#0f766e',
+                    borderWidth: 1,
+                    borderRadius: 6,
+                    maxBarThickness: 48,
+                    yAxisID: 'y',
+                    order: 2
+                },
+                {
+                    type: 'line',
+                    label: 'Số đơn hợp lệ',
+                    data: orders,
+                    borderColor: '#f59e0b',
+                    backgroundColor: '#f59e0b',
+                    borderWidth: 2.5,
+                    pointRadius: 5,
+                    pointHoverRadius: 7,
+                    tension: 0.2,
+                    yAxisID: 'y1',
+                    order: 1
+                }
+            ]
+            : [
+                {
+                    type: 'line',
+                    label: 'Doanh thu thuần (VNĐ)',
+                    data: revenues,
+                    borderColor: '#3b82f6',
+                    backgroundColor: 'rgba(59,130,246,0.1)',
+                    borderWidth: 2.5,
+                    pointRadius: 3,
+                    pointHoverRadius: 5,
+                    fill: true,
+                    tension: 0.25,
+                    yAxisID: 'y',
+                    order: 1
+                },
+                {
+                    type: 'line',
+                    label: profitLabel,
+                    data: profits,
+                    borderColor: '#0d9488',
+                    backgroundColor: 'rgba(13,148,136,0.08)',
+                    borderWidth: 2,
+                    pointRadius: 3,
+                    pointHoverRadius: 5,
+                    spanGaps: false,
+                    tension: 0.25,
+                    yAxisID: 'y',
+                    order: 1
+                },
+                {
+                    type: 'bar',
+                    label: 'Số đơn hợp lệ',
+                    data: orders,
+                    backgroundColor: 'rgba(245, 158, 11, 0.28)',
+                    borderColor: '#f59e0b',
+                    borderWidth: 1,
+                    borderRadius: 3,
+                    maxBarThickness: 12,
+                    yAxisID: 'y1',
+                    order: 3
+                }
+            ];
+
         revenueChart = new Chart(ctx, {
-            type: 'line',
+            type: isGroupedBar ? 'bar' : 'line',
             data: {
                 labels: labels,
-                datasets: [
-                    {
-                        label: 'Doanh thu thuần (VNĐ)',
-                        data: revenues,
-                        borderColor: '#3b82f6',
-                        backgroundColor: 'rgba(59,130,246,0.1)',
-                        fill: true,
-                        tension: 0.25,
-                        yAxisID: 'y'
-                    },
-                    {
-                        label: profitLabel,
-                        data: profits,
-                        borderColor: '#0d9488',
-                        backgroundColor: 'rgba(13,148,136,0.08)',
-                        borderWidth: 2,
-                        spanGaps: false,
-                        tension: 0.25,
-                        yAxisID: 'y'
-                    },
-                    {
-                        label: 'Số đơn hợp lệ',
-                        data: orders,
-                        borderColor: '#f59e0b',
-                        borderDash: [5, 5],
-                        tension: 0.2,
-                        yAxisID: 'y1'
-                    }
-                ]
+                datasets: datasets
             },
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
+                interaction: {
+                    mode: 'index',
+                    intersect: false
+                },
                 plugins: {
+                    legend: {
+                        position: 'top',
+                        labels: {
+                            usePointStyle: true,
+                            padding: 14,
+                            font: { size: 12 }
+                        }
+                    },
                     tooltip: {
                         callbacks: {
+                            title: function(items) {
+                                if (!items.length) return '';
+                                const idx = items[0].dataIndex;
+                                return currentGroupBy === 'day' ? `Ngày ${labels[idx]} (${rawPeriods[idx]})` : labels[idx];
+                            },
                             label: function(context) {
                                 if (context.raw === null || context.raw === undefined) {
                                     return `${context.dataset.label}: Chưa đủ dữ liệu`;
@@ -683,15 +806,35 @@
                     }
                 },
                 scales: {
+                    x: {
+                        grid: { display: false },
+                        ticks: {
+                            autoSkip: true,
+                            maxTicksLimit: currentGroupBy === 'day' ? 10 : 12,
+                            maxRotation: 0,
+                            font: { size: 11 }
+                        }
+                    },
                     y: {
                         position: 'left',
                         beginAtZero: true,
-                        ticks: { callback: v => Number(v).toLocaleString('vi-VN') + ' ₫' }
+                        ticks: {
+                            font: { size: 11 },
+                            callback: v => {
+                                const num = Number(v);
+                                if (Math.abs(num) >= 1_000_000) {
+                                    const tr = num / 1_000_000;
+                                    return (Number.isInteger(tr) ? tr : tr.toFixed(1)) + ' tr';
+                                }
+                                return num.toLocaleString('vi-VN') + ' ₫';
+                            }
+                        }
                     },
                     y1: {
                         position: 'right',
                         beginAtZero: true,
-                        ticks: { stepSize: 1 },
+                        suggestedMax: maxOrders + 1,
+                        ticks: { stepSize: 1, precision: 0, font: { size: 11 } },
                         grid: { drawOnChartArea: false }
                     }
                 }

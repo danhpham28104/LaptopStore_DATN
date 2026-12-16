@@ -1934,19 +1934,56 @@ body.register-page::before {
 
 /* Voucher dropdown */
 .voucher-box {
-  width: 300px;
-  padding: 14px;
+  width: min(92vw, 390px);
+  max-height: min(72vh, calc(100vh - 110px));
+  padding: 12px;
   border-radius: var(--radius);
   box-shadow: var(--shadow-lg);
   border: 1px solid var(--border-light);
+  overflow: hidden;
+}
+
+.voucher-box.show {
+  display: flex;
+  flex-direction: column;
+}
+
+.voucher-box-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 4px 8px;
+  border-bottom: 1px solid var(--border-light);
+  margin-bottom: 8px;
+  flex-shrink: 0;
+}
+
+.voucher-box-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 2px;
+}
+
+@media (max-width: 575.98px) {
+  .voucher-dropdown {
+    position: static;
+  }
+  .voucher-box {
+    width: calc(100vw - 24px);
+    max-width: calc(100vw - 24px);
+    left: 12px !important;
+    right: 12px !important;
+  }
 }
 
 .voucher-card {
   background: #fff;
   border: 1.5px solid var(--border);
   border-radius: var(--radius-sm);
-  padding: 12px 14px;
-  margin-bottom: 10px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
   transition: var(--transition);
   position: relative;
   overflow: hidden;

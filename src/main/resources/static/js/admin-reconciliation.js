@@ -50,6 +50,11 @@
         reconState: '',
         q: '',
         ordersPage: 0,
+        completedQ: '',
+        completedMethod: '',
+        completedFromDate: '',
+        completedToDate: '',
+        completedPage: 0,
         unmatchedPage: 0,
         size: 20
     };
@@ -170,9 +175,17 @@
 
         if (!items.length) {
             const tr = el('tr');
-            const td = el('td', 'text-center text-muted py-4',
-                'Không có đơn nào trong danh sách cần đối soát theo bộ lọc hiện tại. Dùng nút "Tra cứu mọi đơn" nếu muốn xem đơn chưa nhận tiền hoặc đã thanh toán đủ.');
+            const td = el('td', 'text-center text-muted py-4');
             td.colSpan = 9;
+            if (state.q) {
+                td.appendChild(el('div', 'mb-2', `Không tìm thấy đơn "${state.q}" trong danh sách Cần xử lý.`));
+                const lookupBtn = el('button', 'btn btn-sm btn-outline-dark', `Tra cứu mọi đơn với mã "${state.q}"`);
+                lookupBtn.type = 'button';
+                lookupBtn.addEventListener('click', () => lookupOrder(state.q));
+                td.appendChild(lookupBtn);
+            } else {
+                td.textContent = 'Không có đơn nào trong danh sách cần đối soát theo bộ lọc hiện tại. Dùng nút "Tra cứu mọi đơn" nếu muốn xem đơn chưa nhận tiền hoặc đã thanh toán đủ.';
+            }
             tr.appendChild(td);
             tbody.appendChild(tr);
         } else {
@@ -205,7 +218,12 @@
         tr.appendChild(tdMethod);
 
         tr.appendChild(el('td', 'text-end fw-semibold text-nowrap', formatMoney(item.amountDue)));
-        tr.appendChild(el('td', 'text-end text-success fw-semibold text-nowrap', formatMoney(item.amountReceived)));
+        const tdGot = el('td', 'text-end text-nowrap');
+        tdGot.appendChild(el('div', item.unverifiedCollection ? 'text-warning-emphasis fw-semibold' : 'text-success fw-semibold', formatMoney(item.amountReceived)));
+        if (item.unverifiedCollection) {
+            tdGot.appendChild(el('div', 'small text-warning-emphasis', 'Chưa xác minh tiền đã thu'));
+        }
+        tr.appendChild(tdGot);
 
         const delta = describeDelta(item);
         tr.appendChild(el('td', `text-end text-nowrap ${delta.cls}`, delta.text));
@@ -244,6 +262,98 @@
     }
 
     // ───────────────────────── Giao dịch chưa khớp đơn (UNMATCHED) ─────────────────────────
+
+    async function loadCompleted() {
+        const params = new URLSearchParams({ page: state.completedPage, size: state.size });
+        if (state.completedQ) params.set('q', state.completedQ);
+        if (state.completedMethod) params.set('method', state.completedMethod);
+        if (state.completedFromDate) params.set('fromDate', state.completedFromDate);
+        if (state.completedToDate) params.set('toDate', state.completedToDate);
+
+        const tbody = document.getElementById('reconCompletedBody');
+        tbody.replaceChildren();
+        const loadingTr = el('tr');
+        const loadingTd = el('td', 'text-center text-muted py-4', 'Đang tải danh sách đơn đã hoàn thành...');
+        loadingTd.colSpan = 8;
+        loadingTr.appendChild(loadingTd);
+        tbody.appendChild(loadingTr);
+
+        try {
+            const res = await fetch(`${API_BASE}/completed?${params.toString()}`, { headers: { Accept: 'application/json' } });
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            renderCompleted(await res.json());
+        } catch (err) {
+            tbody.replaceChildren();
+            const tr = el('tr');
+            const td = el('td', 'text-center text-danger py-4', 'Không tải được danh sách đơn đã hoàn thành.');
+            td.colSpan = 8;
+            tr.appendChild(td);
+            tbody.appendChild(tr);
+        }
+    }
+
+    function renderCompleted(pageData) {
+        const tbody = document.getElementById('reconCompletedBody');
+        tbody.replaceChildren();
+        const items = pageData.items || [];
+        document.getElementById('completedCountBadge').textContent = String(pageData.totalItems || 0);
+
+        if (!items.length) {
+            const tr = el('tr');
+            const td = el('td', 'text-center text-muted py-4', 'Không có đơn đã hoàn thành nào khớp bộ lọc hiện tại.');
+            td.colSpan = 8;
+            tr.appendChild(td);
+            tbody.appendChild(tr);
+        } else {
+            items.forEach(item => {
+                const tr = el('tr');
+                const tdCode = el('td');
+                tdCode.appendChild(el('div', 'fw-bold text-dark', item.orderCode || `#${item.orderId}`));
+                tdCode.appendChild(el('div', 'small text-muted', `ID #${item.orderId}`));
+                tr.appendChild(tdCode);
+
+                const tdStatus = el('td');
+                tdStatus.appendChild(el('span', 'badge bg-success-subtle text-success-emphasis border border-success-subtle', item.orderStatusLabel || labelOrderStatus(item.orderStatus)));
+                tr.appendChild(tdStatus);
+
+                const tdMethod = el('td', 'small');
+                tdMethod.appendChild(el('div', 'fw-semibold', labelPaymentMethod(item.paymentMethod)));
+                tdMethod.appendChild(el('div', 'text-muted', labelPaymentStatus(item.paymentStatus)));
+                tr.appendChild(tdMethod);
+
+                tr.appendChild(el('td', 'text-end fw-semibold text-nowrap', formatMoney(item.amountDue)));
+                const isCodLegacy = item.paymentMethod === 'COD' && Number(item.amountReceived || 0) === 0;
+                tr.appendChild(el('td', 'text-end text-success fw-semibold text-nowrap',
+                    isCodLegacy ? formatMoney(item.amountDue) : formatMoney(item.amountReceived)));
+
+                const tdRecon = el('td');
+                tdRecon.appendChild(el('span', `badge recon-state-${item.state}`, item.stateLabel || item.state));
+                tr.appendChild(tdRecon);
+
+                tr.appendChild(el('td', 'small text-muted text-nowrap', formatDateTime(item.completedAt)));
+
+                const tdAct = el('td');
+                const wrap = el('div', 'd-flex flex-wrap gap-1');
+                const btnDetail = el('button', 'btn btn-sm btn-primary text-nowrap', 'Xem đối soát');
+                btnDetail.type = 'button';
+                btnDetail.addEventListener('click', () => openOrderDetail(item.orderId));
+                const linkAdmin = el('a', 'btn btn-sm btn-outline-secondary text-nowrap', 'Đơn Admin');
+                linkAdmin.href = `/admin/orders/${item.orderId}`;
+                wrap.append(btnDetail, linkAdmin);
+                tdAct.appendChild(wrap);
+                tr.appendChild(tdAct);
+
+                tbody.appendChild(tr);
+            });
+        }
+
+        document.getElementById('completedSummary').textContent =
+            `Tổng ${pageData.totalItems || 0} đơn · Trang ${(pageData.page || 0) + 1}/${Math.max(1, pageData.totalPages || 1)}`;
+        renderPagination('completedPagination', pageData.page || 0, pageData.totalPages || 0, p => {
+            state.completedPage = p;
+            loadCompleted();
+        });
+    }
 
     async function loadUnmatched() {
         const params = new URLSearchParams({
@@ -375,6 +485,10 @@
         if (v.reason) {
             headerCard.appendChild(el('div', 'small fw-semibold text-dark', `Lý do: ${v.reason}`));
         }
+        if (v.refundBasis) {
+            const basisClass = v.unverifiedCollection ? 'alert alert-warning py-2 px-3 small mt-2 mb-0' : 'small text-muted mt-1';
+            headerCard.appendChild(el('div', basisClass, `Căn cứ số tiền hoàn: ${v.refundBasis}`));
+        }
         const holdLine = el('div', 'small text-muted mt-1');
         holdLine.textContent = `Tồn kho: ${v.inventoryHeld ? 'Đang giữ / đã trừ cho đơn' : 'Chưa giữ / đã nhả'}`
             + (v.holdUntil ? ` · Giữ hàng tới: ${formatDateTime(v.holdUntil)}` : '')
@@ -392,7 +506,11 @@
         const moneyRow = el('div', 'row g-2');
         const cards = [
             { label: 'Phải trả (đã chốt trên đơn)', value: formatMoney(v.amountDue), cls: 'text-dark' },
-            { label: 'Tổng đã nhận', value: formatMoney(v.amountReceived), cls: 'text-success' },
+            {
+                label: v.unverifiedCollection ? 'Tổng đã nhận (chưa xác minh)' : 'Tổng đã nhận',
+                value: formatMoney(v.amountReceived),
+                cls: v.unverifiedCollection ? 'text-warning-emphasis' : 'text-success'
+            },
             { label: 'Còn thiếu', value: formatMoney(v.amountMissing), cls: Number(v.amountMissing) > 0 ? 'text-danger' : 'text-muted' },
             { label: 'Chuyển thừa', value: formatMoney(v.amountExcess), cls: Number(v.amountExcess) > 0 ? 'text-danger' : 'text-muted' },
             { label: 'Cần hoàn lại (chưa hoàn)', value: formatMoney(v.amountToRefund), cls: Number(v.amountToRefund) > 0 ? 'text-danger' : 'text-muted' }
@@ -628,12 +746,37 @@
         loadOrders();
     });
 
+    document.getElementById('filterCompletedForm').addEventListener('submit', e => {
+        e.preventDefault();
+        state.completedQ = document.getElementById('completedFilterQ').value.trim();
+        state.completedMethod = document.getElementById('completedFilterMethod').value;
+        state.completedFromDate = document.getElementById('completedFromDate').value;
+        state.completedToDate = document.getElementById('completedToDate').value;
+        state.completedPage = 0;
+        loadCompleted();
+    });
+
+    document.getElementById('btnClearCompletedFilter').addEventListener('click', () => {
+        document.getElementById('completedFilterQ').value = '';
+        document.getElementById('completedFilterMethod').value = '';
+        document.getElementById('completedFromDate').value = '';
+        document.getElementById('completedToDate').value = '';
+        state.completedQ = '';
+        state.completedMethod = '';
+        state.completedFromDate = '';
+        state.completedToDate = '';
+        state.completedPage = 0;
+        loadCompleted();
+    });
+
     document.getElementById('btnRefreshAll').addEventListener('click', () => {
         loadOrders();
+        loadCompleted();
         loadUnmatched();
     });
 
     loadOrders();
+    loadCompleted();
     loadUnmatched();
 
     const initialOrderId = document.body.getAttribute('data-initial-order-id');

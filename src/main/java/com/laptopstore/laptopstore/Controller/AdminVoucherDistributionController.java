@@ -1,6 +1,7 @@
 package com.laptopstore.laptopstore.Controller;
 
 import com.laptopstore.laptopstore.Service.VoucherWalletService;
+import com.laptopstore.laptopstore.dto.RfmSegmentSummaryDto;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -27,13 +28,20 @@ public class AdminVoucherDistributionController {
 
     public record DistributeRequest(List<Long> userIds) {}
 
-    /** Tìm kiếm tài khoản khách hàng đang hoạt động theo tên đăng nhập, họ tên, email hoặc số điện thoại. */
+    /** Lấy danh sách phân khúc khách hàng RFM kèm số lượng để lọc khi phát voucher. */
+    @GetMapping("/rfm-segments")
+    public ResponseEntity<List<RfmSegmentSummaryDto>> getRfmSegments() {
+        return ResponseEntity.ok(walletService.getRfmSegments());
+    }
+
+    /** Tìm kiếm tài khoản khách hàng đang hoạt động theo tên đăng nhập, họ tên, email hoặc SĐT (có thể lọc theo phân khúc RFM). */
     @GetMapping("/recipients")
     public ResponseEntity<List<VoucherWalletService.RecipientSummary>> searchRecipients(
             @RequestParam(required = false, defaultValue = "") String q,
+            @RequestParam(required = false, defaultValue = "") String segment,
             @RequestParam(required = false, defaultValue = "20") int limit
     ) {
-        return ResponseEntity.ok(walletService.searchRecipients(q, limit));
+        return ResponseEntity.ok(walletService.searchRecipients(q, segment, limit));
     }
 
     /** Lấy thông tin voucher và danh sách tài khoản hiện đang sở hữu voucher trong ví kèm thời điểm nhận. */

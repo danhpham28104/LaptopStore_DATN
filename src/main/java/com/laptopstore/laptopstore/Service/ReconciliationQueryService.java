@@ -11,16 +11,21 @@ import com.laptopstore.laptopstore.dto.ReconciliationView.PageResult;
 import com.laptopstore.laptopstore.dto.ReconciliationView.Txn;
 import com.laptopstore.laptopstore.entity.Order;
 import com.laptopstore.laptopstore.entity.OrderItem;
+import com.laptopstore.laptopstore.entity.OrderStatusHistory;
 import com.laptopstore.laptopstore.entity.Payment;
 import com.laptopstore.laptopstore.entity.PaymentTransaction;
 import com.laptopstore.laptopstore.enums.OrderStatus;
+import com.laptopstore.laptopstore.enums.PaymentMethod;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -90,6 +95,41 @@ public class ReconciliationQueryService {
         return Optional.empty();
     }
 
+    /** Các đơn đã hoàn thành và thanh toán đã ghi nhận đầy đủ, không còn chênh lệch hay chờ hoàn tiền (mới hoàn thành trước). */
+    public PageResult<ReconciliationView> completed(String keyword, PaymentMethod method, LocalDate fromDate, LocalDate toDate, int page, int size) {
+        String q = keyword == null ? "" : keyword.trim().toLowerCase(java.util.Locale.ROOT);
+        String qNoHash = q.startsWith("#") ? q.substring(1).trim() : q;
+        record CompletedEntry(Order order, LocalDateTime completedAt) {}
+
+        List<CompletedEntry> matched = orders.findByOrderStatusOrderByIdDesc(OrderStatus.HOAN_THANH).stream()
+                .filter(o -> {
+                    if (PaymentReconciliation.stateOf(o) != State.SETTLED) return false;
+                    Payment p = o.getPayment();
+                    if (method != null && (p == null || p.getMethod() != method)) return false;
+                    if (!qNoHash.isEmpty()) {
+                        String code = o.getOrderCode() != null ? o.getOrderCode().toLowerCase(java.util.Locale.ROOT) : "";
+                        String idStr = o.getId() != null ? String.valueOf(o.getId()) : "";
+                        if (!code.contains(qNoHash) && !idStr.contains(qNoHash)) return false;
+                    }
+                    return true;
+                })
+                .map(o -> new CompletedEntry(o, resolveCompletedAt(o)))
+                .filter(e -> {
+                    LocalDate d = e.completedAt() != null ? e.completedAt().toLocalDate() : null;
+                    if (fromDate != null && (d == null || d.isBefore(fromDate))) return false;
+                    if (toDate != null && (d == null || d.isAfter(toDate))) return false;
+                    return true;
+                })
+                .sorted(Comparator.comparing(CompletedEntry::completedAt, Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(e -> e.order().getId(), Comparator.nullsLast(Comparator.reverseOrder())))
+                .toList();
+
+        int s = clampSize(size), p = clampPage(page);
+        List<ReconciliationView> items = matched.stream().skip((long) p * s).limit(s)
+                .map(e -> view(e.order(), false, e.completedAt())).toList();
+        return new PageResult<>(items, p, s, matched.size(), (matched.size() + s - 1) / s);
+    }
+
     /** Tiền đã vào nhưng không khớp đơn nào. */
     public PageResult<Txn> unmatched(int page, int size) {
         Page<PaymentTransaction> rows = ledger.findByOrderIdIsNullOrderByIdDesc(PageRequest.of(clampPage(page), clampSize(size)));
@@ -98,8 +138,14 @@ public class ReconciliationQueryService {
     }
 
     private ReconciliationView view(Order o, boolean detail) {
+        LocalDateTime compAt = o.getOrderStatus() == OrderStatus.HOAN_THANH ? resolveCompletedAt(o) : null;
+        return view(o, detail, compAt);
+    }
+
+    private ReconciliationView view(Order o, boolean detail, LocalDateTime completedAt) {
         Payment p = o.getPayment();
         State state = PaymentReconciliation.stateOf(o);
+        boolean cod = p != null && p.getMethod() == PaymentMethod.COD;
         BigDecimal due = PaymentReconciliation.due(o), got = PaymentReconciliation.received(p);
         boolean closed = o.getOrderStatus() == OrderStatus.DA_HUY || state == State.REFUND_PENDING || state == State.REFUNDED;
         BigDecimal missing = closed || (p != null && p.getStatus() != null && p.getStatus().isPaid())
@@ -108,17 +154,47 @@ public class ReconciliationQueryService {
         // Đơn PAID trước khi có cột received_amount: số tiền đã thu chính là tiền phải trả
         BigDecimal refund = state == State.REFUND_PENDING ? (got.signum() > 0 ? got : due)
                 : state == State.SETTLED_WITH_EXCESS ? excess : BigDecimal.ZERO;
+        boolean unverifiedCollection = state == State.REFUND_PENDING && got.signum() <= 0;
+        String stateLabel = (cod && state == State.NOT_RECEIVED) ? "Chưa thu COD" : state.label();
+        String refundBasis = refundBasis(state, unverifiedCollection, cod);
         List<PaymentTransaction> rows = ledger.findByOrderIdOrderByIdAsc(o.getId());
         return new ReconciliationView(o.getId(), o.getOrderCode(), o.getOrderStatus() == null ? null : o.getOrderStatus().name(),
                 o.getOrderStatus() == null ? null : o.getOrderStatus().getDisplayName(),
                 p == null || p.getMethod() == null ? null : p.getMethod().name(), p == null || p.getStatus() == null ? null : p.getStatus().name(),
-                state.name(), state.label(), state.needsStaff(), reason(o, state),
+                state.name(), stateLabel, state.needsStaff(), reason(o, state),
                 due, got, missing, excess, refund, o.isInventoryReserved() || o.isInventoryDeducted(),
                 PaymentReconciliation.awaiting(o) && o.isInventoryReserved() ? orderService.reconciliationHoldUntil(o) : null,
                 rows.isEmpty() ? null : rows.get(rows.size() - 1).getReceivedAt(), p == null ? null : p.getReconciliationNote(), actions(o, state, missing),
                 detail ? rows.stream().map(ReconciliationQueryService::txn).toList() : List.of(),
                 detail ? histories.findByOrderIdOrderByCreatedAtAsc(o.getId()).stream().map(h -> new ReconciliationView.Step(h.getOldStatus(),
-                        h.getNewStatus(), h.getCreatedAt(), h.getUpdatedBy(), h.getNote())).toList() : List.of());
+                        h.getNewStatus(), h.getCreatedAt(), h.getUpdatedBy(), h.getNote())).toList() : List.of(),
+                unverifiedCollection, refundBasis, completedAt);
+    }
+
+    private LocalDateTime resolveCompletedAt(Order o) {
+        List<OrderStatusHistory> list = histories.findByOrderIdOrderByCreatedAtAsc(o.getId());
+        for (int i = list.size() - 1; i >= 0; i--) {
+            OrderStatusHistory h = list.get(i);
+            if (OrderStatus.HOAN_THANH.name().equals(h.getNewStatus()) && h.getCreatedAt() != null) {
+                return h.getCreatedAt();
+            }
+        }
+        return o.getCreatedAt();
+    }
+
+    private static String refundBasis(State state, boolean unverifiedCollection, boolean cod) {
+        if (state == State.REFUND_PENDING) {
+            if (unverifiedCollection) {
+                return cod
+                        ? "Chưa có bản ghi xác nhận đã thu COD (received_amount = 0). Số cần hoàn đang tạm tính theo tổng tiền đơn hàng; cần đối chiếu trước khi hoàn."
+                        : "Chưa có bản ghi số tiền đã thu (received_amount = 0). Số cần hoàn đang tạm tính theo tổng tiền đơn hàng; cần kiểm tra giao dịch trước khi hoàn.";
+            }
+            return "Số tiền cần hoàn được tính trực tiếp từ tổng tiền hệ thống đã ghi nhận thu từ khách.";
+        }
+        if (state == State.SETTLED_WITH_EXCESS) {
+            return "Số tiền cần hoàn là phần chênh lệch khách chuyển thừa so với tổng tiền đơn hàng.";
+        }
+        return null;
     }
 
     private static String reason(Order o, State state) {
