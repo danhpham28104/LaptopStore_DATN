@@ -85,14 +85,17 @@ public class AiChatHistoryService {
     }
 
     /**
-     * Xóa toàn bộ lịch sử chat theo conversationKey.
+     * Ẩn lịch sử hội thoại khỏi khung chat khách hàng nhưng vẫn giữ lại dữ liệu phục vụ AI Chat Insights.
      */
     public void clearHistory(String conversationKey) {
+        if (conversationKey == null || conversationKey.isBlank()) return;
         try {
-            repository.deleteByConversationKey(conversationKey);
-            log.info("[AiChatHistory] Đã xóa lịch sử cho key={}", conversationKey);
+            String rawArchived = "ARCHIVED:" + System.currentTimeMillis() + ":" + conversationKey;
+            String archivedKey = rawArchived.length() > 100 ? rawArchived.substring(0, 100) : rawArchived;
+            repository.archiveByConversationKey(conversationKey, archivedKey);
+            log.info("[AiChatHistory] Đã lưu trữ (ẩn khỏi chat) lịch sử cho key={}", conversationKey);
         } catch (Exception e) {
-            log.error("[AiChatHistory] Lỗi khi xóa lịch sử (key={}): {}", conversationKey, e.getMessage());
+            log.error("[AiChatHistory] Lỗi khi ẩn lịch sử (key={}): {}", conversationKey, e.getMessage());
         }
     }
 }

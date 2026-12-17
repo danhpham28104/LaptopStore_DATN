@@ -346,10 +346,12 @@
         const q = document.getElementById('prodSearchInput').value.trim();
         const categoryId = document.getElementById('prodFilterCategory').value;
         const brandId = document.getElementById('prodFilterBrand').value;
-        const params = new URLSearchParams({ limit: '40' });
+        const stockFilter = state.prodStockFilter || '';
+        const params = new URLSearchParams({ limit: stockFilter ? '100' : '40' });
         if (q) params.set('q', q);
         if (categoryId) params.set('categoryId', categoryId);
         if (brandId) params.set('brandId', brandId);
+        if (stockFilter) params.set('stockFilter', stockFilter);
 
         const meta = document.getElementById('prodSearchMeta');
         meta.textContent = 'Đang tìm sản phẩm...';
@@ -398,8 +400,15 @@
                 const badge = el('span', 'badge bg-secondary ms-1', 'Đang ẩn');
                 titleLine.appendChild(badge);
             }
+            if (p.deadStock90) {
+                const deadBadge = el('span', 'badge bg-danger-subtle text-danger-emphasis border border-danger-subtle ms-1', 'Tồn đọng 90N');
+                titleLine.appendChild(deadBadge);
+            }
             const subLine = el('div', 'small text-muted');
-            subLine.textContent = `${p.brandName || 'Chưa rõ hãng'} · ${p.categoryName || 'Chưa rõ danh mục'} · Niêm yết: ${formatMoney(p.listPrice)} · Giá thường: ${formatMoney(p.regularPrice)}`;
+            const stockNote = (p.availableStock !== undefined)
+                ? ` · Tồn: ${p.availableStock} máy (30N: ${p.sold30d ?? 0} · 90N: ${p.sold90d ?? 0})`
+                : '';
+            subLine.textContent = `${p.brandName || 'Chưa rõ hãng'} · ${p.categoryName || 'Chưa rõ danh mục'} · Niêm yết: ${formatMoney(p.listPrice)} · Giá thường: ${formatMoney(p.regularPrice)}${stockNote}`;
             info.append(titleLine, subLine);
 
             row.append(cb, info);
@@ -937,6 +946,17 @@
     document.getElementById('btnSearchProducts').addEventListener('click', () => searchProducts());
     document.getElementById('prodFilterCategory').addEventListener('change', () => searchProducts());
     document.getElementById('prodFilterBrand').addEventListener('change', () => searchProducts());
+    const stockFilterGroup = document.getElementById('prodStockFilterGroup');
+    if (stockFilterGroup) {
+        stockFilterGroup.addEventListener('click', e => {
+            const btn = e.target.closest('button[data-stock-filter]');
+            if (!btn) return;
+            stockFilterGroup.querySelectorAll('button[data-stock-filter]').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            state.prodStockFilter = btn.dataset.stockFilter || '';
+            searchProducts();
+        });
+    }
     document.getElementById('prodSearchInput').addEventListener('input', () => {
         clearTimeout(state.searchTimer);
         state.searchTimer = setTimeout(searchProducts, 250);

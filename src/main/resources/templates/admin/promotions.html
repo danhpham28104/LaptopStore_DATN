@@ -252,6 +252,15 @@
                                     </div>
                                 </div>
 
+                                <div class="d-flex flex-wrap align-items-center gap-1 mb-2" id="prodStockFilterGroup" role="group" aria-label="Lọc theo tồn kho bán chậm">
+                                    <span class="small text-muted me-1"><i class="bi bi-box-seam me-1"></i>Tồn kho:</span>
+                                    <button type="button" class="btn btn-xs btn-sm btn-secondary active" data-stock-filter="">Tất cả</button>
+                                    <button type="button" class="btn btn-xs btn-sm btn-outline-danger" data-stock-filter="DEAD_90" title="Sản phẩm đang bán, còn tồn và chưa bán được máy nào trong 90 ngày qua">Tồn đọng 90N</button>
+                                    <button type="button" class="btn btn-xs btn-sm btn-outline-warning text-dark" data-stock-filter="NO_SALE_60" title="Sản phẩm đang bán, còn tồn và chưa bán được máy nào trong 60 ngày qua">Chưa bán 60N</button>
+                                    <button type="button" class="btn btn-xs btn-sm btn-outline-secondary" data-stock-filter="NO_SALE_30" title="Sản phẩm đang bán, còn tồn và chưa bán được máy nào trong 30 ngày qua">Chưa bán 30N</button>
+                                    <button type="button" class="btn btn-xs btn-sm btn-outline-info text-dark" data-stock-filter="SLOW_HIGH_STOCK" title="Bán ≤ 1 máy trong 30 ngày và tồn khả dụng ≥ 10 máy">Bán chậm &amp; tồn cao</button>
+                                </div>
+
                                 <div class="d-flex justify-content-between align-items-center mb-1">
                                     <span class="small text-muted" id="prodSearchMeta">Đang tải sản phẩm...</span>
                                     <button type="button" class="btn btn-link btn-sm p-0" id="btnSelectVisibleProducts">Chọn tất cả kết quả đang hiện</button>

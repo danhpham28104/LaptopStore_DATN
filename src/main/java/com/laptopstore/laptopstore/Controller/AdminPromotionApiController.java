@@ -107,8 +107,9 @@ public class AdminPromotionApiController {
             @RequestParam(required = false) String q,
             @RequestParam(required = false) Long categoryId,
             @RequestParam(required = false) Long brandId,
+            @RequestParam(required = false) String stockFilter,
             @RequestParam(defaultValue = "30") int limit) {
-        return service.searchCatalogProducts(q, categoryId, brandId, limit);
+        return service.searchCatalogProducts(q, categoryId, brandId, stockFilter, limit);
     }
 
     // ───────────── lỗi → JSON (ưu tiên hơn GlobalExceptionHandler) ─────────────

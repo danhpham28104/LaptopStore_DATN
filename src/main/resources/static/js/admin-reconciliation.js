@@ -322,9 +322,9 @@
                 tr.appendChild(tdMethod);
 
                 tr.appendChild(el('td', 'text-end fw-semibold text-nowrap', formatMoney(item.amountDue)));
-                const isCodLegacy = item.paymentMethod === 'COD' && Number(item.amountReceived || 0) === 0;
+                const isCodPaid = item.paymentMethod === 'COD' && Number(item.amountReceived || 0) === 0;
                 tr.appendChild(el('td', 'text-end text-success fw-semibold text-nowrap',
-                    isCodLegacy ? formatMoney(item.amountDue) : formatMoney(item.amountReceived)));
+                    isCodPaid ? `${formatMoney(item.amountDue)} (Thu COD)` : formatMoney(item.amountReceived)));
 
                 const tdRecon = el('td');
                 tdRecon.appendChild(el('span', `badge recon-state-${item.state}`, item.stateLabel || item.state));
@@ -504,11 +504,12 @@
 
         // 2. Money cards
         const moneyRow = el('div', 'row g-2');
+        const isCodPaidDetail = v.paymentMethod === 'COD' && v.paymentStatus === 'PAID' && Number(v.amountReceived || 0) === 0 && v.state === 'SETTLED';
         const cards = [
             { label: 'Phải trả (đã chốt trên đơn)', value: formatMoney(v.amountDue), cls: 'text-dark' },
             {
                 label: v.unverifiedCollection ? 'Tổng đã nhận (chưa xác minh)' : 'Tổng đã nhận',
-                value: formatMoney(v.amountReceived),
+                value: isCodPaidDetail ? `${formatMoney(v.amountDue)} (Thu COD)` : formatMoney(v.amountReceived),
                 cls: v.unverifiedCollection ? 'text-warning-emphasis' : 'text-success'
             },
             { label: 'Còn thiếu', value: formatMoney(v.amountMissing), cls: Number(v.amountMissing) > 0 ? 'text-danger' : 'text-muted' },

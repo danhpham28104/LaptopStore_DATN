@@ -14,7 +14,9 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 @Service
 @Transactional(readOnly = true)
@@ -48,6 +50,7 @@ public class AiAnalyticsService {
 
         // Lấy danh sách session IDs đã chat với AI
         List<String> aiSessionIds = analyticsEventRepository.findSessionIdsWithAiChat(start, end);
+        Set<String> aiSessionSet = new HashSet<>(aiSessionIds);
 
         // Đếm số đơn và doanh thu từ các session có AI chat
         long aiAssistedOrders = 0;
@@ -56,9 +59,11 @@ public class AiAnalyticsService {
         List<Order> ordersInPeriod = orderRepository.findOrdersByDateRange(start, end);
         for (Order o : ordersInPeriod) {
             if (SUCCESS_STATUSES.contains(o.getOrderStatus())) {
-                // Kiểm tra xem order có event AI_CHAT trong cùng order hoặc session không
+                // Kiểm tra xem order có event AI_CHAT hoặc ORDER_CREATED thuộc session đã chat AI không
                 var events = analyticsEventRepository.findByOrderId(o.getId());
-                boolean hasAiChat = events.stream().anyMatch(e -> e.getEventType() == EventType.AI_CHAT);
+                boolean hasAiChat = events.stream().anyMatch(e ->
+                        e.getEventType() == EventType.AI_CHAT
+                                || (e.getSessionId() != null && aiSessionSet.contains(e.getSessionId())));
                 if (hasAiChat) {
                     aiAssistedOrders++;
                     aiAssistedRevenue = aiAssistedRevenue.add(o.getTotalAmount());

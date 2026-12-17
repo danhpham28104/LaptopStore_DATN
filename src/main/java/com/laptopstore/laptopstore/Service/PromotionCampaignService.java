@@ -53,11 +53,13 @@ public class PromotionCampaignService {
     private final BrandRepository brands;
     private final PricingService pricing;
     private final ObjectProvider<RagIntegrationService> ragIntegrationProvider;
+    private final ObjectProvider<InventoryMetricsService> inventoryMetricsProvider;
 
     public PromotionCampaignService(PromotionCampaignRepository campaigns, PromotionUsageRepository usages,
                                     ProductRepository products, CategoryRepository categories,
                                     BrandRepository brands, PricingService pricing,
-                                    ObjectProvider<RagIntegrationService> ragIntegrationProvider) {
+                                    ObjectProvider<RagIntegrationService> ragIntegrationProvider,
+                                    ObjectProvider<InventoryMetricsService> inventoryMetricsProvider) {
         this.campaigns = campaigns;
         this.usages = usages;
         this.products = products;
@@ -65,6 +67,7 @@ public class PromotionCampaignService {
         this.brands = brands;
         this.pricing = pricing;
         this.ragIntegrationProvider = ragIntegrationProvider;
+        this.inventoryMetricsProvider = inventoryMetricsProvider;
     }
 
     // ───────────────────────── lỗi có mã ổn định ─────────────────────────
@@ -237,7 +240,13 @@ public class PromotionCampaignService {
     public record CatalogOptions(List<NamedOption> categories, List<NamedOption> brands) {}
 
     public record ProductOption(Long id, String productCode, String name, String brandName, String categoryName,
-                                BigDecimal listPrice, BigDecimal regularPrice, int salePercent, boolean active) {}
+                                BigDecimal listPrice, BigDecimal regularPrice, int salePercent, boolean active,
+                                long availableStock, long sold30d, long sold60d, long sold90d, boolean deadStock90) {
+        public ProductOption(Long id, String productCode, String name, String brandName, String categoryName,
+                             BigDecimal listPrice, BigDecimal regularPrice, int salePercent, boolean active) {
+            this(id, productCode, name, brandName, categoryName, listPrice, regularPrice, salePercent, active, 0L, 0L, 0L, 0L, false);
+        }
+    }
 
     @Transactional(readOnly = true)
     public CatalogOptions catalogOptions() {
@@ -254,10 +263,27 @@ public class PromotionCampaignService {
 
     @Transactional(readOnly = true)
     public List<ProductOption> searchCatalogProducts(String keyword, Long categoryId, Long brandId, int limit) {
-        int maxRows = Math.max(1, Math.min(limit, 100));
+        return searchCatalogProducts(keyword, categoryId, brandId, null, limit);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ProductOption> searchCatalogProducts(String keyword, Long categoryId, Long brandId, String stockFilter, int limit) {
+        int maxRows = Math.max(1, Math.min(limit, 120));
         String q = keyword == null ? "" : keyword.trim().toLowerCase(Locale.ROOT);
+        String sf = stockFilter == null ? "" : stockFilter.trim().toUpperCase(Locale.ROOT);
         Map<Long, String> catNames = categories.findAll().stream().collect(Collectors.toMap(Category::getId, Category::getName));
         Map<Long, String> brandNames = brands.findAll().stream().collect(Collectors.toMap(Brand::getId, Brand::getName));
+
+        InventoryMetricsService inv = inventoryMetricsProvider != null ? inventoryMetricsProvider.getIfAvailable() : null;
+        Map<Long, Long> sold30Map = inv != null ? inv.soldUnitsLastDays(30) : Map.of();
+        Map<Long, Long> sold60Map = inv != null ? inv.soldUnitsLastDays(60) : Map.of();
+        Map<Long, Long> sold90Map = inv != null ? inv.soldUnitsLastDays(90) : Map.of();
+
+        Comparator<Product> order = sf.isEmpty()
+                ? Comparator.comparing(Product::getId).reversed()
+                : Comparator.comparingLong((Product p) -> availableUnits(p)).reversed()
+                        .thenComparing(Comparator.comparing(Product::getId).reversed());
+
         return products.findAll().stream()
                 .filter(p -> categoryId == null || Objects.equals(categoryId(p), categoryId))
                 .filter(p -> brandId == null || Objects.equals(brandId(p), brandId))
@@ -271,14 +297,50 @@ public class PromotionCampaignService {
                             || bName.contains(q) || cName.contains(q)
                             || String.valueOf(p.getId()).contains(q);
                 })
-                .sorted(Comparator.comparing(Product::getId).reversed())
+                .filter(p -> {
+                    if (sf.isEmpty()) return true;
+                    long avail = availableUnits(p);
+                    long s30 = sold30Map.getOrDefault(p.getId(), 0L);
+                    long s60 = sold60Map.getOrDefault(p.getId(), 0L);
+                    long s90 = sold90Map.getOrDefault(p.getId(), 0L);
+                    return switch (sf) {
+                        case "DEAD_90" -> p.isActive() && avail > 0 && s90 == 0;
+                        case "NO_SALE_60" -> p.isActive() && avail > 0 && s60 == 0;
+                        case "NO_SALE_30" -> p.isActive() && avail > 0 && s30 == 0;
+                        case "SLOW_HIGH_STOCK" -> p.isActive() && avail >= 10 && s30 <= 1;
+                        default -> true;
+                    };
+                })
+                .sorted(order)
                 .limit(maxRows)
-                .map(p -> new ProductOption(
-                        p.getId(), p.getProductCode(), p.getName(),
-                        brandNames.get(brandId(p)), catNames.get(categoryId(p)),
-                        p.getPrice(), p.getFinalPrice(),
-                        p.getSalePercent() != null ? p.getSalePercent() : 0, p.isActive()))
+                .map(p -> {
+                    long avail = availableUnits(p);
+                    long s30 = sold30Map.getOrDefault(p.getId(), 0L);
+                    long s60 = sold60Map.getOrDefault(p.getId(), 0L);
+                    long s90 = sold90Map.getOrDefault(p.getId(), 0L);
+                    return new ProductOption(
+                            p.getId(), p.getProductCode(), p.getName(),
+                            brandNames.get(brandId(p)), catNames.get(categoryId(p)),
+                            p.getPrice(), p.getFinalPrice(),
+                            p.getSalePercent() != null ? p.getSalePercent() : 0, p.isActive(),
+                            avail, s30, s60, s90, p.isActive() && avail > 0 && s90 == 0);
+                })
                 .toList();
+    }
+
+    private static long availableUnits(Product p) {
+        if (p == null) return 0L;
+        List<ProductVariant> vars = p.getVariants();
+        if (vars != null && !vars.isEmpty()) {
+            long sum = 0L;
+            for (ProductVariant v : vars) {
+                long s = v.getStock() != null ? Math.max(0, v.getStock()) : 0;
+                long r = v.getReservedStock() != null ? Math.max(0, v.getReservedStock()) : 0;
+                sum += Math.max(0, s - r);
+            }
+            return sum;
+        }
+        return p.getAvailableStock();
     }
 
     @Transactional(readOnly = true)

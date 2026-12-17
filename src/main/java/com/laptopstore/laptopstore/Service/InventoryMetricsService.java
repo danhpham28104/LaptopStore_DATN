@@ -198,6 +198,11 @@ public class InventoryMetricsService {
         });
     }
 
+    public Map<Long, Long> soldUnitsLastDays(int days) {
+        LocalDateTime now = LocalDateTime.now();
+        return unitsByProduct(now.minusDays(Math.max(1, days)), now);
+    }
+
     private Map<Long, Long> unitsByProduct(LocalDateTime start, LocalDateTime end) {
         Map<Long, Long> map = new HashMap<>();
         for (Object[] row : orderItemRepository.sumUnitsSoldByProduct(start, end, RevenuePolicy.REVENUE_STATUSES)) {

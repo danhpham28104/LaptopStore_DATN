@@ -146,7 +146,7 @@ Chạy trên bản sao cô lập `laptopstore_presentation` (`127.0.0.1:8080`), 
 #### 1. Khởi tạo schema bản sao (chạy 1 lần đầu với tài khoản MySQL có quyền `root`)
 ```powershell
 cd D:\LaptopStore
-powershell -ExecutionPolicy Bypass -File ".\scripts\setup-mysql-presentation.ps1" -AdminUser root
+powershell -ExecutionPolicy Bypass -File ".\scripts\setup-mysql-presentation.ps1" -AdminUser root    
 ```
 *(Script tạo schema `laptopstore_presentation`, schema test `laptopstore_presentation_test`, tài khoản ứng dụng riêng `laptopstore_pres_user` và lưu thông tin đăng nhập cục bộ ngoài Git tại `local_demo_data\mysql_presentation.env`.)*
 
@@ -240,3 +240,4 @@ docker run -p 8080:8080 \
 - **Tác giả:** Phạm Danh
 - **GitHub:** [@danhpham28104](https://github.com/danhpham28104)
 - **Repository:** [LaptopStore_DATN](https://github.com/danhpham28104/LaptopStore_DATN)
+

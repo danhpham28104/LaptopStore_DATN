@@ -160,10 +160,15 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
     );
 
     @Query("""
-    SELECT DISTINCT p FROM Product p
-    LEFT JOIN p.variants v
+    SELECT p FROM Product p
     WHERE p.isDeleted = false
-      AND (p.stock <= :threshold OR v.stock <= :threshold)
+      AND (
+        (EXISTS (SELECT 1 FROM ProductVariant v WHERE v.product = p)
+          AND (SELECT COALESCE(SUM(v.stock), 0) FROM ProductVariant v WHERE v.product = p) <= :threshold)
+        OR
+        (NOT EXISTS (SELECT 1 FROM ProductVariant v WHERE v.product = p)
+          AND COALESCE(p.stock, 0) <= :threshold)
+      )
     """)
     List<Product> findLowStockProducts(@Param("threshold") int threshold);
 
@@ -172,10 +177,15 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
     Optional<Product> findByIdForUpdate(@Param("id") Long id);
 
     @Query("""
-    SELECT COUNT(DISTINCT p) FROM Product p
-    LEFT JOIN p.variants v
+    SELECT COUNT(p) FROM Product p
     WHERE p.isDeleted = false
-      AND (p.stock <= :threshold OR v.stock <= :threshold)
+      AND (
+        (EXISTS (SELECT 1 FROM ProductVariant v WHERE v.product = p)
+          AND (SELECT COALESCE(SUM(v.stock), 0) FROM ProductVariant v WHERE v.product = p) <= :threshold)
+        OR
+        (NOT EXISTS (SELECT 1 FROM ProductVariant v WHERE v.product = p)
+          AND COALESCE(p.stock, 0) <= :threshold)
+      )
     """)
     long countLowStockProducts(@Param("threshold") int threshold);
 

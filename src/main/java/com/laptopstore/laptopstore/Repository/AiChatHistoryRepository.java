@@ -28,6 +28,15 @@ public interface AiChatHistoryRepository extends JpaRepository<AiChatHistory, Lo
     List<AiChatHistory> findRecentByConversationKey(@Param("key") String conversationKey, @Param("limit") int limit);
 
     /**
+     * Ẩn lịch sử khỏi khung chat khách hàng bằng cách đổi conversationKey sang dạng ARCHIVED,
+     * giữ nguyên bản ghi phục vụ trang AI Chat Insights của Admin.
+     */
+    @Modifying
+    @Transactional
+    @Query("UPDATE AiChatHistory h SET h.conversationKey = :archivedKey WHERE h.conversationKey = :oldKey")
+    void archiveByConversationKey(@Param("oldKey") String oldKey, @Param("archivedKey") String archivedKey);
+
+    /**
      * Xóa toàn bộ lịch sử theo conversationKey.
      */
     @Modifying
